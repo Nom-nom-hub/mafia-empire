@@ -9,16 +9,17 @@ use me_content::catalogue::{
     DISTRICT_HEAT_DECAY_PER_DAY, DISTRICT_HEAT_GUARD_SHOOTOUT, DISTRICT_HEAT_HOT_AT,
     DISTRICT_HEAT_LAY_LOW_DECAY_PER_DAY, DISTRICT_HEAT_MAX, DISTRICT_HEAT_RIVAL_RAID,
     DISTRICT_HEAT_WAR_ATTACK, DISTRICT_HEAT_WAR_DECLARE, DISTRICT_HEAT_WAR_TAKEN,
-    DISTRICT_HEAT_WATCHED_AT, GUARD_TIER_HIRE_COST_CENTS, GUARD_TIER_LABELS,
-    INVESTIGATION_PATROL_DAYS, INVESTIGATION_RAID_SQUAD_DAYS, INVESTIGATION_START_HEAT,
-    INVESTIGATION_WARRANT_DAYS, JAIL_CREW_COST_CENTS, JAIL_FIXER_BASE_CENTS,
-    JAIL_FIXER_COOLDOWN_DAYS, JAIL_FIXER_DAY_CENTS, JAIL_FIXER_NOTORIETY_CENTS,
-    JAIL_LAWYER_BASE_CENTS, JAIL_LAWYER_COOLDOWN_DAYS, JAIL_LAWYER_DAY_CENTS,
-    JAIL_LAWYER_NOTORIETY_CENTS, JAIL_LAWYER_RANK_CENTS, LAWYER_COOLDOWN_DAYS,
-    LAWYER_RETAINER_BASE_CENTS, LAWYER_RETAINER_DAYS, LAWYER_RETAINER_NOTORIETY_CENTS,
-    LAWYER_RETAINER_RANK_CENTS, LAY_LOW_COOLDOWN_DAYS, LAY_LOW_DAYS, LAY_LOW_HEAT_CUT,
-    NOTORIETY_ARREST_GAIN, NOTORIETY_DISTRICT_LOST_GAIN, NOTORIETY_MAX, NOTORIETY_WAR_ATTACK_GAIN,
-    NOTORIETY_WAR_DECLARE_GAIN, NOTORIETY_WAR_TAKEN_GAIN, POLICE_LOG_CAP,
+    DISTRICT_HEAT_WATCHED_AT, FEDERAL_RAID_JAIL_BONUS_DAYS, FEDERAL_SHUTDOWN_BONUS_DAYS,
+    GUARD_TIER_HIRE_COST_CENTS, GUARD_TIER_LABELS, INVESTIGATION_PATROL_DAYS,
+    INVESTIGATION_RAID_SQUAD_DAYS, INVESTIGATION_START_HEAT, INVESTIGATION_WARRANT_DAYS,
+    JAIL_CREW_COST_CENTS, JAIL_FIXER_BASE_CENTS, JAIL_FIXER_COOLDOWN_DAYS, JAIL_FIXER_DAY_CENTS,
+    JAIL_FIXER_NOTORIETY_CENTS, JAIL_LAWYER_BASE_CENTS, JAIL_LAWYER_COOLDOWN_DAYS,
+    JAIL_LAWYER_DAY_CENTS, JAIL_LAWYER_NOTORIETY_CENTS, JAIL_LAWYER_RANK_CENTS,
+    LAWYER_COOLDOWN_DAYS, LAWYER_RETAINER_BASE_CENTS, LAWYER_RETAINER_DAYS,
+    LAWYER_RETAINER_NOTORIETY_CENTS, LAWYER_RETAINER_RANK_CENTS, LAY_LOW_COOLDOWN_DAYS,
+    LAY_LOW_DAYS, LAY_LOW_HEAT_CUT, NOTORIETY_ARREST_GAIN, NOTORIETY_DISTRICT_LOST_GAIN,
+    NOTORIETY_MAX, NOTORIETY_WAR_ATTACK_GAIN, NOTORIETY_WAR_DECLARE_GAIN, NOTORIETY_WAR_TAKEN_GAIN,
+    POLICE_LOG_CAP,
 };
 use me_core::police::wanted_level;
 use me_core::ranks::{ALL_RANKS, CriminalRank};
@@ -1009,9 +1010,14 @@ pub fn raid_outcome_kind(
     RAID_OUTCOME_LABELS[3].0
 }
 
-fn raid_jail_days(heat: u32, notoriety: u32, lawyer_active: bool) -> (u64, bool) {
+fn raid_jail_days(heat: u32, notoriety: u32, lawyer_active: bool, federal: bool) -> (u64, bool) {
     let evidence = (heat / 50).max(1);
-    let base = u64::from((2 + evidence / 4 + notoriety / 25).clamp(2, 12));
+    let local = u64::from((2 + evidence / 4 + notoriety / 25).clamp(2, 12));
+    let base = if federal {
+        local.saturating_add(FEDERAL_RAID_JAIL_BONUS_DAYS).min(16)
+    } else {
+        local
+    };
     if lawyer_active {
         (base.div_ceil(2).max(1), true)
     } else {
@@ -1039,6 +1045,7 @@ fn execute_police_raid(
     let wallet = balance_or_zero(&save.ledger, &wallet_account);
     let lawyer_active = save.lawyer_until_tick > tick;
     let notoriety = save.notoriety;
+    let federal = crate::run::federal_task_force_active(save);
     let org_id = save.organization.as_ref().map(|org| org.id.clone());
 
     let business_ids: Vec<String> = save
@@ -1063,7 +1070,11 @@ fn execute_police_raid(
     let has_cash = wallet >= 10_000;
     let has_guard = !guard_ids.is_empty();
     let outcome = raid_outcome_kind(roll, has_business, has_cash, has_guard);
-    let leader = format!("{} {}", OFFICIAL_TITLES[2], OFFICIAL_NAMES[2]);
+    let leader = if federal {
+        "Federal Task Force".to_owned()
+    } else {
+        format!("{} {}", OFFICIAL_TITLES[2], OFFICIAL_NAMES[2])
+    };
     let now_ms = save.now_ms;
     let mut story = String::new();
     let mut cost_cents = 0i64;
@@ -1077,7 +1088,12 @@ fn execute_police_raid(
                 .cloned()
                 .unwrap_or_default();
             if let Some(business) = save.businesses.iter_mut().find(|b| b.id == business_id) {
-                let days = u64::from((2 + heat / 334).clamp(2, 4));
+                let days = u64::from((2 + heat / 334).clamp(2, 4))
+                    + if federal {
+                        FEDERAL_SHUTDOWN_BONUS_DAYS
+                    } else {
+                        0
+                    };
                 let until = tick.saturating_add(days * TICKS_PER_DAY);
                 let net = business.net_cents_per_day.max(0);
                 let name = business.name.clone();
@@ -1104,7 +1120,11 @@ fn execute_police_raid(
             add_notoriety(save, 2);
         }
         "cash_seized" => {
-            let mut share_bps = (1_000 + i64::from(heat) / 5).min(3_000);
+            let mut share_bps = if federal {
+                (1_500 + i64::from(heat) / 4).min(5_000)
+            } else {
+                (1_000 + i64::from(heat) / 5).min(3_000)
+            };
             if lawyer_active {
                 share_bps /= 2;
             }
@@ -1177,10 +1197,11 @@ fn execute_police_raid(
             add_notoriety(save, 3);
         }
         _ => {
-            let (days, softened) = raid_jail_days(heat, notoriety, lawyer_active);
+            let (days, softened) = raid_jail_days(heat, notoriety, lawyer_active, federal);
             let until = tick.saturating_add(days.saturating_mul(TICKS_PER_DAY));
             save.character.jail_until_tick = until;
             save.crew_running_until_tick = 0;
+            save.clean_days = 0;
             save.arrests = save.arrests.saturating_add(1);
             add_notoriety(save, NOTORIETY_ARREST_GAIN);
             cost_cents = 0;
@@ -1235,6 +1256,79 @@ fn execute_police_raid(
         &title,
     )?;
     Ok(())
+}
+
+/// Once the federal task force is open, keep a federal case running on one
+/// player-owned district even when its heat is low.
+fn start_federal_investigation(save: &mut WorldSave, tick: u64) {
+    if !crate::run::federal_task_force_active(save) || save.lay_low_until_tick > tick {
+        return;
+    }
+    let player_owned = |save: &WorldSave, district_id: &str| {
+        save.districts
+            .iter()
+            .any(|d| d.district_id == district_id && d.controller_type == "org")
+    };
+    if save
+        .investigations
+        .iter()
+        .any(|inv| player_owned(save, &inv.district_id))
+    {
+        return;
+    }
+    let mut target: Option<(String, String, u32)> = None;
+    for district in &save.districts {
+        if district.controller_type != "org" {
+            continue;
+        }
+        let heat = district_heat(save, &district.district_id);
+        if target.as_ref().is_none_or(|(_, _, best)| heat > *best) {
+            target = Some((district.district_id.clone(), district.name.clone(), heat));
+        }
+    }
+    let Some((district_id, district_name, heat)) = target else {
+        return;
+    };
+    let stage_ends = tick.saturating_add(STAGE_DAYS[0].saturating_mul(TICKS_PER_DAY));
+    save.investigations.push(InvestigationSave {
+        id: format!("inv-federal-{district_id}-{tick}"),
+        district_id: district_id.clone(),
+        district_name: district_name.clone(),
+        stage: STAGE_IDS[0].to_owned(),
+        stage_started_tick: tick,
+        stage_ends_tick: stage_ends,
+        started_tick: tick,
+        heat_at_start: heat,
+        official_id: OFFICIAL_IDS[0].to_owned(),
+    });
+    let message = format!(
+        "The federal task force opened a case on {} at {}. The Patrols stage ends on {} ({}). A federal raid brings longer shutdowns, bigger seizures and more jail days. Bribe or lay low before it hits.",
+        district_name,
+        day_label(tick),
+        day_label(stage_ends),
+        format_duration(stage_ends.saturating_sub(tick) * 60)
+    );
+    record_police(
+        save,
+        tick,
+        &district_id,
+        &district_name,
+        "investigation",
+        "Federal task force opened a case",
+        &message,
+        "opened",
+        0,
+        "No cash cost",
+    );
+    push_activity(
+        save,
+        tick,
+        "police",
+        "shield",
+        "police",
+        "Federal task force opened a case",
+        &message,
+    );
 }
 
 /// Daily police step at the day boundary: decay district heat, run
@@ -1350,6 +1444,7 @@ pub(crate) fn run_police_day(
         }
         let _ = name;
     }
+    start_federal_investigation(save, tick);
 
     save.business_shutdowns.retain(|_, until| *until > tick);
     Ok(())
@@ -1365,6 +1460,7 @@ pub(crate) fn note_crime_arrest(
     softened: bool,
 ) {
     let tick = save.tick;
+    save.clean_days = 0;
     add_notoriety(save, NOTORIETY_ARREST_GAIN);
     let message = format!(
         "Police arrested you after {crime_name} in {district_name}. Charge: {jail_days} {} in jail, release {}.{}",
@@ -2203,12 +2299,16 @@ pub fn serve_jail_day(
     }
     let target_tick = tick.saturating_add(TICKS_PER_DAY);
     while loaded.save.tick < target_tick {
+        let before = loaded.save.tick;
         let next = (loaded.save.tick + 400).min(target_tick);
         crate::tick::advance_world(
             &loaded.store,
             &mut loaded.save,
             next.saturating_mul(TICK_MS),
         )?;
+        if loaded.save.tick == before {
+            break; // the run ended; time is frozen
+        }
     }
     let now = loaded.save.tick;
     let released =

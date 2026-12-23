@@ -59,7 +59,7 @@ use crate::tick::{AdvanceInfo, advance_with_conn};
 /// Save id of the live world state inside the world database.
 pub const WORLD_SAVE_ID: &str = "current";
 /// Payload shape version of `WorldSave`.
-pub const WORLD_PAYLOAD_VERSION: u32 = 11;
+pub const WORLD_PAYLOAD_VERSION: u32 = 12;
 /// Oldest payload shape this build can still open (upgraded on load).
 pub const MIN_WORLD_PAYLOAD_VERSION: u32 = 2;
 /// Starting wallet stake, in cents ($75,000.00). The starter front is bought
@@ -326,6 +326,39 @@ pub struct WorldSave {
     /// Tick of the most recent fixer payment.
     #[serde(default)]
     pub last_fixer_tick: Option<u64>,
+    /// End state of the current run, or None while the run is live.
+    #[serde(default)]
+    pub run_end: Option<crate::run::RunEndSave>,
+    /// Consecutive days the player has held the win share.
+    #[serde(default)]
+    pub player_hold_days: u32,
+    /// Rival id -> consecutive days the rival has held the win share.
+    #[serde(default)]
+    pub rival_hold_days: BTreeMap<String, u32>,
+    /// Consecutive days with no businesses, no districts and low cash.
+    #[serde(default)]
+    pub collapse_days: u32,
+    /// Days served in jail inside this run.
+    #[serde(default)]
+    pub jail_days_served: u32,
+    /// Consecutive days without an arrest or jail time.
+    #[serde(default)]
+    pub clean_days: u32,
+    /// Completed campaign milestones, oldest first.
+    #[serde(default)]
+    pub milestones: Vec<crate::run::MilestoneSave>,
+    /// Finished runs kept on the profile, oldest first.
+    #[serde(default)]
+    pub legacy_runs: Vec<crate::run::LegacyRunSave>,
+    /// Highest city control share reached in this run, in basis points.
+    #[serde(default)]
+    pub peak_city_control_bps: i32,
+    /// Consecutive days the player has held the 90% stretch share.
+    #[serde(default)]
+    pub stretch_hold_days: u32,
+    /// Milestone ids waiting to show a full-screen celebration card.
+    #[serde(default)]
+    pub pending_celebrations: Vec<String>,
 }
 
 /// One live district police investigation.
@@ -751,6 +784,7 @@ pub struct DashboardView {
     pub counts: CountsView,
     pub territory: TerritoryView,
     pub police: crate::police::PoliceView,
+    pub run: crate::run::RunView,
     pub events: Vec<EventView>,
     pub activity: Vec<ActivityView>,
     pub stats: Vec<StatView>,
@@ -2025,7 +2059,22 @@ pub fn create_solo_world(
     data_dir: &Path,
     request: &CreateWorldRequest,
 ) -> Result<DashboardState, AppError> {
-    let result = create_solo_world_inner(data_dir, request);
+    let result = create_solo_world_inner(data_dir, request, None);
+    if let Err(error) = &result
+        && !matches!(error, AppError::World(WorldError::WorldExists))
+    {
+        let _ = std::fs::remove_file(world_path(data_dir));
+        let _ = std::fs::remove_dir_all(backup_dir(data_dir));
+    }
+    result
+}
+
+pub(crate) fn create_solo_world_with_seed(
+    data_dir: &Path,
+    request: &CreateWorldRequest,
+    seed: Option<u64>,
+) -> Result<DashboardState, AppError> {
+    let result = create_solo_world_inner(data_dir, request, seed);
     if let Err(error) = &result
         && !matches!(error, AppError::World(WorldError::WorldExists))
     {
@@ -2038,6 +2087,7 @@ pub fn create_solo_world(
 fn create_solo_world_inner(
     data_dir: &Path,
     request: &CreateWorldRequest,
+    seed_override: Option<u64>,
 ) -> Result<DashboardState, AppError> {
     let path = world_path(data_dir);
     if path.exists() {
@@ -2112,7 +2162,8 @@ fn create_solo_world_inner(
         now_ms, request.player_name, request.character_name, request.background
     );
     let seed_hex = hash_bytes(seed_source.as_bytes()).to_hex();
-    let seed = u64::from_str_radix(&seed_hex[..16], 16).unwrap_or(1);
+    let seed =
+        seed_override.unwrap_or_else(|| u64::from_str_radix(&seed_hex[..16], 16).unwrap_or(1));
     let world_id = format!(
         "world-{}",
         &hash_bytes(format!("{seed_source}|id").as_bytes()).to_hex()[..16]
@@ -2689,6 +2740,17 @@ fn create_solo_world_inner(
             crew_running_until_tick: 0,
             last_case_lawyer_tick: None,
             last_fixer_tick: None,
+            run_end: None,
+            player_hold_days: 0,
+            rival_hold_days: BTreeMap::new(),
+            collapse_days: 0,
+            jail_days_served: 0,
+            clean_days: 0,
+            milestones: Vec::new(),
+            legacy_runs: Vec::new(),
+            peak_city_control_bps: 0,
+            stretch_hold_days: 0,
+            pending_celebrations: Vec::new(),
         };
 
         crate::rivals::upgrade_wars(&mut save);
@@ -3042,6 +3104,7 @@ pub(crate) fn legacy_strip_marker(payload_version: u32) -> Option<&'static str> 
         8 => Some(",\"guardPosts\":"),
         9 => Some(",\"guardOfficers\":"),
         10 => Some(",\"districtHeat\":"),
+        11 => Some(",\"runEnd\":"),
         _ => None,
     }
 }
@@ -3088,6 +3151,7 @@ fn parse_saved_world(
     crate::rivals::upgrade_rivals(&mut save);
     crate::rivals::upgrade_wars(&mut save);
     crate::police::upgrade_police(&mut save);
+    crate::run::upgrade_run(&mut save);
     upgrade_business_staff(&mut save)?;
     let upgraded_hash = hash_canonical(&save)
         .map_err(|error| WorldError::Content(error.to_string()))?
@@ -3943,6 +4007,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
         },
         territory,
         police: crate::police::build_police_view(save),
+        run: crate::run::build_run_view(save),
         events,
         activity,
         stats: vec![

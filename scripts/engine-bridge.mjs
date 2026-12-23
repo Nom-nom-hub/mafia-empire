@@ -43,6 +43,8 @@ export function engineBridge() {
           }
           const commands = {
             dashboard: { cli: "dashboard", needsRequest: false },
+            new_game: { cli: "new-game", needsRequest: true },
+            acknowledge_celebration: { cli: "acknowledge-celebration", needsRequest: true },
             create_world: { cli: "create-world", needsRequest: true },
             jobs: { cli: "jobs", needsRequest: false },
             start_job: { cli: "start-job", needsRequest: true },

@@ -908,7 +908,7 @@ fn lawyer_retainer_has_cost_cooldown_and_softens_the_next_charge() {
     let dash = dashboard_of(dir.path());
     assert!(dash.police.can_hire_lawyer);
     let cost = dash.police.lawyer_cost_cents;
-    assert_eq!(dash.police.lawyer_cost_display, "$2,400.00");
+    assert_eq!(dash.police.lawyer_cost_display, "$1,000.00");
     assert!(
         dash.police
             .lawyer_effect_label
@@ -1288,7 +1288,7 @@ fn save_version_11_upgrades_v10_with_empty_police_state() {
     let migrated = load_world(legacy_dir.path())
         .expect("v10 loads")
         .expect("world exists");
-    assert_eq!(migrated.save.payload_version, 11);
+    assert_eq!(migrated.save.payload_version, 12);
     assert!(migrated.save.district_heat.is_empty());
     assert!(migrated.save.investigations.is_empty());
     assert!(migrated.save.police_log.is_empty());
@@ -1330,12 +1330,12 @@ fn save_version_11_round_trips_heat_investigations_log_jail_and_shutdowns() {
         save.seed = SEED;
     });
     let saved = save_of(dir.path());
-    assert_eq!(saved.payload_version, 11);
+    assert_eq!(saved.payload_version, 12);
     let hash_before = me_core::hash_canonical(&saved).expect("hash").to_hex();
     let loaded = load_world(dir.path()).expect("reload").expect("world");
     assert_eq!(loaded.save, saved);
     assert_eq!(loaded.load.state_hash, hash_before);
-    assert_eq!(loaded.save.payload_version, 11);
+    assert_eq!(loaded.save.payload_version, 12);
     let dash = dashboard_of(dir.path());
     assert_eq!(dash.police.notoriety, 21);
     assert!(dash.police.jailed);
@@ -1727,7 +1727,7 @@ fn sixty_day_reckless_and_careful_reports_are_deterministic_and_bounded() {
     let first = tempfile::tempdir().expect("temp dir");
     let reckless_a = run_reckless(first.path());
     assert_eq!(
-        reckless_a.hash, "ca1b7ba40a0daea056da56de2df870992ac4b09e950def5e16d671f16bc02385",
+        reckless_a.hash, "a84714b35fc71bd9ab30175bcaac8799be8bc05f288a7995393ba9c733c1aa15",
         "seed 7 reckless report stays deterministic"
     );
     let save_a = save_of(first.path());
@@ -1746,7 +1746,7 @@ fn sixty_day_reckless_and_careful_reports_are_deterministic_and_bounded() {
     let third = tempfile::tempdir().expect("temp dir");
     let careful_a = run_careful(third.path());
     assert_eq!(
-        careful_a.hash, "fd9ef40269253901b9ee0149c094edcba37bcb1fc825014a92aa9e70af9ad52a",
+        careful_a.hash, "32faf1d68005f0a5b6c611e4ad21192ae19a44001be223bfe74ec1a2300a56c1",
         "seed 7 careful report stays deterministic"
     );
     let save_b = save_of(third.path());

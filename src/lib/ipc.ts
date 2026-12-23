@@ -819,6 +819,130 @@ export interface PoliceActionResult {
   dashboard: DashboardView;
 }
 
+
+/* ------------------------------------------------------- Run / end DTOs */
+export interface ScorePartView {
+  label: string;
+  points: number;
+  detail: string;
+}
+
+export interface KeyNumberView {
+  label: string;
+  value: string;
+}
+
+export interface CelebrationView {
+  id: string;
+  eyebrow: string;
+  title: string;
+  narrative: string;
+  rewardLabel: string;
+  federalLine: string | null;
+}
+
+export interface LegacyRunView {
+  seed: number;
+  result: string;
+  resultLabel: string;
+  days: number;
+  score: number;
+  rank: string;
+  dateLabel: string;
+  endedDay: number;
+}
+
+export interface EndView {
+  title: string;
+  narrative: string;
+  score: number;
+  rank: string;
+  scoreParts: ScorePartView[];
+  keyNumbers: KeyNumberView[];
+}
+
+export interface MilestoneView {
+  id: string;
+  order: number;
+  title: string;
+  detail: string;
+  rewardLabel: string;
+  completed: boolean;
+  completedDay: number | null;
+  rewardCents: number;
+  rewardReputation: number;
+}
+
+export interface RivalRaceEntryView {
+  rivalId: string;
+  rivalName: string;
+  shareBps: number;
+  shareDisplay: string;
+  holdDays: number;
+  daysLeft: number;
+  close: boolean;
+  statusLabel: string;
+}
+
+export interface RunView {
+  ended: boolean;
+  result: string | null;
+  resultLabel: string;
+  reason: string | null;
+  end: EndView | null;
+  cityControl: number;
+  cityControlDisplay: string;
+  cityTargetBps: number;
+  cityTargetDisplay: string;
+  holdDays: number;
+  holdDaysNeeded: number;
+  holdDaysLeft: number;
+  progressLine: string;
+  stretchControl: number;
+  stretchDisplay: string;
+  stretchTargetBps: number;
+  stretchTargetDisplay: string;
+  stretchHoldDays: number;
+  stretchHoldDaysNeeded: number;
+  stretchDaysLeft: number;
+  stretchProgressLine: string;
+  bossCityDone: boolean;
+  stretchDone: boolean;
+  celebration: CelebrationView | null;
+  federalTaskForce: boolean;
+  federalTaskForceLine: string;
+  rivalLeaderId: string | null;
+  rivalLeaderName: string;
+  rivalLeaderBps: number;
+  rivalLeaderDisplay: string;
+  rivalLeaderHoldDays: number;
+  rivalLeaderDaysLeft: number;
+  rivalRaceLine: string;
+  rivalNearFinish: boolean;
+  rivals: RivalRaceEntryView[];
+  collapseActive: boolean;
+  collapseLine: string;
+  collapseDays: number;
+  collapseDaysNeeded: number;
+  jailDaysServed: number;
+  jailDaysNeeded: number;
+  cleanDays: number;
+  milestones: MilestoneView[];
+  nextMilestones: MilestoneView[];
+  legacyRuns: LegacyRunView[];
+  bestLegacy: LegacyRunView | null;
+  daysTaken: number;
+}
+
+export interface NewGameRequest {
+  sameSeed?: boolean;
+  seed?: number | null;
+}
+
+export interface CelebrationRequest {
+  milestoneId?: string | null;
+}
+
 export interface DashboardView {
   world: WorldView;
   player: { id: string; displayName: string; role: string };
@@ -831,6 +955,7 @@ export interface DashboardView {
   counts: { businesses: number; properties: number; crimesDone: number; arrests: number };
   territory: TerritoryView;
   police: PoliceView;
+  run: RunView;
   events: EventView[];
   activity: ActivityView[];
   stats: StatView[];
@@ -1417,7 +1542,9 @@ type EngineCommand =
   | "jail_lawyer"
   | "pay_fixer"
   | "order_crew"
-  | "serve_jail_day";
+  | "serve_jail_day"
+  | "new_game"
+  | "acknowledge_celebration";
 
 interface EngineBridgePayload {
   command: EngineCommand;
@@ -1447,7 +1574,9 @@ interface EngineBridgePayload {
     | OfferTruceRequest
     | DemandTributeRequest
     | PoliceDistrictRequest
-    | PoliceEmptyRequest;
+    | PoliceEmptyRequest
+    | NewGameRequest
+    | CelebrationRequest;
 }
 
 async function bridge<T>(payload: EngineBridgePayload): Promise<T> {
@@ -1484,6 +1613,24 @@ export function createSoloWorld(request: CreateWorldRequest): Promise<DashboardS
     return invoke<DashboardState>("create_world", { request });
   }
   return bridge<DashboardState>({ command: "create_world", request });
+}
+
+/** Start a fresh run after an ended one; the legacy record carries over. */
+export function newGame(request: NewGameRequest = {}): Promise<DashboardState> {
+  if (isTauriRuntime()) {
+    return invoke<DashboardState>("new_game", { request });
+  }
+  return bridge<DashboardState>({ command: "new_game", request });
+}
+
+/** Close a full-screen milestone celebration card. Play continues. */
+export function acknowledgeCelebration(
+  request: CelebrationRequest = {},
+): Promise<DashboardState> {
+  if (isTauriRuntime()) {
+    return invoke<DashboardState>("acknowledge_celebration", { request });
+  }
+  return bridge<DashboardState>({ command: "acknowledge_celebration", request });
 }
 
 /** Start a Job screen: real catalogue, job log and the fresh dashboard. */

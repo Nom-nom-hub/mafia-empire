@@ -212,7 +212,7 @@ fn rival_claim_pays_the_ledger_and_updates_map_history_and_tick_log() {
     .expect("press Crimson Court");
     advance_ticks(dir.path(), 10);
     let after = save_of(dir.path());
-    assert_eq!(after.payload_version, 11);
+    assert_eq!(after.payload_version, 12);
     assert_eq!(after.last_rival_claim_tick, Some(NEXT_DAY_TICK));
     assert_eq!(
         after.district_history.len(),
@@ -440,7 +440,7 @@ fn save_round_trip_keeps_rivals_at_payload_version_10() {
     new_world(dir.path());
     advance_ticks(dir.path(), 2 * TICKS_PER_DAY + 10);
     let loaded = load_world(dir.path()).expect("load").expect("world");
-    assert_eq!(loaded.save.payload_version, 11);
+    assert_eq!(loaded.save.payload_version, 12);
     assert_eq!(loaded.save.rival_states.len(), 5);
     assert_eq!(loaded.save.ai_organizations.len(), 5);
     assert!(loaded.save.last_rival_claim_tick.is_some());

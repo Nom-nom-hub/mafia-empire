@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as ipc from "../../lib/ipc";
 import type { DashboardState } from "../../lib/ipc";
 import { DashboardPage } from "./DashboardPage";
-import { creationOptions, dashboardView, loadInfo, readyState } from "./testFixtures";
+import { creationOptions, dashboardView, loadInfo, readyState, runFixture } from "./testFixtures";
 
 vi.mock("../../lib/ipc", () => ({
   dashboard: vi.fn(),
   createSoloWorld: vi.fn(),
+  newGame: vi.fn(),
+  acknowledgeCelebration: vi.fn(),
 }));
 
 const mocked = vi.mocked(ipc);
@@ -43,7 +45,7 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Vesper Bay, Lantern Quarter")).toBeInTheDocument();
     expect(screen.getAllByText("Overcast, 24°C").length).toBeGreaterThan(0);
     expect(screen.getByRole("heading", { name: "Vesper Bay" })).toBeInTheDocument();
-    expect(screen.getByText("25.0%")).toBeInTheDocument();
+    expect(screen.getAllByText("25.0%").length).toBeGreaterThan(0);
     expect(screen.getByText("Ends in 1d 0h")).toBeInTheDocument();
     expect(screen.getByText("Port Strike")).toBeInTheDocument();
     expect(screen.getByText("Corner Bar")).toBeInTheDocument();
@@ -274,5 +276,184 @@ describe("DashboardPage", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/already exists/);
+  });
+
+  it("shows Boss of the City progress, stretch goal, rival race, next milestones and the full list", async () => {
+    const base = runFixture();
+    const detail = base.milestones.slice(2);
+    mocked.dashboard.mockResolvedValue(
+      readyState({
+        run: runFixture({
+          cityControl: 5_840,
+          cityControlDisplay: "58.4%",
+          holdDays: 4,
+          holdDaysLeft: 6,
+          progressLine: "City control 58.4% / 70.0%, hold 4/10 days",
+          stretchControl: 5_840,
+          stretchDisplay: "58.4%",
+          stretchHoldDays: 0,
+          stretchDaysLeft: 20,
+          stretchProgressLine: "City control 58.4% / 90.0%, hold 0/20 days",
+          rivalNearFinish: true,
+          rivalLeaderName: "Vesper Dockers",
+          rivalLeaderDisplay: "68.0%",
+          rivalRaceLine: "Vesper Dockers leads the rival race at 68.0% and holds 3/10. 7 more days and the run is lost. Act now.",
+          rivals: [
+            {
+              rivalId: "ai-org-1",
+              rivalName: "Vesper Dockers",
+              shareBps: 6_800,
+              shareDisplay: "68.0%",
+              holdDays: 3,
+              daysLeft: 7,
+              close: true,
+              statusLabel: "Hold 3/10 days, 7 left to act",
+            },
+          ],
+          nextMilestones: detail,
+          legacyRuns: [
+            {
+              seed: 7,
+              result: "loss",
+              resultLabel: "Loss",
+              days: 15,
+              score: 1_080,
+              rank: "Street Runner",
+              dateLabel: "2026-12-23",
+              endedDay: 24_351,
+            },
+          ],
+          bestLegacy: {
+            seed: 7,
+            result: "loss",
+            resultLabel: "Loss",
+            days: 15,
+            score: 1_080,
+            rank: "Street Runner",
+            dateLabel: "2026-12-23",
+            endedDay: 24_351,
+          },
+        }),
+      }),
+    );
+    renderPage();
+
+    expect(await screen.findByText("City Campaign")).toBeInTheDocument();
+    expect(screen.getAllByText("Boss of the City").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("City control 58.4% / 70.0%, hold 4/10 days").length).toBeGreaterThan(0);
+    expect(screen.getByText("Stretch · City Sovereign")).toBeInTheDocument();
+    expect(screen.getByText("City control 58.4% / 90.0%, hold 0/20 days")).toBeInTheDocument();
+    expect(screen.getByText(/Federal task force closed/)).toBeInTheDocument();
+    expect(screen.getByText(/leads the rival race at 68.0%/)).toBeInTheDocument();
+    expect(screen.getAllByText("Rival near finish").length).toBeGreaterThan(0);
+    expect(screen.getByText("3. First $1,000,000")).toBeInTheDocument();
+    expect(screen.getByText("4. Win a war and take a district")).toBeInTheDocument();
+    expect(screen.getByLabelText("Legacy record")).toHaveTextContent(/Street Runner/);
+    expect(screen.getByLabelText("Legacy record")).toHaveTextContent(/1,080/);
+
+    fireEvent.click(screen.getByRole("button", { name: /Full list/i }));
+    const dialog = await screen.findByRole("dialog", { name: "All campaign milestones" });
+    expect(within(dialog).getByText("1. First business")).toBeInTheDocument();
+    expect(within(dialog).getByText("4. Win a war and take a district")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close milestone list" }));
+    expect(screen.queryByRole("dialog", { name: "All campaign milestones" })).not.toBeInTheDocument();
+  });
+
+  it("shows the full-screen Boss of the City card and continues the same run", async () => {
+    const card = {
+      id: "boss_city",
+      eyebrow: "Boss of the City · campaign milestone",
+      title: "The city answers to you",
+      narrative:
+        "On day 39 your crew held 70.0% of Vesper Bay for 10 days in a row. The Boss of the City milestone is yours, and the run goes on.",
+      rewardLabel: "Reward: $100,000.00 and +25 reputation.",
+      federalLine:
+        "Federal task force open: raids seize more cash, shut businesses longer, add jail days and open cases on quieter districts.",
+    };
+    const after = readyState({
+      run: runFixture({
+        bossCityDone: true,
+        federalTaskForce: true,
+        federalTaskForceLine:
+          "Federal task force open: raids seize more cash, shut businesses longer, add jail days and open cases on quieter districts.",
+        holdDays: 10,
+        holdDaysLeft: 0,
+        progressLine: "City control 75.0% / 70.0%, hold 10/10 days",
+        celebration: null,
+      }),
+    });
+    mocked.dashboard.mockResolvedValue(
+      readyState({
+        run: runFixture({
+          bossCityDone: true,
+          federalTaskForce: true,
+          federalTaskForceLine: card.federalLine,
+          holdDays: 10,
+          holdDaysLeft: 0,
+          progressLine: "City control 75.0% / 70.0%, hold 10/10 days",
+          celebration: card,
+        }),
+      }),
+    );
+    mocked.acknowledgeCelebration.mockResolvedValue(after);
+    renderPage();
+
+    const dialog = await screen.findByRole("dialog", { name: card.eyebrow });
+    expect(within(dialog).getByText("The city answers to you")).toBeInTheDocument();
+    expect(within(dialog).getByText("Milestone earned")).toBeInTheDocument();
+    expect(within(dialog).getByText(card.rewardLabel)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Federal task force open/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Run lost" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /Continue building/i }));
+    await waitFor(() =>
+      expect(mocked.acknowledgeCelebration).toHaveBeenCalledWith({ milestoneId: "boss_city" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: card.eyebrow })).not.toBeInTheDocument());
+    expect(screen.queryByRole("dialog", { name: "Run lost" })).not.toBeInTheDocument();
+    expect(mocked.newGame).not.toHaveBeenCalled();
+    expect(screen.getAllByText("Boss of the City").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Federal task force open/)).toBeInTheDocument();
+  });
+
+  it("shows the full-screen loss result and starts a new game on a new seed", async () => {
+    const end = {
+      title: "A rival takes the city",
+      narrative: "Vesper Dockers held 70.0% of Vesper Bay for 10 days while you watched.",
+      score: 640,
+      rank: "Street Runner",
+      scoreParts: [
+        { label: "Cash", points: 250, detail: "$25,000.00 at $10,000 per point" },
+        { label: "Arrests", points: 0, detail: "0 arrests" },
+      ],
+      keyNumbers: [
+        { label: "Days taken", value: "10" },
+        { label: "Districts", value: "1" },
+      ],
+    };
+    mocked.dashboard.mockResolvedValue(
+      readyState({
+        run: runFixture({
+          ended: true,
+          result: "loss",
+          resultLabel: "Loss",
+          reason: "rival_victory",
+          end,
+        }),
+      }),
+    );
+    mocked.newGame.mockResolvedValue(readyState());
+    renderPage();
+
+    const dialog = await screen.findByRole("dialog", { name: "Run lost" });
+    expect(within(dialog).getByText("A rival takes the city")).toBeInTheDocument();
+    expect(within(dialog).getByText("Defeat")).toBeInTheDocument();
+    expect(within(dialog).getByText("Street Runner")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /New game · new seed/i }));
+    await waitFor(() => expect(mocked.newGame).toHaveBeenCalledWith({ sameSeed: false }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Run lost" })).not.toBeInTheDocument(),
+    );
   });
 });

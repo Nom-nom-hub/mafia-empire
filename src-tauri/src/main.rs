@@ -4,12 +4,14 @@ use std::path::PathBuf;
 
 use me_app::{
     AppInfo, AssignHelperRequest, BusinessActionResult, BusinessIdRequest, BusinessesScreen,
+    CelebrationRequest,
     BuyBusinessRequest, BuyPropertyRequest, BuyPropertyResult, ClaimDistrictRequest,
     ClaimDistrictResult, CollectIncomeRequest, CollectResult, CreateWorldRequest,
     CrewActionResult, CrewScreen, DashboardState, DismissHelperRequest, DistrictDetailRequest,
     DistrictDetailView, HireHelperRequest, JobRunView, JobsScreen, PropertiesScreen,
     PropertyActionRequest, PropertyActionResult, SqliteProbe, StaffBusinessRequest,
-    StartJobRequest, TrainHelperRequest, TrainSkillRequest, UpgradeBusinessRequest,
+    NewGameRequest, StartJobRequest, TrainHelperRequest, TrainSkillRequest,
+    UpgradeBusinessRequest,
 };
 use tauri::Manager;
 
@@ -52,6 +54,42 @@ async fn dashboard(app: tauri::AppHandle) -> Result<DashboardState, String> {
     tauri::async_runtime::spawn_blocking(move || me_app::get_dashboard(&data_dir))
         .await
         .map_err(|error| format!("dashboard task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Close a full-screen milestone celebration card; play continues.
+#[tauri::command]
+async fn acknowledge_celebration(
+    app: tauri::AppHandle,
+    request: CelebrationRequest,
+) -> Result<DashboardState, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        me_app::acknowledge_celebration(&data_dir, &request)
+    })
+    .await
+    .map_err(|error| format!("celebration task failed: {error}"))?
+    .map_err(|error| error.to_string())
+}
+
+/// Start a fresh run from an ended one and keep the legacy record.
+#[tauri::command]
+async fn new_game(
+    app: tauri::AppHandle,
+    request: NewGameRequest,
+) -> Result<DashboardState, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::new_game(&data_dir, &request))
+        .await
+        .map_err(|error| format!("new game task failed: {error}"))?
         .map_err(|error| error.to_string())
 }
 
@@ -734,7 +772,9 @@ fn main() {
             jail_lawyer,
             pay_fixer,
             order_crew,
-            serve_jail_day
+            serve_jail_day,
+            new_game,
+            acknowledge_celebration
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mafia Empire");
