@@ -314,7 +314,8 @@ Phase 7 finishes the business and property loop with named staff roles, selling,
   and `tests/crew_and_properties.rs` uses one fixed midday tick (day 20,000,
   tick 360) instead of the real clock. The previously flaky test
   `train_skill_hire_helper_and_assign_open_dock_shakedown` passed 25 runs in a
-  loop.
+  loop. The job cooldown test now uses a fixed future tick too, so its RNG
+  outcome is the same on Linux and Windows.
 - Save payload is now version 6: role staff map, business hire counter and
   property leases are appended after the business counter. Version 2 to 5
   saves still load, upgrade and keep their verified legacy hash; the test

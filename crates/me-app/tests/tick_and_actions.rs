@@ -730,7 +730,8 @@ fn job_cooldown_blocks_repeat_and_expires_with_the_tick_pipeline() {
         .iter()
         .find(|c| c.id == "dock_shakedown")
         .expect("dock shakedown");
-    let tick = real_tick() + 2_000_000;
+    // A fixed future tick keeps the outcome deterministic on every machine.
+    let tick = 100_000_000;
     pin_clock(dir.path(), tick, |save| {
         save.skills.insert("intimidation".to_owned(), 1);
         save.helpers.push(me_app::HelperSave {
