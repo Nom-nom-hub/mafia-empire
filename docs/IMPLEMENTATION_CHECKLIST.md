@@ -193,7 +193,7 @@ desktop check on Windows `[Win]`.
 - [x] J15 Properties. 2026-12-23, Linux VM + browser preview (`PropertiesPage` at `/properties`, `me-app::properties`: market with price, income, districts and requirements, buy through the ledger, owned list, daily income via tick pipeline and Collect; Phase 6 adds Residential/Suburb districts so Walk-up and Maple Heights Duplex are reachable, plus Old Town Lock-up and a five-listing fresh market aligned with Manage Business; Phase 7 adds Lease out for 7 days with rent at the day boundary, End lease, Sell at 75% of purchase with a confirm, sale blocked while leased, lease status and rent on owned cards, and shared blocked wording; `tests/crew_and_properties.rs`, `tests/business_and_upkeep.rs`)
 - [ ] J16 City Map
 - [ ] J17 District
-- [ ] J18 Territory
+- [ ] J18 Territory — partial: Districts page at `/territory` shows all 12 districts from the content pack with type, flavour, controller and control share, claim cost, city share, base output, opportunity and borders; open: claim action, map polygons
 - [ ] J19 Organization — partial: helper roster on the Crew screen shows crew helpers and the dashboard counts them; open: full org management
 - [ ] J20 Roster
 - [ ] J21 Member
@@ -227,7 +227,7 @@ Screen count check: 13 + 20 + 9 = 42.
 
 - [ ] K1 5 cities and 52 districts with stats, adjacency and map polygons
 - [ ] K2 110 crimes across 10 categories (solo and group, all fields)
-- [ ] K3 32 businesses across 8 industries with upgrade tiers — recommendation: make this the next full phase (Phase 8, content pack) after the Phase 7 loop, before final polish and secondary screens, so the 32 businesses, 8 industries and their role sets are authored and validated once against the finished role/sell/lease schema
+- [x] K3 32 businesses across 8 industries with upgrade tiers. 2026-12-23, Linux VM (`crates/me-content/src/catalogue.rs`: 4 per industry, 3 upgrade tiers each at 25/50/75% cost and 1.25/1.55/1.90 revenue, 3-4 named roles per business, data-driven tiers in `me-core`; lint and mutation tests in `tests/catalogue.rs`; reachability and fresh-world progression proof in `tests/progression.rs`; 12 districts covering all 12 types; 12 property listings incl. 2 safehouses and 8 income properties)
 - [ ] K4 54 properties across 9 classes with upgrade tiers
 - [ ] K5 110 equipment items
 - [ ] K6 44 vehicles
@@ -237,8 +237,8 @@ Screen count check: 13 + 20 + 9 = 42.
 - [ ] K10 56 achievements
 - [ ] K11 120 world events
 - [ ] K12 8 AI organization templates and 8 industry definitions
-- [ ] K13 Economy balance report and progression report reviewed
-- [ ] K14 Every content item reachable and tested
+- [ ] K13 Economy balance report and progression report reviewed — partial: Phase 8 balance report (`tests/content_balance.rs`) covers starting cash, first affordable business, income curve by rank and payback days for all 32 businesses; full-pack economy review open
+- [ ] K14 Every content item reachable and tested — partial: every business, role, upgrade tier and district in the Phase 8 catalogue is reachable at some rank and covered by lint/progression tests; remaining pack types open
 
 ## L. Testing and quality gates
 

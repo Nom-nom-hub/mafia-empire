@@ -18,7 +18,7 @@ import { useNavigate } from "react-router-dom";
 
 import type { DashboardView } from "../../lib/ipc";
 
-export type NavTabId = "home" | "crimes" | "businesses" | "crew" | "properties";
+export type NavTabId = "home" | "crimes" | "businesses" | "crew" | "properties" | "territory";
 
 interface NavTab {
   id: string;
@@ -32,7 +32,7 @@ const NAV_TABS: NavTab[] = [
   { id: "properties", label: "Properties", icon: Building2, route: "/properties" },
   { id: "crimes", label: "Crimes", icon: Crosshair, route: "/crimes" },
   { id: "businesses", label: "Businesses", icon: Briefcase, route: "/businesses" },
-  { id: "territory", label: "Territory", icon: MapPin },
+  { id: "territory", label: "Territory", icon: MapPin, route: "/territory" },
   { id: "crew", label: "Crew", icon: Users, route: "/crew" },
   { id: "wars", label: "Wars", icon: Swords },
   { id: "marketplace", label: "Marketplace", icon: ShoppingCart },

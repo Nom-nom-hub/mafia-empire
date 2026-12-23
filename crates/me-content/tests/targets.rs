@@ -29,10 +29,13 @@ fn brief_targets_match_the_gdd_table() {
 }
 
 #[test]
-fn seed_pack_misses_every_count_target() {
+fn seed_pack_misses_every_count_target_except_businesses() {
     let pack = seed_pack();
     let misses = check_targets(&pack.counts());
-    assert_eq!(misses.len(), BRIEF_TARGETS.len());
+    // Phase 8 authors 32 businesses, so that target is met; 9 still miss.
+    assert_eq!(misses.len(), BRIEF_TARGETS.len() - 1);
+    assert!(misses.iter().all(|miss| miss.name != "businesses"));
+    assert_eq!(pack.counts().businesses, 32);
 
     // Every miss names its field and shows actual, minimum and planned.
     let cities = misses
@@ -45,19 +48,22 @@ fn seed_pack_misses_every_count_target() {
     assert_eq!(cities.to_string(), "cities: 1 of at least 5 (planned 5)");
 
     for target in BRIEF_TARGETS {
+        let actual = pack
+            .counts()
+            .as_pairs()
+            .iter()
+            .find(|(n, _)| *n == target.name)
+            .unwrap()
+            .1;
+        if target.name == "businesses" {
+            assert!(actual >= target.minimum);
+            continue;
+        }
         let miss = misses
             .iter()
             .find(|miss| miss.name == target.name)
             .unwrap_or_else(|| panic!("missing target '{}'", target.name));
-        assert_eq!(
-            miss.actual,
-            pack.counts()
-                .as_pairs()
-                .iter()
-                .find(|(n, _)| *n == target.name)
-                .unwrap()
-                .1
-        );
+        assert_eq!(miss.actual, actual);
         assert_eq!(miss.minimum, target.minimum);
         assert!(miss.actual < miss.minimum);
     }
@@ -115,9 +121,9 @@ fn zero_counts_fail_every_target() {
 fn category_gaps_name_every_missing_category() {
     let pack = seed_pack();
     let gaps = category_gaps(&pack);
-    // 10 crime categories - 3 used = 7; 8 industries - 3 used = 5;
-    // 9 property classes - 3 used = 6. Total 18.
-    assert_eq!(gaps.len(), 7 + 5 + 6, "gaps: {gaps:#?}");
+    // Phase 8 covers all 8 industries and all 9 property classes.
+    // Only 7 crime categories still have no crimes.
+    assert_eq!(gaps.len(), 7, "gaps: {gaps:#?}");
     assert_eq!(
         gaps.iter()
             .filter(|gap| gap.starts_with("crime category"))
@@ -128,17 +134,15 @@ fn category_gaps_name_every_missing_category() {
         gaps.iter()
             .filter(|gap| gap.starts_with("industry"))
             .count(),
-        5
+        0
     );
     assert_eq!(
         gaps.iter()
             .filter(|gap| gap.starts_with("property class"))
             .count(),
-        6
+        0
     );
     assert!(gaps.contains(&"crime category Burglary has no crimes".to_owned()));
-    assert!(gaps.contains(&"industry Finance has no businesses".to_owned()));
-    assert!(gaps.contains(&"property class Nightclub has no properties".to_owned()));
     assert!(!gaps.contains(&"crime category Fraud has no crimes".to_owned()));
 }
 
@@ -199,8 +203,8 @@ fn a_pack_with_full_category_coverage_has_no_gaps() {
 fn check_brief_combines_counts_and_coverage() {
     let pack = seed_pack();
     let problems = check_brief(&pack);
-    // 10 count misses + 18 category gaps.
-    assert_eq!(problems.len(), BRIEF_TARGETS.len() + 18);
+    // 9 count misses + 7 crime category gaps.
+    assert_eq!(problems.len(), (BRIEF_TARGETS.len() - 1) + 7);
     assert!(problems[0].starts_with("cities: 1 of at least 5"));
     assert!(
         problems
@@ -228,12 +232,12 @@ fn crime_id_suffix(category: CrimeCategory) -> &'static str {
 fn industry_id_suffix(industry: Industry) -> &'static str {
     match industry {
         Industry::Hospitality => "hospitality",
-        Industry::Retail => "retail",
+        Industry::Nightlife => "nightlife",
+        Industry::Gambling => "gambling",
         Industry::Logistics => "logistics",
         Industry::Construction => "construction",
-        Industry::Finance => "finance",
-        Industry::Services => "services",
-        Industry::Manufacturing => "manufacturing",
-        Industry::IllicitFronts => "illicit_fronts",
+        Industry::Retail => "retail",
+        Industry::Protection => "protection",
+        Industry::Contraband => "contraband",
     }
 }

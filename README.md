@@ -7,7 +7,7 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
-## Current status: Phases 0-6 done, plus Phase 7 sell/close, business roles and property leases
+## Current status: Phases 0-7 done, plus Phase 8 content catalogue and districts view
 
 Phase 0 delivered the documents, the six-crate workspace, the SQLite storage
 proof, the Tauri 2 shell and the React front end (commit `8050077`).
@@ -335,18 +335,101 @@ Phase 7 finishes the business and property loop with named staff roles, selling,
   `p7-properties-sell-confirm-1440.png`, `p7-crew-1440.png`,
   `p7-crew-1280.png`.
 
+Phase 8 makes the content pack its own phase: the full catalogue is authored as data and validated.
+
+- Business catalogue (`crates/me-content/src/catalogue.rs`, `kinds.rs`, `validate.rs`):
+  32 businesses, 4 in each of 8 industries: Hospitality, Nightlife, Gambling,
+  Logistics, Construction, Retail, Protection and Contraband. Each business has
+  a name, industry, home district, purchase price, daily base income, unlock
+  rank, 3 to 4 named roles with own wage, effect and cap, and exactly 3 upgrade
+  tiers. Tier costs are 25%, 50% and 75% of the purchase price; revenue is
+  multiplied by 1.25, 1.55 and 1.90 (`tier_bps` 12500, 15500, 19000, data-driven
+  in `me-core`; max tier 3). Prices run from $8,000 (Sunset Laundromat,
+  Associate) to $2,600,000 (Golden Mile Casino, Boss); roles and ranks cover
+  Associate through Don. Starter ids Corner Bar and Chop Shop keep their stats.
+- Districts: 12 districts covering all 12 `DistrictType` variants (Residential,
+  Suburb, Old Town, Nightlife, Docks, Financial, Industrial, Downtown, Campus,
+  Airport, Parklands, Undercity). Each has a flavour line, claim cost, city
+  share (shares sum to 100.00%), base output, opportunity, symmetric borders and
+  a controller. Claiming is not implemented in this phase; the district view
+  shows the cost and share from data.
+- Property market: 12 listings across all 9 `PropertyClass` values, including
+  2 safehouses (Old Town Lock-up $9,000, Waterfront Safehouse $40,000 Runner)
+  and 8 income properties. The cheapest listing is Old Town Lock-up at $9,000,
+  affordable from the fresh $25,000 wallet after a few jobs; 5 of 12 listings
+  are open to a fresh Associate.
+- Content lint (`me_content::catalogue::catalogue_lint`, `tests/catalogue.rs`):
+  fails the build on duplicate ids, missing role ids, bad role caps, wrong
+  tier count or non-climbing tier cost/bps, districts that reference unknown
+  types, borders or shares that do not sum to 100%, a missing district type,
+  prices or income outside the industry band, businesses with no buyable
+  district, or missing safehouse/income listings. Mutation tests break one
+  entry at a time and assert each issue is reported.
+- Reachability and progression (`tests/progression.rs`, `tests/catalogue.rs`):
+  a fresh world plays the public engine loop without cheating: 2 pickpocket
+  jobs per day, buy Harbor Watch ($18,000), staff 3 guards, collect income,
+  buy Sunset Laundromat ($8,000), reach Runner rank through real XP, advance
+  days, collect, and buy the mid-tier Backroom Card Room ($70,000, Runner
+  unlock). The run passes in about 36 seconds and ends with a balanced ledger.
+  The lint/reachability test also proves every business, role, upgrade tier
+  and district is reachable at some rank and that all industries, ranks and
+  district types are represented.
+- Balance report (`tests/content_balance.rs`, run with `-- --nocapture`):
+  starting cash $25,000.00; fresh market 4 of 32 businesses open (Sunset
+  Laundromat $8,000 / $210.60 net per day at full staff / 38-day payback,
+  Harbor Watch $18,000 / $430.00 / 42 days, Maple Corner Store $22,000 /
+  $358.75 / 62 days, Dockside Cartage $25,000 / $313.62 / 80 days). Best
+  full-staff net per day by rank: Associate Neon Arcade $758.40; Runner Chop
+  Shop $1,900.00; Enforcer Harbor Smuggler's Den $3,620.00; Collector
+  Ironworks Hauling $7,876.00; Capo Undercity Chem Lab $14,585.00; Lieutenant
+  Vesper Riverboat $19,100.00; Underboss and Consigliere Golden Mile
+  Developments $30,300.00; Boss Golden Casino $41,640.00; Don Vesper Arms
+  Network $41,690.00. All 32 businesses pay back in 16 to 92 days at full
+  staff; mid-tier Runner to Collector listings mostly take 44 to 92 days
+  (fastest Backroom Card Room 44 days, slowest Harbor Freight Line 92 days,
+  with Chop Shop an intentional 16-day early contraband outlier). The first
+  pass showed three 100+ day paybacks (Cedar Grove Tea Room, Grand Vesper
+  Hotel, Golden Mile Gallery), so content changed (Tea Room price $44,000 to
+  $36,000, Hotel revenue $18,000 to $22,000, Gallery price $700,000 to
+  $540,000) and all three now land at 80 to 83 days.
+- Front end: Manage Business keeps its design and groups the market by
+  industry in canonical order with filter chips (`All`, then each industry
+  with counts) and a visible listing count; the market is 32 listings and
+  scrolls in the existing panel. New Districts page at `/territory` (nav tab
+  Territory, Dashboard "View Territory" and "View Map" links) shows the city
+  summary and one card per district with type, flavour, controller and
+  control share, claim cost, city share, base output, opportunity and borders.
+  Existing pages and test fixtures were updated for the new `DistrictView`
+  fields.
+- Honest limits: district claiming is not implemented, so claim cost and city
+  share are display-only data; role and upgrade balance is tuned against the
+  current flat role bps and tier bps, not a long-player economy; the 12
+  districts cover one city, not the 52-district target; the catalogue has 32
+  businesses and 12 properties, while the full pack targets 110 crimes, 54
+  properties, 110 items, 44 vehicles, 24 skills, 56 achievements and 120
+  events. `me-simctl prove` still reports its own fixture content version
+  0.0.1. Tauri was not compiled on this Linux VM; screens were checked in the
+  browser preview only.
+  Phase 8 screenshots (not committed, under `out/`): `p8-businesses-1440-top.png`,
+  `p8-businesses-1440-bottom.png`, `p8-businesses-1440-retail.png`,
+  `p8-businesses-1280-top.png`, `p8-businesses-1280-market.png`,
+  `p8-businesses-1280-bottom.png`, `p8-properties-1440-top.png`,
+  `p8-properties-1440-bottom.png`, `p8-properties-1280-top.png`,
+  `p8-territory-1440-top.png`, `p8-territory-1440-bottom.png`,
+  `p8-territory-1280-top.png`, `p8-territory-1280-bottom.png`.
+
 | Check | Result on 2026-12-23 (Linux cloud workspace) |
 | --- | --- |
 | `cargo fmt --all --check` | Pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| `cargo test --workspace` | Pass: 280 tests (me-core 154, me-content 41, me-store 31, me-net 9, me-sim 9, me-app 36, incl. 11 business/upkeep tests, 5 crew/property tests, new role validator test and 25-run loop of the fixed-clock test) |
+| `cargo test --workspace` | Pass: 285 tests (me-core 154, me-content 44, me-store 31, me-net 9, me-sim 9, me-app 38, incl. 11 business/upkeep tests, 5 crew/property tests, new catalogue lint/reachability tests, progression proof and balance report) |
 | `me-simctl prove` | Pass: schema version 2, save round-trip and integrity OK |
 | `me-simctl run-script --seed 7` | Pass: 43,200 ticks, hash `d4ab7a23...c88f2`, ledger total 0, stable on rerun |
 | `npm run typecheck` (tsc strict) | Pass |
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
-| `npm run test` (Vitest) | Pass: 47 tests in 8 files (dashboard 13, jobs 5, businesses 7, crew 6, properties 6, system 3, format 5, ipc 2) |
+| `npm run test` (Vitest) | Pass: 50 tests in 9 files (dashboard 13, jobs 5, businesses 8, crew 6, properties 6, territory 2, system 3, format 5, ipc 2) |
 | `npm run build` (Vite production) | Pass |
-| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). Phase 5 run 51245226745 on `main` at `0d0751b` passed. Phase 6 run 51252073942 on `main` at `d9288dc` passed all steps: fmt, clippy, the 274 Rust tests, front-end typecheck, lint, 45 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 7 run 51262870728 on `main` at `6c38c40` passed all steps: fmt, clippy, the 280 Rust tests, front-end typecheck, lint, 47 tests and build, the Tauri 2 Windows bundle and artifact upload. The first Phase 7 run 51261627502 failed on one real-clock cooldown test; the fix (a fixed future tick) is in `6c38c40`. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check |
+| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). Phase 5 run 51245226745 on `main` at `0d0751b` passed. Phase 6 run 51252073942 on `main` at `d9288dc` passed all steps: fmt, clippy, the 274 Rust tests, front-end typecheck, lint, 45 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 7 run 51262870728 on `main` at `6c38c40` passed all steps: fmt, clippy, the 280 Rust tests, front-end typecheck, lint, 47 tests and build, the Tauri 2 Windows bundle and artifact upload. The first Phase 7 run 51261627502 failed on one real-clock cooldown test; the fix (a fixed future tick) is in `6c38c40`. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check. Phase 8 CI run pending on push |
 
 ## Commands
 

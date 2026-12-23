@@ -71,7 +71,7 @@ function LeftColumn({ view, onNotice }: DashboardProps) {
     { label: "Start a Job", icon: Crosshair, primary: true, route: "/crimes" },
     { label: "Manage Business", icon: Building2, route: "/businesses" },
     { label: "Recruit Member", icon: UserPlus },
-    { label: "View Territory", icon: MapPin },
+    { label: "View Territory", icon: MapPin, route: "/territory" },
     { label: "Claim Rewards", icon: Trophy },
   ];
 
@@ -318,8 +318,8 @@ function CenterColumn({ view, load, onNotice }: DashboardProps) {
           <button
             type="button"
             className="link-gold ml-auto"
-            title="The territory map arrives in Phase 5"
-            onClick={() => onNotice("The territory map opens in a later phase. This bar shows the live share.")}
+            title="Open the Districts view"
+            onClick={() => navigate("/territory")}
           >
             View Map →
           </button>

@@ -129,6 +129,10 @@ pub struct DistrictDef {
     pub police_precinct: u32,
     /// Base cash output per day at full control and zero unrest, in cents.
     pub base_output_cents_per_day: i64,
+    /// One-time cost to claim the district, in cents.
+    pub claim_cost_cents: i64,
+    /// Share of the city's daily output and influence, in basis points (sums to 10000).
+    pub city_share_bps: i32,
     /// Ids of bordering districts in the same city.
     pub adjacent: Vec<String>,
 }
@@ -226,26 +230,26 @@ pub struct CrimeDef {
 #[serde(rename_all = "snake_case")]
 pub enum Industry {
     Hospitality,
-    Retail,
+    Nightlife,
+    Gambling,
     Logistics,
     Construction,
-    Finance,
-    Services,
-    Manufacturing,
-    IllicitFronts,
+    Retail,
+    Protection,
+    Contraband,
 }
 
 impl Industry {
     /// Every industry, in a fixed order.
     pub const ALL: [Industry; 8] = [
         Self::Hospitality,
-        Self::Retail,
+        Self::Nightlife,
+        Self::Gambling,
         Self::Logistics,
         Self::Construction,
-        Self::Finance,
-        Self::Services,
-        Self::Manufacturing,
-        Self::IllicitFronts,
+        Self::Retail,
+        Self::Protection,
+        Self::Contraband,
     ];
 }
 
@@ -275,6 +279,16 @@ pub struct BusinessRoleDef {
     pub max_staff: u32,
 }
 
+/// One paid upgrade tier for a business. Every business has three tiers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BusinessUpgradeDef {
+    /// One-time cost paid from the owner account through the ledger, in cents.
+    pub cost_cents: i64,
+    /// Total output multiplier at this tier, in basis points (10000 = x1.00).
+    pub revenue_bps: i32,
+}
+
 /// One business type. Revenue rules live in `me-core::business`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -295,6 +309,8 @@ pub struct BusinessDef {
     pub max_staff: u32,
     /// Named staff roles. The sum of role caps must cover `max_staff`.
     pub roles: Vec<BusinessRoleDef>,
+    /// Three paid upgrade tiers, from tier 1 to tier 3.
+    pub upgrade_tiers: Vec<BusinessUpgradeDef>,
     /// District types where it may be bought. Empty means any.
     pub district_types: Vec<DistrictType>,
     /// True when district demand scales its revenue.

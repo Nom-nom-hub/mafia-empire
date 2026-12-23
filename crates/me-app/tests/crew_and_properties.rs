@@ -540,9 +540,9 @@ fn property_market_buy_posts_ledger_and_income_collects() {
     assert!(owned.is_empty());
     assert!(summary.contains("do not own a property"));
     assert_eq!(market.len(), seed_pack().properties.len());
-    assert_eq!(market.len(), 5);
+    assert_eq!(market.len(), 12);
     assert!(
-        market_summary.contains("4 of 5 properties are open"),
+        market_summary.contains("5 of 12 properties are open"),
         "{market_summary}"
     );
 

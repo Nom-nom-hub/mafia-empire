@@ -36,6 +36,17 @@ import { useNotice } from "./useNotice";
 
 type Phase = "loading" | "ready" | "error";
 
+const INDUSTRY_ORDER = [
+  "Hospitality",
+  "Nightlife",
+  "Gambling",
+  "Logistics",
+  "Construction",
+  "Retail",
+  "Protection",
+  "Contraband",
+];
+
 type ReadyScreen = Extract<BusinessesScreen, { kind: "ready" }>;
 
 function StatTile({ label, value, valueClass, hint }: { label: string; value: string; valueClass?: string; hint?: string }) {
@@ -532,6 +543,7 @@ export function BusinessesPage() {
   const [actionNotice, setActionNotice] = useState<BusinessActionResult["notice"] | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [industryFilter, setIndustryFilter] = useState<string>("All");
 
   useEffect(() => {
     let cancelled = false;
@@ -687,6 +699,28 @@ export function BusinessesPage() {
   const { dashboard, load, businesses, properties, market, summary, totalPendingDisplay, marketSummary } = ready;
   const pendingCount =
     businesses.filter((b) => b.canCollect).length + properties.filter((p) => p.canCollect).length;
+  const industryLabels = [
+    ...INDUSTRY_ORDER.filter((label) => market.some((listing) => listing.industryLabel === label)),
+    ...Array.from(
+      new Set(
+        market
+          .map((listing) => listing.industryLabel)
+          .filter((label) => !INDUSTRY_ORDER.includes(label)),
+      ),
+    ),
+  ];
+  const industryCounts = industryLabels.map((label) => ({
+    label,
+    count: market.filter((listing) => listing.industryLabel === label).length,
+  }));
+  const visibleMarket =
+    industryFilter === "All" ? market : market.filter((listing) => listing.industryLabel === industryFilter);
+  const marketGroups = industryLabels
+    .map((label) => ({
+      label,
+      listings: visibleMarket.filter((listing) => listing.industryLabel === label),
+    }))
+    .filter((group) => group.listings.length > 0);
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-void">
@@ -853,20 +887,61 @@ export function BusinessesPage() {
             ))
           )}
 
-          <div className="mt-1 flex items-center gap-2">
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <h2 className="flex items-center gap-1.5 text-[15px] font-bold text-gold">
               <Briefcase size={16} strokeWidth={2} aria-hidden />
               Business Market
             </h2>
-            <span className="text-[11.5px] text-ink-3">Real prices, staffing, tiers and requirements from the content pack</span>
+            <span className="text-[11.5px] text-ink-3">
+              {visibleMarket.length} of {market.length} listings · grouped by industry
+            </span>
           </div>
-          {market.map((listing) => (
-            <BusinessListingCard
-              key={listing.defId}
-              listing={listing}
-              busy={busyKey === `buy-${listing.defId}`}
-              onBuy={() => buy(listing)}
-            />
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter business market by industry">
+            <button
+              type="button"
+              aria-pressed={industryFilter === "All"}
+              className={
+                industryFilter === "All"
+                  ? "btn btn-gold h-[28px] px-2.5 text-[11.5px] font-bold"
+                  : "btn btn-secondary h-[28px] px-2.5 text-[11.5px]"
+              }
+              onClick={() => setIndustryFilter("All")}
+            >
+              All · {market.length}
+            </button>
+            {industryCounts.map(({ label, count }) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={industryFilter === label}
+                className={
+                  industryFilter === label
+                    ? "btn btn-gold h-[28px] px-2.5 text-[11.5px] font-bold"
+                    : "btn btn-secondary h-[28px] px-2.5 text-[11.5px]"
+                }
+                onClick={() => setIndustryFilter(label)}
+              >
+                {label} · {count}
+              </button>
+            ))}
+          </div>
+          {marketGroups.map((group) => (
+            <div key={group.label} className="flex min-w-0 flex-col gap-[10px]">
+              <div className="flex items-center gap-2">
+                <h3 className="text-[13px] font-bold uppercase tracking-[0.08em] text-gold">{group.label}</h3>
+                <span className="text-[11px] text-ink-3">
+                  {group.listings.length} {group.listings.length === 1 ? "business" : "businesses"}
+                </span>
+              </div>
+              {group.listings.map((listing) => (
+                <BusinessListingCard
+                  key={listing.defId}
+                  listing={listing}
+                  busy={busyKey === `buy-${listing.defId}`}
+                  onBuy={() => buy(listing)}
+                />
+              ))}
+            </div>
           ))}
         </main>
 

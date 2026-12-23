@@ -239,9 +239,18 @@ export interface TerritoryView {
   districts: {
     id: string;
     name: string;
+    districtTypeLabel: string;
+    description: string;
     controlBps: number;
     controllerName: string;
     controlledByPlayer: boolean;
+    claimCostCents: number;
+    claimCostDisplay: string;
+    cityShareBps: number;
+    cityShareDisplay: string;
+    opportunityBps: number;
+    baseOutputDisplay: string;
+    adjacentNames: string[];
   }[];
 }
 

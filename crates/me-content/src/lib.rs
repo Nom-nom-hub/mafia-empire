@@ -3,7 +3,8 @@
 //! A content pack is validated data: a manifest, typed definitions for every
 //! kind (`kinds`), a validator that reports every problem with a path
 //! (`validate`), and the count targets from the GDD (`targets`). The seed pack
-//! in `fixture` is small on purpose; the full catalogue arrives in Phase 6.
+//! in `fixture` now holds the Phase 8 business catalogue, districts and
+//! property market; the other definition lists are still small.
 
 use std::fmt;
 
@@ -11,6 +12,7 @@ use me_core::{CanonicalError, ContentHash, hash_canonical};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod catalogue;
 pub mod fixture;
 pub mod kinds;
 pub mod targets;

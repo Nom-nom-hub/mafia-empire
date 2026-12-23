@@ -1,16 +1,14 @@
-//! A small seed pack: enough real, valid content to test the rules.
-//!
-//! This is NOT the full catalogue. It deliberately misses the brief targets;
-//! `targets::check_brief` reports the misses. Phase 6 replaces it with the
-//! full pack (5 cities, 52 districts, 110 crimes, ...).
+//! The seed content pack. Phase 8 makes businesses, districts and properties
+//! the full authored catalogue (`catalogue.rs`); the other kind lists stay
+//! small until their own content phase.
 
-use me_core::{Attribute, CriminalRank, PropertyClass};
+use me_core::{Attribute, CriminalRank};
 
 use crate::kinds::*;
 use crate::{CONTENT_FORMAT_VERSION, ContentCounts, ContentManifest, RULES_VERSION};
 
 /// Content version of the seed pack.
-pub const SEED_CONTENT_VERSION: &str = "0.1.0";
+pub const SEED_CONTENT_VERSION: &str = "0.2.0";
 
 /// Build the seed pack. It passes `validate_pack` with zero issues.
 pub fn seed_pack() -> ContentPack {
@@ -26,74 +24,7 @@ pub fn seed_pack() -> ContentPack {
             name: "Vesper Bay".to_owned(),
             description: "Port city of docks, customs houses and trade routes.".to_owned(),
         }],
-        districts: vec![
-            DistrictDef {
-                id: "harbor_row".to_owned(),
-                city_id: "vesper_bay".to_owned(),
-                name: "Harbor Row".to_owned(),
-                description: "Cranes, bonded warehouses and the customs dock.".to_owned(),
-                district_type: DistrictType::Docks,
-                population: 42_000,
-                wealth_bps: 4_200,
-                crime_rate_bps: 6_100,
-                opportunity_bps: 7_400,
-                base_influence_per_day: 120,
-                security_bps: 3_000,
-                police_precinct: 3,
-                base_output_cents_per_day: 180_000,
-                adjacent: vec!["lantern_quarter".to_owned(), "cedar_grove".to_owned()],
-            },
-            DistrictDef {
-                id: "lantern_quarter".to_owned(),
-                city_id: "vesper_bay".to_owned(),
-                name: "Lantern Quarter".to_owned(),
-                description: "Bars, clubs and late-night money on the old waterfront.".to_owned(),
-                district_type: DistrictType::Nightlife,
-                population: 28_500,
-                wealth_bps: 5_800,
-                crime_rate_bps: 4_500,
-                opportunity_bps: 8_200,
-                base_influence_per_day: 150,
-                security_bps: 4_500,
-                police_precinct: 5,
-                base_output_cents_per_day: 240_000,
-                adjacent: vec!["harbor_row".to_owned(), "maple_heights".to_owned()],
-            },
-            DistrictDef {
-                id: "maple_heights".to_owned(),
-                city_id: "vesper_bay".to_owned(),
-                name: "Maple Heights".to_owned(),
-                description: "Rows of rental flats and family shops away from the docks."
-                    .to_owned(),
-                district_type: DistrictType::Residential,
-                population: 36_000,
-                wealth_bps: 5_200,
-                crime_rate_bps: 2_800,
-                opportunity_bps: 6_200,
-                base_influence_per_day: 100,
-                security_bps: 5_000,
-                police_precinct: 4,
-                base_output_cents_per_day: 140_000,
-                adjacent: vec!["lantern_quarter".to_owned(), "cedar_grove".to_owned()],
-            },
-            DistrictDef {
-                id: "cedar_grove".to_owned(),
-                city_id: "vesper_bay".to_owned(),
-                name: "Cedar Grove".to_owned(),
-                description: "Quiet streets, trimmed lawns and money that likes to be left alone."
-                    .to_owned(),
-                district_type: DistrictType::Suburb,
-                population: 22_000,
-                wealth_bps: 7_600,
-                crime_rate_bps: 1_800,
-                opportunity_bps: 6_800,
-                base_influence_per_day: 80,
-                security_bps: 5_500,
-                police_precinct: 2,
-                base_output_cents_per_day: 120_000,
-                adjacent: vec!["harbor_row".to_owned(), "maple_heights".to_owned()],
-            },
-        ],
+        districts: crate::catalogue::districts(),
         crimes: vec![
             CrimeDef {
                 id: "pickpocket".to_owned(),
@@ -194,228 +125,8 @@ pub fn seed_pack() -> ContentPack {
                 },
             },
         ],
-        businesses: vec![
-            BusinessDef {
-                id: "corner_bar".to_owned(),
-                name: "Corner Bar".to_owned(),
-                description: "A busy bar that washes cash and hears every rumor first.".to_owned(),
-                industry: Industry::Hospitality,
-                min_rank: CriminalRank::Enforcer,
-                purchase_cost_cents: 5_000_000,
-                base_revenue_cents: 120_000,
-                base_upkeep_cents: 30_000,
-                wage_cents_per_staff: 2_000,
-                required_staff: 4,
-                max_staff: 10,
-                roles: vec![
-                    BusinessRoleDef {
-                        id: "front_of_house".to_owned(),
-                        name: "Front of House".to_owned(),
-                        description: "Runs the floor and keeps paying customers coming back."
-                            .to_owned(),
-                        wage_cents_per_day: 1_800,
-                        effect: BusinessRoleEffect::Revenue,
-                        effect_bps: 500,
-                        max_staff: 4,
-                    },
-                    BusinessRoleDef {
-                        id: "muscle".to_owned(),
-                        name: "Muscle".to_owned(),
-                        description: "Keeps the door calm and cuts losses from trouble.".to_owned(),
-                        wage_cents_per_day: 2_200,
-                        effect: BusinessRoleEffect::Upkeep,
-                        effect_bps: 600,
-                        max_staff: 5,
-                    },
-                    BusinessRoleDef {
-                        id: "driver".to_owned(),
-                        name: "Driver".to_owned(),
-                        description: "Moves stock and cash after dark without wasted trips."
-                            .to_owned(),
-                        wage_cents_per_day: 2_000,
-                        effect: BusinessRoleEffect::Revenue,
-                        effect_bps: 300,
-                        max_staff: 2,
-                    },
-                ],
-                district_types: vec![DistrictType::Nightlife, DistrictType::Downtown],
-                demand_sensitive: true,
-                heat_per_day: 10,
-            },
-            BusinessDef {
-                id: "chop_shop".to_owned(),
-                name: "Chop Shop".to_owned(),
-                description: "Stolen cars go in, clean parts and cash come out.".to_owned(),
-                industry: Industry::IllicitFronts,
-                min_rank: CriminalRank::Runner,
-                purchase_cost_cents: 3_000_000,
-                base_revenue_cents: 200_000,
-                base_upkeep_cents: 20_000,
-                wage_cents_per_staff: 3_000,
-                required_staff: 2,
-                max_staff: 6,
-                roles: vec![
-                    BusinessRoleDef {
-                        id: "driver".to_owned(),
-                        name: "Driver".to_owned(),
-                        description: "Moves stripped parts and cars without drawing attention."
-                            .to_owned(),
-                        wage_cents_per_day: 3_000,
-                        effect: BusinessRoleEffect::Revenue,
-                        effect_bps: 400,
-                        max_staff: 4,
-                    },
-                    BusinessRoleDef {
-                        id: "muscle".to_owned(),
-                        name: "Muscle".to_owned(),
-                        description: "Watches the yard and stops parts walking out the gate."
-                            .to_owned(),
-                        wage_cents_per_day: 3_200,
-                        effect: BusinessRoleEffect::Upkeep,
-                        effect_bps: 800,
-                        max_staff: 2,
-                    },
-                ],
-                district_types: vec![DistrictType::Industrial, DistrictType::Docks],
-                demand_sensitive: false,
-                heat_per_day: 40,
-            },
-            BusinessDef {
-                id: "sunset_laundromat".to_owned(),
-                name: "Sunset Laundromat".to_owned(),
-                description: "Coin machines, cash-only signs and a back room nobody asks about."
-                    .to_owned(),
-                industry: Industry::Services,
-                min_rank: CriminalRank::Associate,
-                purchase_cost_cents: 800_000,
-                base_revenue_cents: 30_000,
-                base_upkeep_cents: 5_000,
-                wage_cents_per_staff: 500,
-                required_staff: 2,
-                max_staff: 6,
-                roles: vec![
-                    BusinessRoleDef {
-                        id: "front_of_house".to_owned(),
-                        name: "Front of House".to_owned(),
-                        description: "Keeps the machines running and the coins coming in."
-                            .to_owned(),
-                        wage_cents_per_day: 500,
-                        effect: BusinessRoleEffect::Revenue,
-                        effect_bps: 500,
-                        max_staff: 4,
-                    },
-                    BusinessRoleDef {
-                        id: "driver".to_owned(),
-                        name: "Driver".to_owned(),
-                        description: "Runs the pickup route and cuts wasted trips.".to_owned(),
-                        wage_cents_per_day: 600,
-                        effect: BusinessRoleEffect::Upkeep,
-                        effect_bps: 800,
-                        max_staff: 2,
-                    },
-                ],
-                district_types: vec![
-                    DistrictType::Nightlife,
-                    DistrictType::Downtown,
-                    DistrictType::Residential,
-                ],
-                demand_sensitive: true,
-                heat_per_day: 5,
-            },
-        ],
-        properties: vec![
-            PropertyDef {
-                id: "lantern_rentals".to_owned(),
-                name: "Lantern Rentals".to_owned(),
-                description:
-                    "Two floors of rented rooms above a noisy bar. The rent arrives every night."
-                        .to_owned(),
-                class: PropertyClass::Apartment,
-                min_rank: CriminalRank::Associate,
-                purchase_cost_cents: 1_200_000,
-                district_types: vec![
-                    DistrictType::Nightlife,
-                    DistrictType::Residential,
-                    DistrictType::Suburb,
-                ],
-                storage_units: 8,
-                garage_slots: 0,
-                crew_bunks: 0,
-                upgrade_tiers: 3,
-                income_cents_per_day: 18_000,
-                district_bonus_bps: 0,
-                police_resistance_bps: 0,
-            },
-            PropertyDef {
-                id: "maple_heights_duplex".to_owned(),
-                name: "Maple Heights Duplex".to_owned(),
-                description:
-                    "Two flats under one roof in a quiet block. Steady rent from working families."
-                        .to_owned(),
-                class: PropertyClass::House,
-                min_rank: CriminalRank::Associate,
-                purchase_cost_cents: 1_800_000,
-                district_types: vec![DistrictType::Residential, DistrictType::Suburb],
-                storage_units: 16,
-                garage_slots: 0,
-                crew_bunks: 0,
-                upgrade_tiers: 3,
-                income_cents_per_day: 9_000,
-                district_bonus_bps: 0,
-                police_resistance_bps: 0,
-            },
-            PropertyDef {
-                id: "old_town_lockup".to_owned(),
-                name: "Old Town Lock-up".to_owned(),
-                description:
-                    "A windowless dock lock-up with a heavy door, a van bay and two bunks."
-                        .to_owned(),
-                class: PropertyClass::Safehouse,
-                min_rank: CriminalRank::Associate,
-                purchase_cost_cents: 900_000,
-                district_types: vec![DistrictType::Docks, DistrictType::Industrial],
-                storage_units: 24,
-                garage_slots: 1,
-                crew_bunks: 2,
-                upgrade_tiers: 3,
-                income_cents_per_day: 0,
-                district_bonus_bps: 0,
-                police_resistance_bps: 1_500,
-            },
-            PropertyDef {
-                id: "walkup_apartment".to_owned(),
-                name: "Walk-up Apartment".to_owned(),
-                description: "A cheap starter home with a little storage.".to_owned(),
-                class: PropertyClass::Apartment,
-                min_rank: CriminalRank::Associate,
-                purchase_cost_cents: 1_500_000,
-                district_types: vec![DistrictType::Residential, DistrictType::Suburb],
-                storage_units: 20,
-                garage_slots: 0,
-                crew_bunks: 0,
-                upgrade_tiers: 3,
-                income_cents_per_day: 0,
-                district_bonus_bps: 0,
-                police_resistance_bps: 0,
-            },
-            PropertyDef {
-                id: "waterfront_safehouse".to_owned(),
-                name: "Waterfront Safehouse".to_owned(),
-                description: "A quiet dock building that slows police searches and hides heat."
-                    .to_owned(),
-                class: PropertyClass::Safehouse,
-                min_rank: CriminalRank::Runner,
-                purchase_cost_cents: 4_000_000,
-                district_types: vec![DistrictType::Docks],
-                storage_units: 30,
-                garage_slots: 1,
-                crew_bunks: 4,
-                upgrade_tiers: 3,
-                income_cents_per_day: 0,
-                district_bonus_bps: 0,
-                police_resistance_bps: 2_000,
-            },
-        ],
+        businesses: crate::catalogue::businesses(),
+        properties: crate::catalogue::properties(),
         items: vec![
             ItemDef {
                 id: "crowbar".to_owned(),
@@ -541,7 +252,7 @@ pub fn seed_pack() -> ContentPack {
             personality: AiPersonality::Cautious,
             home_city: "vesper_bay".to_owned(),
             starting_cash_cents: 15_000_000,
-            preferred_industries: vec![Industry::Logistics, Industry::IllicitFronts],
+            preferred_industries: vec![Industry::Logistics, Industry::Contraband],
         }],
     };
     pack.manifest.counts = ContentCounts::of(&pack);

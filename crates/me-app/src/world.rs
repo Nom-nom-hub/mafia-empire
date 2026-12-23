@@ -737,9 +737,18 @@ pub struct TerritoryView {
 pub struct DistrictView {
     pub id: String,
     pub name: String,
+    pub district_type_label: String,
+    pub description: String,
     pub control_bps: i32,
     pub controller_name: String,
     pub controlled_by_player: bool,
+    pub claim_cost_cents: i64,
+    pub claim_cost_display: String,
+    pub city_share_bps: i32,
+    pub city_share_display: String,
+    pub opportunity_bps: i32,
+    pub base_output_display: String,
+    pub adjacent_names: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1218,6 +1227,25 @@ pub(crate) fn business_wages_for_roles(def: &BusinessDef, counts: &BTreeMap<Stri
 /// rules engine at the total staff count; role effects adjust revenue and
 /// upkeep, and payroll is summed per role wage. Payroll is charged separately
 /// at the day boundary, so `income_posted_cents` excludes wages.
+pub(crate) fn business_tier_bps(def: &BusinessDef, tier: u8) -> i32 {
+    if tier == 0 {
+        return 10_000;
+    }
+    def.upgrade_tiers
+        .get(usize::from(tier - 1))
+        .map(|upgrade| upgrade.revenue_bps)
+        .unwrap_or(10_000)
+}
+
+pub(crate) fn business_upgrade_cost(def: &BusinessDef, next_tier: u8) -> Option<i64> {
+    if next_tier == 0 {
+        return None;
+    }
+    def.upgrade_tiers
+        .get(usize::from(next_tier - 1))
+        .map(|upgrade| upgrade.cost_cents)
+}
+
 pub(crate) fn business_role_income(
     def: &BusinessDef,
     tier: u8,
@@ -1227,7 +1255,7 @@ pub(crate) fn business_role_income(
     let total_staff = role_total(counts);
     let base = compute_business_income(&BusinessIncomeInput {
         base_revenue_cents: def.base_revenue_cents,
-        tier,
+        tier_bps: business_tier_bps(def, tier),
         staff: total_staff,
         required_staff: def.required_staff,
         demand_bps: business_demand_bps(def, opportunity_bps),
@@ -2825,15 +2853,43 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
     let share_bps =
         i32::try_from(player_control * 10_000 / (i64::from(total_districts.max(1)) * 10_000))
             .unwrap_or(0);
+    let pack = seed_pack();
+    let district_name = |id: &str| -> String {
+        pack.districts
+            .iter()
+            .find(|def| def.id == id)
+            .map(|def| def.name.clone())
+            .unwrap_or_else(|| id.to_owned())
+    };
     let districts: Vec<DistrictView> = save
         .districts
         .iter()
-        .map(|d| DistrictView {
-            id: d.district_id.clone(),
-            name: d.name.clone(),
-            control_bps: d.control_bps,
-            controller_name: d.controller_name.clone(),
-            controlled_by_player: d.controller_type == "org",
+        .map(|d| {
+            let def = pack.districts.iter().find(|def| def.id == d.district_id);
+            let share = def.map(|def| def.city_share_bps).unwrap_or(0);
+            DistrictView {
+                id: d.district_id.clone(),
+                name: d.name.clone(),
+                district_type_label: def
+                    .map(|def| format!("{:?}", def.district_type))
+                    .unwrap_or_else(|| "District".to_owned()),
+                description: def.map(|def| def.description.clone()).unwrap_or_default(),
+                control_bps: d.control_bps,
+                controller_name: d.controller_name.clone(),
+                controlled_by_player: d.controller_type == "org",
+                claim_cost_cents: def.map(|def| def.claim_cost_cents).unwrap_or(0),
+                claim_cost_display: format_cents(def.map(|def| def.claim_cost_cents).unwrap_or(0)),
+                city_share_bps: share,
+                city_share_display: format!("{}.{}%", share / 100, (share % 100) / 10),
+                opportunity_bps: def.map(|def| def.opportunity_bps).unwrap_or(10_000),
+                base_output_display: format!(
+                    "{}/day",
+                    format_cents(def.map(|def| def.base_output_cents_per_day).unwrap_or(0))
+                ),
+                adjacent_names: def
+                    .map(|def| def.adjacent.iter().map(|id| district_name(id)).collect())
+                    .unwrap_or_default(),
+            }
         })
         .collect();
     let territory = TerritoryView {

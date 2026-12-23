@@ -426,6 +426,20 @@ fn validate_district(
         MAX_DAILY_CENTS,
         issues,
     );
+    check_range(
+        format!("{base}.claim_cost_cents"),
+        district.claim_cost_cents,
+        1,
+        MAX_DAILY_CENTS,
+        issues,
+    );
+    check_range(
+        format!("{base}.city_share_bps"),
+        i64::from(district.city_share_bps),
+        1,
+        10_000,
+        issues,
+    );
     check_unique_values(
         &format!("{base}.adjacent"),
         &district.adjacent,
@@ -700,6 +714,36 @@ fn validate_business(base: &str, business: &BusinessDef, issues: &mut Vec<Conten
                 business.max_staff
             ),
         ));
+    }
+    if business.upgrade_tiers.len() != 3 {
+        issues.push(ContentIssue::new(
+            format!("{base}.upgrade_tiers"),
+            format!(
+                "business must define exactly 3 upgrade tiers, got {}",
+                business.upgrade_tiers.len()
+            ),
+        ));
+    }
+    let mut last_revenue_bps = 10_000;
+    for (index, tier) in business.upgrade_tiers.iter().enumerate() {
+        let tier_base = format!("{base}.upgrade_tiers[{index}]");
+        check_range(
+            format!("{tier_base}.cost_cents"),
+            tier.cost_cents,
+            1,
+            MAX_DAILY_CENTS,
+            issues,
+        );
+        check_range(
+            format!("{tier_base}.revenue_bps"),
+            i64::from(tier.revenue_bps),
+            i64::from(last_revenue_bps) + 1,
+            30_000,
+            issues,
+        );
+        if tier.revenue_bps > last_revenue_bps {
+            last_revenue_bps = tier.revenue_bps;
+        }
     }
     check_range(
         format!("{base}.heat_per_day"),

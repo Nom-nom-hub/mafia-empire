@@ -5,10 +5,12 @@ use thiserror::Error;
 
 use crate::money::BasisPoints;
 
-/// Highest upgrade tier (tiers are 0..=4).
-pub const MAX_BUSINESS_TIER: u8 = 4;
-/// Revenue multiplier per tier, in basis points: 100%, 125%, 155%, 190%, 230%.
-const TIER_MULTIPLIERS_BPS: [i32; 5] = [10_000, 12_500, 15_500, 19_000, 23_000];
+/// Highest upgrade tier (tiers are 0..=3; content defines three paid tiers).
+pub const MAX_BUSINESS_TIER: u8 = 3;
+/// Lowest accepted tier multiplier: 100%.
+pub const MIN_TIER_BPS: i32 = 10_000;
+/// Highest accepted tier multiplier: 300%.
+pub const MAX_TIER_BPS: i32 = 30_000;
 /// Lowest accepted district demand modifier: 50%.
 pub const MIN_DEMAND_BPS: i32 = 5_000;
 /// Highest accepted district demand modifier: 150%.
@@ -39,8 +41,9 @@ impl BusinessStatus {
 pub struct BusinessIncomeInput {
     /// Base revenue per interval at tier 0, fully staffed, demand 100%, in cents.
     pub base_revenue_cents: i64,
-    /// Upgrade tier 0..=4.
-    pub tier: u8,
+    /// Total output multiplier at the current tier, in basis points
+    /// (10000 = x1.00). Content data defines the tiers; tier 0 is 10000.
+    pub tier_bps: i32,
     /// Staff currently assigned.
     pub staff: u32,
     /// Staff needed for full output (at least 1).
@@ -72,8 +75,8 @@ pub struct BusinessIncome {
 pub enum BusinessError {
     #[error("{0} must not be negative")]
     NegativeAmount(&'static str),
-    #[error("business tier {0} is outside 0..={MAX_BUSINESS_TIER}")]
-    TierOutOfRange(u8),
+    #[error("business tier multiplier {0} bps is outside {MIN_TIER_BPS}..={MAX_TIER_BPS}")]
+    TierOutOfRange(i32),
     #[error("required_staff must be at least 1")]
     RequiredStaffZero,
     #[error("staff {0} is above the limit of {MAX_STAFF}")]
@@ -82,15 +85,6 @@ pub enum BusinessError {
     DemandOutOfRange(i32),
     #[error("income arithmetic overflow")]
     Overflow,
-}
-
-/// Revenue multiplier for an upgrade tier.
-pub fn tier_multiplier_bps(tier: u8) -> Result<BasisPoints, BusinessError> {
-    TIER_MULTIPLIERS_BPS
-        .get(usize::from(tier))
-        .copied()
-        .map(BasisPoints::from_bps)
-        .ok_or(BusinessError::TierOutOfRange(tier))
 }
 
 /// Effective status for a stored status and staffing level.
@@ -123,7 +117,10 @@ pub fn compute_business_income(
     if input.wage_cents_per_staff < 0 {
         return Err(BusinessError::NegativeAmount("wage_cents_per_staff"));
     }
-    let tier_bps = tier_multiplier_bps(input.tier)?.bps();
+    if !(MIN_TIER_BPS..=MAX_TIER_BPS).contains(&input.tier_bps) {
+        return Err(BusinessError::TierOutOfRange(input.tier_bps));
+    }
+    let tier_bps = BasisPoints::from_bps(input.tier_bps).bps();
     if input.required_staff == 0 {
         return Err(BusinessError::RequiredStaffZero);
     }
@@ -175,7 +172,7 @@ mod tests {
     fn base_input() -> BusinessIncomeInput {
         BusinessIncomeInput {
             base_revenue_cents: 200_000,
-            tier: 0,
+            tier_bps: 10_000,
             staff: 10,
             required_staff: 10,
             demand_bps: 10_000,
@@ -197,21 +194,16 @@ mod tests {
     }
 
     #[test]
-    fn tiers_raise_revenue_by_the_documented_multipliers() {
-        let expected = [200_000, 250_000, 310_000, 380_000, 460_000];
+    fn tiers_raise_revenue_by_their_multiplier() {
+        let expected = [200_000, 250_000, 310_000, 380_000];
         for (tier, gross) in expected.into_iter().enumerate() {
             let mut input = base_input();
-            input.tier = tier as u8;
+            input.tier_bps = [10_000, 12_500, 15_500, 19_000][tier];
             let income = compute_business_income(&input).expect("income");
             assert_eq!(income.gross_cents, gross, "tier {tier}");
             assert_eq!(income.net_cents, gross - 50_000 - 20_000);
         }
-        assert_eq!(tier_multiplier_bps(0), Ok(BasisPoints::from_bps(10_000)));
-        assert_eq!(tier_multiplier_bps(4), Ok(BasisPoints::from_bps(23_000)));
-        assert_eq!(
-            tier_multiplier_bps(5),
-            Err(BusinessError::TierOutOfRange(5))
-        );
+        assert_eq!(MAX_BUSINESS_TIER, 3);
     }
 
     #[test]
@@ -275,7 +267,7 @@ mod tests {
         // 101 cents * 100% * (1/3 staffing = 3333 bps) * 100% = 33.6633 -> 34
         let input = BusinessIncomeInput {
             base_revenue_cents: 101,
-            tier: 0,
+            tier_bps: 10_000,
             staff: 1,
             required_staff: 3,
             demand_bps: 10_000,
@@ -298,10 +290,17 @@ mod tests {
         );
 
         let mut input = base_input();
-        input.tier = 5;
+        input.tier_bps = 30_001;
         assert_eq!(
             compute_business_income(&input),
-            Err(BusinessError::TierOutOfRange(5))
+            Err(BusinessError::TierOutOfRange(30_001))
+        );
+
+        let mut input = base_input();
+        input.tier_bps = 9_999;
+        assert_eq!(
+            compute_business_income(&input),
+            Err(BusinessError::TierOutOfRange(9_999))
         );
 
         let mut input = base_input();

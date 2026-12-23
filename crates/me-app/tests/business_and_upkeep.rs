@@ -89,12 +89,12 @@ fn fresh_world_market_opens_property_and_business_choices() {
     let dir = tempfile::tempdir().expect("temp dir");
     new_world(dir.path());
 
-    // Four districts: home, rival, one Residential and one Suburb.
+    // Twelve districts: home, rival and ten unclaimed districts cover every type.
     let DashboardState::Ready { dashboard, .. } = get_dashboard(dir.path()).expect("dashboard")
     else {
         panic!("expected ready dashboard");
     };
-    assert_eq!(dashboard.territory.total_districts, 4);
+    assert_eq!(dashboard.territory.total_districts, 12);
     let names: Vec<&str> = dashboard
         .territory
         .districts
@@ -109,27 +109,28 @@ fn fresh_world_market_opens_property_and_business_choices() {
         .iter()
         .filter(|d| d.controller_name == "Unclaimed")
         .count();
-    assert_eq!(unclaimed, 2);
+    assert_eq!(unclaimed, 10);
 
-    // Property market: 4 of 5 open in a fresh world; Walk-up is reachable.
+    // Property market: 5 of 12 open in a fresh world; the cheapest costs $9,000.
     let PropertiesScreen::Ready { market, owned, .. } =
         get_properties_screen(dir.path()).expect("properties screen")
     else {
         panic!("expected ready properties");
     };
     assert!(owned.is_empty());
-    assert_eq!(market.len(), 5);
+    assert_eq!(market.len(), 12);
     let open: Vec<&str> = market
         .iter()
         .filter(|listing| listing.available)
         .map(|listing| listing.def_id.as_str())
         .collect();
-    assert_eq!(open.len(), 4, "{open:?}");
+    assert_eq!(open.len(), 5, "{open:?}");
     for id in [
         "lantern_rentals",
         "walkup_apartment",
         "maple_heights_duplex",
         "old_town_lockup",
+        "cedar_grove_house",
     ] {
         assert!(open.contains(&id), "{id} is open: {open:?}");
     }
@@ -157,7 +158,7 @@ fn fresh_world_market_opens_property_and_business_choices() {
     };
     assert_eq!(businesses.len(), seed_pack().businesses.len());
     assert!(
-        market_summary.contains("1 of 3 businesses are open"),
+        market_summary.contains("4 of 32 businesses are open"),
         "{market_summary}"
     );
     let laundromat = businesses
@@ -271,7 +272,7 @@ fn buy_business_staff_and_upgrade_post_through_ledger_and_pay_daily_income() {
     assert_eq!(shop.status_label, "Understaffed");
     assert_eq!(shop.income_per_day_display, "No income");
     assert!(shop.status_detail.contains("No staff hired yet"));
-    assert_eq!(shop.roles.len(), 2);
+    assert_eq!(shop.roles.len(), 3);
     assert_eq!(shop.roles[0].name, "Front of House");
     assert_eq!(shop.roles[0].staff, 0);
     assert_eq!(shop.roles[0].max_staff, 4);
@@ -285,6 +286,9 @@ fn buy_business_staff_and_upgrade_post_through_ledger_and_pay_daily_income() {
     assert_eq!(shop.roles[1].wage_cents_per_day, 600);
     assert_eq!(shop.roles[1].effect_display, "-8% upkeep per hire");
     assert_eq!(shop.roles[1].max_staff, 2);
+    assert_eq!(shop.roles[2].name, "Attendant");
+    assert_eq!(shop.roles[2].wage_cents_per_day, 400);
+    assert_eq!(shop.roles[2].effect_display, "+3% revenue per hire");
     assert_eq!(shop.next_tier, Some(1));
     assert_eq!(shop.upgrade_cost_cents, Some(200_000));
     assert_eq!(shop.upgrade_label, "Upgrade to Tier 1");

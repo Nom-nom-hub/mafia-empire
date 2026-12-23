@@ -13,7 +13,7 @@ use me_content::kinds::{
     BusinessDef, BusinessRoleDef, BusinessRoleEffect, ContentPack, DistrictType,
 };
 use me_content::seed_pack;
-use me_core::business::{BusinessStatus, MAX_BUSINESS_TIER, tier_multiplier_bps};
+use me_core::business::{BusinessStatus, MAX_BUSINESS_TIER};
 use me_core::ranks::CriminalRank;
 use me_core::time::{Tick, ticks_until_next_day};
 use me_store::repo::assets::{NewBusiness, delete_business, insert_business};
@@ -33,15 +33,14 @@ use crate::wording::{
 };
 use crate::world::{
     CITY_ACCOUNT, CITY_ID, DashboardView, LoadInfo, LoadedWorld, WorldError, WorldSave,
-    build_dashboard, business_net_with_roles, business_role_income, business_wages_for_roles,
-    district_opportunity_bps, effective_business_status, format_cents, format_duration,
-    load_and_advance, role_counts_for, role_total, starter_role_counts,
+    build_dashboard, business_net_with_roles, business_role_income, business_tier_bps,
+    business_upgrade_cost, business_wages_for_roles, district_opportunity_bps,
+    effective_business_status, format_cents, format_duration, load_and_advance, role_counts_for,
+    role_total, starter_role_counts,
 };
 
 /// Days of wages paid once as a signing fee when one staff member is hired.
 pub const STAFF_SIGNING_DAYS: i64 = 5;
-/// Upgrade cost for the next tier, in percent of the purchase price per tier step.
-pub const UPGRADE_COST_PERCENT: i64 = 25;
 /// Share of the tier-adjusted purchase price paid back when a business is sold.
 pub const BUSINESS_RESALE_PERCENT: i64 = 75;
 
@@ -287,8 +286,8 @@ pub struct BusinessActionResult {
 
 /// Fair value the engine pays back when a business is sold: the tier-adjusted
 /// purchase price times the resale share.
-pub(crate) fn business_sale_value(purchase_cents: i64, tier: u8) -> i64 {
-    let bps = i64::from(tier_multiplier_bps(tier).map(|m| m.bps()).unwrap_or(10_000));
+pub(crate) fn business_sale_value(purchase_cents: i64, tier_bps: i32) -> i64 {
+    let bps = i64::from(tier_bps);
     let numerator =
         i128::from(purchase_cents) * i128::from(bps) * i128::from(BUSINESS_RESALE_PERCENT);
     let denominator: i128 = 10_000 * 100;
@@ -364,13 +363,13 @@ fn industry_label(industry: me_content::kinds::Industry) -> &'static str {
     use me_content::kinds::Industry;
     match industry {
         Industry::Hospitality => "Hospitality",
-        Industry::Retail => "Retail",
+        Industry::Nightlife => "Nightlife",
+        Industry::Gambling => "Gambling",
         Industry::Logistics => "Logistics",
         Industry::Construction => "Construction",
-        Industry::Finance => "Finance",
-        Industry::Services => "Services",
-        Industry::Manufacturing => "Manufacturing",
-        Industry::IllicitFronts => "Illicit fronts",
+        Industry::Retail => "Retail",
+        Industry::Protection => "Protection",
+        Industry::Contraband => "Contraband",
     }
 }
 
@@ -378,8 +377,7 @@ fn district_type_label(district_type: DistrictType) -> String {
     format!("{district_type:?}")
 }
 
-fn multiplier_display(tier: u8) -> String {
-    let bps = tier_multiplier_bps(tier).map(|m| m.bps()).unwrap_or(10_000);
+fn multiplier_display(bps: i32) -> String {
     format!("{}.{:02}", bps / 10_000, (bps % 10_000) / 100)
 }
 
@@ -671,9 +669,7 @@ pub(crate) fn owned_lists(
 
         let next_tier = (business.tier < MAX_BUSINESS_TIER).then_some(business.tier + 1);
         let upgrade_cost_cents = match (next_tier, def.as_ref()) {
-            (Some(next), Some(def)) => {
-                Some(def.purchase_cost_cents * i64::from(next) * UPGRADE_COST_PERCENT / 100)
-            }
+            (Some(next), Some(def)) => business_upgrade_cost(def, next),
             _ => None,
         };
         let upgrade_blocked_reason = match (next_tier, upgrade_cost_cents) {
@@ -695,8 +691,14 @@ pub(crate) fn owned_lists(
             None => "Max tier reached".to_owned(),
         };
 
-        let sale_value_cents =
-            business_sale_value(stored.map(|b| b.purchase_cents).unwrap_or(0), business.tier);
+        let current_tier_bps = def
+            .as_ref()
+            .map(|def| business_tier_bps(def, business.tier))
+            .unwrap_or(10_000);
+        let sale_value_cents = business_sale_value(
+            stored.map(|b| b.purchase_cents).unwrap_or(0),
+            current_tier_bps,
+        );
 
         let status_detail = if !operating {
             "This business is not operating, so it pays no income.".to_owned()
@@ -763,7 +765,7 @@ pub(crate) fn owned_lists(
             tier_multiplier_display: format!(
                 "Tier {} · x{} output",
                 business.tier,
-                multiplier_display(business.tier)
+                multiplier_display(current_tier_bps)
             ),
             upgrade_cost_cents,
             upgrade_cost_display: upgrade_cost_cents.map(format_cents),
@@ -1276,7 +1278,8 @@ fn upgrade_inner(
         .into());
     }
     let next_tier = tier + 1;
-    let cost = def.purchase_cost_cents * i64::from(next_tier) * UPGRADE_COST_PERCENT / 100;
+    let cost = business_upgrade_cost(&def, next_tier)
+        .ok_or_else(|| WorldError::Plain(format!("No upgrade is available for {name}.")))?;
     let balance = balance_or_zero(&save.ledger, &payer);
     if balance < cost {
         return Err(WorldError::Plain(format!(
@@ -1313,7 +1316,7 @@ fn upgrade_inner(
     let income = business_role_income(&def, next_tier, &counts, opportunity)?;
     save.businesses[index].net_cents_per_day = income.net_cents;
     let cost_display = format_cents(cost);
-    let multiplier = multiplier_display(next_tier);
+    let multiplier = multiplier_display(business_tier_bps(&def, next_tier));
     let net_display = if income.net_cents > 0 {
         format!("{}/day", format_cents(income.net_cents))
     } else {
@@ -1377,12 +1380,15 @@ fn sell_inner(
         .ok_or_else(|| WorldError::Plain(format!("Business {business_id} was not found.")))?;
     let (payer, payer_label) = payer_for_business(save, index)?;
     let business = save.businesses[index].clone();
-    let _def: &BusinessDef = pack
+    let def: &BusinessDef = pack
         .businesses
         .iter()
         .find(|def| def.id == business.def_id)
         .ok_or_else(|| WorldError::Plain(format!("Unknown business type: {}.", business.def_id)))?;
-    let sale_cents = business_sale_value(business.purchase_cents, business.tier);
+    let sale_cents = business_sale_value(
+        business.purchase_cents,
+        business_tier_bps(def, business.tier),
+    );
     let city_balance = balance_or_zero(&save.ledger, CITY_ACCOUNT);
     if city_balance < sale_cents {
         return Err(WorldError::Plain(format!(

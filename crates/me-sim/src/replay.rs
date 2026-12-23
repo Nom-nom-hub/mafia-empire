@@ -916,7 +916,10 @@ impl WorldState {
                 "business income",
                 compute_business_income(&BusinessIncomeInput {
                     base_revenue_cents: base_revenue.cents(),
-                    tier: owned.tier,
+                    tier_bps: [10_000, 12_500, 15_500, 19_000]
+                        .get(usize::from(owned.tier))
+                        .copied()
+                        .unwrap_or(10_000),
                     staff: owned.staff,
                     required_staff: spec.required_staff,
                     demand_bps: 8_000,

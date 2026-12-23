@@ -28,7 +28,7 @@ pub use achievements::{
 };
 pub use business::{
     BusinessError, BusinessIncome, BusinessIncomeInput, BusinessStatus, compute_business_income,
-    effective_status, tier_multiplier_bps,
+    effective_status,
 };
 pub use canonical::{CanonicalError, ContentHash, hash_bytes, hash_canonical};
 pub use character::{

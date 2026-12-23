@@ -412,4 +412,29 @@ describe("BusinessesPage", () => {
     expect(mocked.closeBusiness).toHaveBeenCalledWith({ businessId: "biz-chop-shop" });
     expect(await screen.findByText("Closed Chop Shop")).toBeInTheDocument();
   });
+
+  it("groups the market by industry and filters the listings", async () => {
+    mocked.businesses.mockResolvedValue(businessesReadyScreen());
+    renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Business Market" })).toBeInTheDocument();
+    const filter = screen.getByRole("group", { name: "Filter business market by industry" });
+    expect(within(filter).getByRole("button", { name: "All · 3" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(filter).getByRole("button", { name: "Retail · 1" })).toBeInTheDocument();
+    expect(within(filter).getByRole("button", { name: "Hospitality · 1" })).toBeInTheDocument();
+    expect(within(filter).getByRole("button", { name: "Contraband · 1" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Retail" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Hospitality" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Contraband" })).toBeInTheDocument();
+
+    fireEvent.click(within(filter).getByRole("button", { name: "Retail · 1" }));
+    expect(within(filter).getByRole("button", { name: "Retail · 1" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("region", { name: "Business listing: Sunset Laundromat" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Business listing: Corner Bar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Business listing: Chop Shop" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(filter).getByRole("button", { name: "All · 3" }));
+    expect(screen.getByRole("region", { name: "Business listing: Corner Bar" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Business listing: Chop Shop" })).toBeInTheDocument();
+  });
 });

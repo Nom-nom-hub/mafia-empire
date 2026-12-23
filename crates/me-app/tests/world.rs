@@ -196,17 +196,17 @@ fn created_world_is_alive_with_real_ledger_state_and_ai_orgs() {
 
     // AI organizations come from the content pack.
     let pack = seed_pack();
-    assert_eq!(view.territory.total_districts, 4);
+    assert_eq!(view.territory.total_districts, 12);
     assert_eq!(view.territory.controlled_districts, 1);
-    assert_eq!(view.territory.share_bps, 1_250);
-    assert_eq!(view.territory.share_display, "12.5%");
+    assert_eq!(view.territory.share_bps, 416);
+    assert_eq!(view.territory.share_display, "4.2%");
     assert_eq!(
         view.territory
             .districts
             .iter()
             .filter(|d| d.controller_name == "Unclaimed")
             .count(),
-        2
+        10
     );
     assert!(
         view.territory
