@@ -63,11 +63,11 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 - [x] D2 Full schema per `DATABASE_SCHEMA.md` with indexes and constraints. 2026-12-23, Linux VM (`migrations/world/0002_game.sql`; `tests/schema.rs`)
 - [x] D3 Ledger repository and balance cache with same-transaction updates. 2026-12-23, Linux VM (`repo::ledger`, `tests/ledger_repo.rs`: balanced postings, credit limits, rollback, idempotency, tamper detection)
 - [ ] D4 Ownership repositories (items, vehicles, businesses, properties) with version checks — done: CRUD repositories for items, vehicles, businesses, properties, districts, listings; open: optimistic version checks on every ownership change
-- [ ] D5 Snapshot encode/decode/compress/hash — done: `snapshots`/`snapshot_meta` tables and repository; open: canonical encode/compress/hash
+- [ ] D5 Snapshot encode/decode/compress/hash — done: `snapshots`/`snapshot_meta` tables, canonical JSON snapshot payload with BLAKE3 snapshot and state hash (`me-app::world::write_world`, tests in `crates/me-app/tests/world.rs`); open: compression and delta snapshots
 - [ ] D6 Integrity check command (schema, hash, ledger, references, chain) — done: `WorldStore::integrity_check` checks SQLite, schema version, foreign keys, ledger conservation/balances and save checksums; open: content hash and commit chain checks (Phase 3+)
 - [x] D7 Backup rotation and restore with previous-DB safety copy. 2026-12-23, Linux VM (`tests/backup_restore.rs`: online backup, verifies, keeps 5, verified restore, `*.restore-backup.db`)
 - [x] D8 Migration tests from previous versions with fixtures. 2026-12-23, Linux VM (`tests/migration.rs`: v1 fixture with meta and save row migrates to v2 and keeps data)
-- [ ] D9 Persistence round-trip hash equality test — open: storage round-trips tested; canonical state hash equality through SQLite lands with the save pipeline
+- [x] D9 Persistence round-trip hash equality test. 2026-12-23, Linux VM (`crates/me-app/tests/world.rs`: state hash equals the recomputed canonical hash after save, load, backup restore and a dashboard reload; `state_hash_roundtrip` test)
 - [x] D10 Corruption detection and backup restore test. 2026-12-23, Linux VM (`tests/backup_restore.rs`, `tests/isolation.rs`: damaged save, damaged backup, tampered balance, two independent databases)
 - [ ] D11 Query-plan tests for hot queries
 - [ ] D12 Profile DB repositories (settings, friends, blocks, known worlds, outbox)
@@ -174,8 +174,8 @@ primary action calls the engine, no hardcoded game data, smoke test passes,
 desktop check on Windows `[Win]`.
 
 ### Economy and character
-- [ ] J01 Dashboard
-- [ ] J02 Character Creation
+- [ ] J01 Dashboard — live screen built 2026-12-23 (`src/app/dashboard/`, wired to `get_dashboard`, screenshots at 1440×900 and 1280×800); open: secondary tabs and links open later-phase notices, Windows check
+- [x] J02 Character Creation. 2026-12-23, Linux VM + browser preview (name, portrait, background, 45-point attribute budget, engine-validated; `CreateWorldPage`, `crates/me-app/tests/world.rs`)
 - [ ] J03 Profile
 - [ ] J04 Inventory
 - [ ] J05 Skills

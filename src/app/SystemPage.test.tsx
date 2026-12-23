@@ -41,6 +41,7 @@ function connected() {
 describe("SystemPage", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    window.location.hash = "#/system";
   });
 
   it("shows the shell with the Home tab active and other tabs disabled", async () => {

@@ -50,6 +50,10 @@ pub enum AppError {
     Hash(#[from] me_core::CanonicalError),
     #[error("serialization failed: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("world error: {0}")]
+    World(#[from] crate::world::WorldError),
+    #[error("{0}")]
+    WorldUnloadable(String),
 }
 
 /// Information about this build.

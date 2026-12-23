@@ -2,9 +2,11 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
+import { engineBridge } from "./scripts/engine-bridge.mjs";
+
 // Tauri expects a fixed dev port (see src-tauri/tauri.conf.json).
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), engineBridge()],
   clearScreen: false,
   server: {
     port: 1420,

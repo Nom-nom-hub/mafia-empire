@@ -1,0 +1,2611 @@
+//! Solo world lifecycle and the dashboard read model.
+//!
+//! A solo world is one SQLite file (`<data_dir>/worlds/solo.db`). Its live
+//! state is a canonical `WorldSave` stored as the versioned save `current`,
+//! hashed with BLAKE3 and mirrored into `world_meta`. Backups live in
+//! `<data_dir>/backups/solo/`. Loading tries the main save first, then the
+//! newest valid backup, and finally returns a plain error if nothing loads.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use me_content::kinds::{
+    AiOrgTemplateDef, AiPersonality, BusinessDef, DistrictDef, EventDef, OrgRankTemplateDef,
+};
+use me_content::seed_pack;
+use me_core::business::{BusinessIncomeInput, BusinessStatus, compute_business_income};
+use me_core::character::{
+    ALL_ATTRIBUTES, ALL_BACKGROUNDS, Attribute, Background, MAX_ATTRIBUTE, MIN_ATTRIBUTE,
+    STARTING_ATTRIBUTE_SUM, attribute_points_for_level, level_for_xp, skill_points_for_level,
+    xp_for_level,
+};
+use me_core::org::STARTING_LOYALTY;
+use me_core::police::wanted_level;
+use me_core::ranks::CriminalRank;
+use me_core::time::{TICK_MS, Tick, day_of, season_of, ticks_until_next_day, week_of};
+use me_core::{Ledger, MoneyCents, hash_bytes, hash_canonical};
+use me_store::repo::assets::{
+    DistrictRow, NewBusiness, NewProperty, insert_business, insert_property, upsert_district,
+};
+use me_store::repo::ledger::{Direction, NewPosting, NewTransaction, open_account, post};
+use me_store::repo::orgs::{NewOrganization, add_member, insert_organization, set_rank};
+use me_store::repo::players::{
+    NewCharacter, NewPlayer, RecordRow, insert_character, insert_player, set_attribute,
+    upsert_record,
+};
+use me_store::repo::sim::{
+    NewNotification, NewSnapshot, NewWorldEvent, insert_notification, insert_snapshot,
+    insert_world_event,
+};
+use me_store::{
+    SAVE_FORMAT_VERSION, SAVE_MAGIC, SCHEMA_VERSION, SaveEnvelope, StoreError, WorldStore,
+    read_backup_snapshot, verify_database,
+};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::proof::{AppError, AppInfo, app_info};
+
+/// Save id of the live world state inside the world database.
+pub const WORLD_SAVE_ID: &str = "current";
+/// Payload shape version of `WorldSave`.
+pub const WORLD_PAYLOAD_VERSION: u32 = 2;
+/// Starting wallet stake, in cents ($75,000.00). The starter front is bought
+/// from it for 5,000,000 cents, leaving $25,000.00 in the wallet.
+pub const STARTING_CASH_CENTS: i64 = 7_500_000;
+/// Starting Empire Tokens (earned progression currency, never bought).
+pub const STARTING_TOKENS: u32 = 10;
+/// Tokens needed for the next progression reward.
+pub const TOKENS_GOAL: u32 = 100;
+/// Respect a new crew starts with.
+pub const STARTING_RESPECT: i64 = 10;
+/// Cost of the starter front (Corner Bar from the content pack), in cents.
+pub const STARTER_FRONT_COST_CENTS: i64 = 5_000_000;
+/// Cost of the crew's Chop Shop (content pack), in cents.
+pub const CREW_FRONT_COST_CENTS: i64 = 3_000_000;
+/// Cash the crew treasury is founded with, in cents.
+pub const CREW_FOUNDING_CENTS: i64 = 4_000_000;
+/// Starting XP so a new character is a made Associate of their own crew.
+pub const STARTING_XP: u64 = 250;
+
+const CITY_ID: &str = "vesper_bay";
+const HOME_DISTRICT: &str = "lantern_quarter";
+const RIVAL_DISTRICT: &str = "harbor_row";
+const WALLET_SOURCE: &str = "source:mint";
+const CITY_ACCOUNT: &str = "city:vesper_bay";
+
+/// Portrait ids the engine accepts for a new character.
+pub const PORTRAITS: [(&str, &str); 4] = [
+    ("boss", "The Boss"),
+    ("consigliere", "The Consigliere"),
+    ("enforcer", "The Enforcer"),
+    ("fixer", "The Fixer"),
+];
+
+const ATTRIBUTE_DESCRIPTIONS: [(&str, &str); 9] = [
+    ("strength", "Raw force in a fight or a shakedown."),
+    ("agility", "Speed, balance and a clean getaway."),
+    ("endurance", "Toughness under pressure and long jobs."),
+    ("intellect", "Planning, forgery and reading the angles."),
+    ("cunning", "Tricks, leverage and staying one step ahead."),
+    ("charisma", "Persuasion, charm and holding a room."),
+    (
+        "connections",
+        "Who owes you a favour and who takes your call.",
+    ),
+    ("nerve", "Calm hands when the plan falls apart."),
+    ("streetwise", "Knowing the block, the people and the price."),
+];
+
+const BACKGROUND_DESCRIPTIONS: [(&str, &str); 5] = [
+    (
+        "street_kid",
+        "Raised on the block. Quick hands, sharp eyes.",
+    ),
+    ("bookkeeper", "Numbers first. Clean books hide dirty money."),
+    ("enforcer", "A heavy fist and a short temper."),
+    (
+        "fixer",
+        "Friends in every room and a favour for every door.",
+    ),
+    ("heir", "Old money, older names, a seat already waiting."),
+];
+
+/// Everything needed to open a new solo world from the persistence layer.
+#[derive(Debug, Error)]
+pub enum WorldError {
+    #[error("please enter a name with 2 to 24 letters, digits, spaces, apostrophes or hyphens")]
+    BadName(&'static str),
+    #[error("choose one of the listed portraits")]
+    BadPortrait,
+    #[error("unknown background '{0}'")]
+    BadBackground(String),
+    #[error("attribute '{0}' is unknown or listed twice")]
+    BadAttribute(String),
+    #[error("every attribute must be between {MIN_ATTRIBUTE} and {MAX_ATTRIBUTE}")]
+    AttributeRange,
+    #[error("attribute points must add up to exactly {STARTING_ATTRIBUTE_SUM}")]
+    AttributeBudget,
+    #[error("this world already exists. Load it instead of creating a new one.")]
+    WorldExists,
+    #[error("the content pack is incomplete: {0}")]
+    Content(String),
+}
+
+/// Result stored in `world_meta` and returned to the player.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadInfo {
+    /// `main` or `backup`.
+    pub source: String,
+    /// Plain sentence about where the world came from.
+    pub label: String,
+    /// True when the main save failed and a backup was used.
+    pub used_backup: bool,
+    /// File name of the backup that was used, if any.
+    pub backup_name: Option<String>,
+    /// BLAKE3 hash of the loaded world state.
+    pub state_hash: String,
+}
+
+// ---------------------------------------------------------------------------
+// Canonical world state (the save payload)
+// ---------------------------------------------------------------------------
+
+/// Complete solo world state. This is the canonical snapshot: it is stored as
+/// the save payload and hashed with BLAKE3 (`hash_canonical`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldSave {
+    pub payload_version: u32,
+    pub world_id: String,
+    pub world_name: String,
+    pub mode: String,
+    pub seed: u64,
+    pub rules_version: u32,
+    pub content_version: String,
+    pub content_hash: String,
+    pub created_utc_ms: u64,
+    pub tick: u64,
+    pub now_ms: u64,
+    pub max_seen_ms: u64,
+    pub player: PlayerSave,
+    pub character: CharacterSave,
+    pub ledger: Ledger,
+    pub organization: Option<OrganizationSave>,
+    pub businesses: Vec<BusinessSave>,
+    pub properties: Vec<PropertySave>,
+    pub districts: Vec<DistrictSave>,
+    pub ai_organizations: Vec<AiOrganizationSave>,
+    pub events: Vec<WorldEventSave>,
+    pub activity: Vec<ActivitySave>,
+    pub notifications: Vec<NotificationSave>,
+    pub weather: WeatherSave,
+    pub next_activity_number: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerSave {
+    pub player_id: String,
+    pub display_name: String,
+    pub role: String,
+    pub joined_utc_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterSave {
+    pub id: String,
+    pub name: String,
+    pub background: String,
+    pub portrait_id: String,
+    pub rank_id: String,
+    pub xp: u64,
+    pub level: u32,
+    /// Attribute id -> value, in fixed `ALL_ATTRIBUTES` order.
+    pub attributes: BTreeMap<String, u8>,
+    pub reputation: i32,
+    pub tokens: u32,
+    pub loyalty_bps: i32,
+    pub heat: u32,
+    pub jail_until_tick: u64,
+    pub cash_account: String,
+    pub bank_account: String,
+    pub city_id: String,
+    pub district_id: String,
+    pub created_tick: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizationSave {
+    pub id: String,
+    pub name: String,
+    pub tag: String,
+    pub respect: i64,
+    pub home_district_id: String,
+    pub crest_id: String,
+    pub members: Vec<OrgMemberSave>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrgMemberSave {
+    pub name: String,
+    pub rank_name: String,
+    pub leader: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BusinessSave {
+    pub id: String,
+    pub def_id: String,
+    pub name: String,
+    /// `character` or `org`.
+    pub owner_type: String,
+    pub owner_id: String,
+    pub district_id: String,
+    pub tier: u8,
+    pub status: String,
+    pub purchase_cents: i64,
+    pub net_cents_per_day: i64,
+    pub acquired_tick: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PropertySave {
+    pub id: String,
+    pub def_id: String,
+    pub name: String,
+    pub owner_type: String,
+    pub owner_id: String,
+    pub district_id: String,
+    pub status: String,
+    pub purchase_cents: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistrictSave {
+    pub district_id: String,
+    pub name: String,
+    pub city_id: String,
+    /// `org` (player crew), `ai` (rival crew) or `none`.
+    pub controller_type: String,
+    pub controller_org_id: Option<String>,
+    pub controller_name: String,
+    /// Control the controller holds, in basis points.
+    pub control_bps: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiOrganizationSave {
+    pub id: String,
+    pub template_id: String,
+    pub name: String,
+    pub personality: String,
+    pub home_city_id: String,
+    pub leader_name: String,
+    pub treasury_cents: i64,
+    pub businesses_owned: u32,
+    pub districts_controlled: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldEventSave {
+    pub id: u32,
+    pub def_id: String,
+    pub name: String,
+    pub description: String,
+    pub scope: String,
+    /// `crimson` or `gold`.
+    pub style: String,
+    pub thumbnail_id: String,
+    pub started_tick: u64,
+    pub ends_tick: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivitySave {
+    pub id: u32,
+    pub kind: String,
+    pub icon: String,
+    pub accent: String,
+    pub title: String,
+    pub detail: String,
+    pub at_tick: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationSave {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    pub read: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeatherSave {
+    pub code: String,
+    pub label: String,
+    pub temp_c: i32,
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard DTO (one call per screen)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum DashboardState {
+    NeedsWorld {
+        creation: CreationOptions,
+    },
+    Ready {
+        dashboard: Box<DashboardView>,
+        load: LoadInfo,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreationOptions {
+    pub world_name: String,
+    pub city_name: String,
+    pub attribute_budget: u32,
+    pub attribute_min: u8,
+    pub attribute_max: u8,
+    pub attributes: Vec<AttributeOption>,
+    pub backgrounds: Vec<BackgroundOption>,
+    pub portraits: Vec<PortraitOption>,
+    pub starting_cash_cents: i64,
+    pub starting_cash_display: String,
+    pub starting_tokens: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttributeOption {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundOption {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub preset: Vec<AttributeValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttributeValue {
+    pub attribute: String,
+    pub value: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortraitOption {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateWorldRequest {
+    pub player_name: String,
+    pub character_name: String,
+    pub background: String,
+    pub portrait_id: String,
+    pub attributes: Vec<AttributeValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardView {
+    pub world: WorldView,
+    pub player: PlayerView,
+    pub character: CharacterView,
+    pub resources: ResourcesView,
+    pub progression: ProgressionView,
+    pub organization: Option<OrganizationView>,
+    pub businesses: Vec<BusinessView>,
+    pub counts: CountsView,
+    pub territory: TerritoryView,
+    pub events: Vec<EventView>,
+    pub activity: Vec<ActivityView>,
+    pub stats: Vec<StatView>,
+    pub chat: ChatView,
+    pub notifications: NotificationsView,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldView {
+    pub id: String,
+    pub name: String,
+    pub mode: String,
+    pub city_id: String,
+    pub city_name: String,
+    pub district_name: String,
+    pub tick: u64,
+    pub now_ms: u64,
+    pub day: u64,
+    pub week: u64,
+    pub season: u64,
+    pub season_label: String,
+    /// Seconds from the saved world time to the next world tick.
+    pub next_tick_seconds: u64,
+    /// Seconds from the saved world time to the next world day.
+    pub next_day_seconds: u64,
+    pub weather: WeatherView,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeatherView {
+    pub code: String,
+    pub label: String,
+    pub temp_c: i32,
+    pub display: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerView {
+    pub id: String,
+    pub display_name: String,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterView {
+    pub id: String,
+    pub name: String,
+    pub background: String,
+    pub background_label: String,
+    pub portrait_id: String,
+    pub rank_id: String,
+    pub rank_name: String,
+    pub rank_index: u8,
+    pub next_rank_name: Option<String>,
+    pub xp: u64,
+    pub xp_for_next_rank: Option<u64>,
+    pub level: u32,
+    pub xp_for_next_level: u64,
+    pub xp_progress_bps: i32,
+    pub attribute_points: u32,
+    pub skill_points: u32,
+    pub reputation: i32,
+    pub loyalty_bps: i32,
+    pub home_district: String,
+    pub attributes: Vec<AttributeView>,
+    /// The five profile rows: Reputation, Respect, Money, Rank, Crew.
+    pub profile_rows: Vec<StatView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttributeView {
+    pub id: String,
+    pub label: String,
+    pub value: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourcesView {
+    pub cash_cents: i64,
+    pub cash_display: String,
+    pub cash_per_hour_cents: i64,
+    pub cash_per_hour_display: String,
+    pub tokens: u32,
+    pub tokens_display: String,
+    pub respect: i64,
+    pub respect_display: String,
+    pub loyalty_bps: i32,
+    pub loyalty_display: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressionView {
+    pub title: String,
+    pub blurb: String,
+    pub tokens: u32,
+    pub tokens_goal: u32,
+    pub tokens_display: String,
+    pub tokens_progress_bps: i32,
+    pub xp: u64,
+    pub xp_next_rank: Option<u64>,
+    pub xp_display: String,
+    pub xp_progress_bps: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizationView {
+    pub id: String,
+    pub name: String,
+    pub tag: String,
+    pub member_count: u32,
+    pub respect: i64,
+    pub leader_name: String,
+    pub crest_id: String,
+    pub home_district: String,
+    pub members: Vec<MemberView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberView {
+    pub name: String,
+    pub rank_name: String,
+    pub leader: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BusinessView {
+    pub id: String,
+    pub def_id: String,
+    pub name: String,
+    pub district_name: String,
+    pub owner_label: String,
+    pub tier: u8,
+    pub status: String,
+    pub status_label: String,
+    pub active: bool,
+    pub income_per_day_cents: i64,
+    pub income_per_day_display: String,
+    pub income_per_hour_display: String,
+    pub purchase_display: String,
+    pub thumbnail_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CountsView {
+    pub businesses: u32,
+    pub properties: u32,
+    pub crimes_done: u32,
+    pub arrests: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerritoryView {
+    pub share_bps: i32,
+    pub share_display: String,
+    pub controlled_districts: u32,
+    pub total_districts: u32,
+    pub summary: String,
+    pub districts: Vec<DistrictView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistrictView {
+    pub id: String,
+    pub name: String,
+    pub control_bps: i32,
+    pub controller_name: String,
+    pub controlled_by_player: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventView {
+    pub id: u32,
+    pub def_id: String,
+    pub title: String,
+    pub description: String,
+    pub scope_label: String,
+    pub style: String,
+    pub thumbnail_id: String,
+    pub ends_tick: u64,
+    /// Seconds from saved world time until the event ends.
+    pub ends_in_seconds: u64,
+    pub ends_in_display: String,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityView {
+    pub id: u32,
+    pub kind: String,
+    pub icon: String,
+    pub accent: String,
+    pub title: String,
+    pub detail: String,
+    pub at_tick: u64,
+    pub time_label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatView {
+    pub key: String,
+    pub label: String,
+    pub value: String,
+    pub icon: String,
+    pub accent: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatView {
+    pub connected: bool,
+    pub status_label: String,
+    pub message: String,
+    pub hint: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsView {
+    pub unread: u32,
+    pub items: Vec<NotificationView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationView {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    pub read: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Labels and formatting (all inside the engine, never in the front end)
+// ---------------------------------------------------------------------------
+
+fn attribute_id(attribute: Attribute) -> &'static str {
+    match attribute {
+        Attribute::Strength => "strength",
+        Attribute::Agility => "agility",
+        Attribute::Endurance => "endurance",
+        Attribute::Intellect => "intellect",
+        Attribute::Cunning => "cunning",
+        Attribute::Charisma => "charisma",
+        Attribute::Connections => "connections",
+        Attribute::Nerve => "nerve",
+        Attribute::Streetwise => "streetwise",
+    }
+}
+
+fn attribute_by_id(id: &str) -> Option<Attribute> {
+    ALL_ATTRIBUTES.into_iter().find(|a| attribute_id(*a) == id)
+}
+
+fn attribute_label(attribute: Attribute) -> &'static str {
+    match attribute {
+        Attribute::Strength => "Strength",
+        Attribute::Agility => "Agility",
+        Attribute::Endurance => "Endurance",
+        Attribute::Intellect => "Intellect",
+        Attribute::Cunning => "Cunning",
+        Attribute::Charisma => "Charisma",
+        Attribute::Connections => "Connections",
+        Attribute::Nerve => "Nerve",
+        Attribute::Streetwise => "Streetwise",
+    }
+}
+
+fn background_by_id(id: &str) -> Option<Background> {
+    ALL_BACKGROUNDS.into_iter().find(|b| b.id() == id)
+}
+
+fn background_label(id: &str) -> String {
+    match id {
+        "street_kid" => "Street Kid",
+        "bookkeeper" => "Bookkeeper",
+        "enforcer" => "Enforcer",
+        "fixer" => "Fixer",
+        "heir" => "Heir",
+        other => other,
+    }
+    .to_owned()
+}
+
+fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+fn rank_display(rank: CriminalRank) -> String {
+    capitalize(rank.id())
+}
+
+fn scope_label(scope: me_content::kinds::EventScope) -> &'static str {
+    use me_content::kinds::EventScope::*;
+    match scope {
+        World => "World",
+        City => "City",
+        District => "District",
+        Organization => "Crew",
+        Character => "Personal",
+    }
+}
+
+fn personality_id(personality: AiPersonality) -> &'static str {
+    match personality {
+        AiPersonality::Aggressive => "aggressive",
+        AiPersonality::Cautious => "cautious",
+        AiPersonality::Greedy => "greedy",
+        AiPersonality::Political => "political",
+    }
+}
+
+fn group_digits(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Format integer cents as `$25,000.00` (or `-$12.50`).
+pub fn format_cents(cents: i64) -> String {
+    let sign = if cents < 0 { "-" } else { "" };
+    let abs = cents.unsigned_abs();
+    let dollars = abs / 100;
+    let rest = abs % 100;
+    format!("{sign}${}.{rest:02}", group_digits(dollars))
+}
+
+fn format_cents_per_hour(cents: i64) -> String {
+    let sign = if cents < 0 { "-" } else { "+" };
+    format!(
+        "{sign}${}/hr",
+        format_cents(cents)
+            .trim_start_matches('-')
+            .trim_start_matches('$')
+    )
+}
+
+fn format_duration(seconds: u64) -> String {
+    let days = seconds / 86_400;
+    let hours = (seconds % 86_400) / 3_600;
+    let minutes = (seconds % 3_600) / 60;
+    if days > 0 {
+        format!("{days}d {hours}h")
+    } else if hours > 0 {
+        format!("{hours}h {minutes}m")
+    } else if minutes > 0 {
+        format!("{minutes}m")
+    } else {
+        "moments".to_owned()
+    }
+}
+
+fn format_ago(now_tick: u64, at_tick: u64) -> String {
+    let seconds = now_tick.saturating_sub(at_tick).saturating_mul(60);
+    if seconds < 60 {
+        "just now".to_owned()
+    } else if seconds < 3_600 {
+        format!("{}m ago", seconds / 60)
+    } else if seconds < 86_400 {
+        format!("{}h ago", seconds / 3_600)
+    } else {
+        format!("{}d ago", seconds / 86_400)
+    }
+}
+
+fn bps_of(part: u64, whole: u64) -> i32 {
+    if whole == 0 {
+        return 0;
+    }
+    let raw = i128::from(part) * 10_000 / i128::from(whole);
+    i32::try_from(raw.clamp(0, 10_000)).unwrap_or(0)
+}
+
+fn valid_name(name: &str, what: &'static str) -> Result<(), WorldError> {
+    let trimmed = name.trim();
+    let count = trimmed.chars().count();
+    if !(2..=24).contains(&count) {
+        return Err(WorldError::BadName(what));
+    }
+    let ok = trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '\'' | '-' | '_'));
+    if !ok {
+        return Err(WorldError::BadName(what));
+    }
+    Ok(())
+}
+
+fn now_utc_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+fn weather_for(seed: u64, day: u64) -> WeatherSave {
+    let mixed = seed
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(day.wrapping_mul(1_442_695_040_888_963_407));
+    let roll = (mixed >> 33) % 5;
+    let (code, label) = match roll {
+        0 => ("clear", "Clear"),
+        1 => ("overcast", "Overcast"),
+        2 => ("rain", "Light rain"),
+        3 => ("fog", "Fog"),
+        _ => ("wind", "Windy"),
+    };
+    let temp_c = 8 + i32::try_from((mixed >> 40) % 18).unwrap_or(0);
+    WeatherSave {
+        code: code.to_owned(),
+        label: label.to_owned(),
+        temp_c,
+    }
+}
+
+fn tag_from_name(name: &str) -> String {
+    let mut tag: String = name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .take(3)
+        .collect();
+    while tag.len() < 3 {
+        tag.push('X');
+    }
+    tag
+}
+
+// ---------------------------------------------------------------------------
+// Creation options and world paths
+// ---------------------------------------------------------------------------
+
+fn world_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("worlds")
+}
+
+/// Path of the solo world database.
+pub fn world_path(data_dir: &Path) -> PathBuf {
+    world_dir(data_dir).join("solo.db")
+}
+
+/// Directory that holds rotated backups of the solo world.
+pub fn backup_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("backups").join("solo")
+}
+
+/// Options the character creation form needs, straight from the engine.
+pub fn creation_options() -> Result<CreationOptions, AppError> {
+    let pack = seed_pack();
+    let city = pack
+        .cities
+        .first()
+        .ok_or_else(|| WorldError::Content("no city is defined".to_owned()))?;
+    let attributes = ALL_ATTRIBUTES
+        .iter()
+        .map(|attribute| {
+            let id = attribute_id(*attribute);
+            let description = ATTRIBUTE_DESCRIPTIONS
+                .iter()
+                .find(|(key, _)| *key == id)
+                .map(|(_, text)| *text)
+                .unwrap_or("");
+            AttributeOption {
+                id: id.to_owned(),
+                label: attribute_label(*attribute).to_owned(),
+                description: description.to_owned(),
+            }
+        })
+        .collect();
+    let backgrounds = ALL_BACKGROUNDS
+        .iter()
+        .map(|background| {
+            let id = background.id();
+            let preset = preset_values(*background);
+            BackgroundOption {
+                id: id.to_owned(),
+                label: background_label(id),
+                description: BACKGROUND_DESCRIPTIONS
+                    .iter()
+                    .find(|(key, _)| *key == id)
+                    .map(|(_, text)| (*text).to_owned())
+                    .unwrap_or_default(),
+                preset,
+            }
+        })
+        .collect();
+    let portraits = PORTRAITS
+        .iter()
+        .map(|(id, label)| PortraitOption {
+            id: (*id).to_owned(),
+            label: (*label).to_owned(),
+        })
+        .collect();
+    Ok(CreationOptions {
+        world_name: city.name.clone(),
+        city_name: city.name.clone(),
+        attribute_budget: STARTING_ATTRIBUTE_SUM,
+        attribute_min: MIN_ATTRIBUTE,
+        attribute_max: MAX_ATTRIBUTE,
+        attributes,
+        backgrounds,
+        portraits,
+        starting_cash_cents: STARTING_CASH_CENTS,
+        starting_cash_display: format_cents(STARTING_CASH_CENTS),
+        starting_tokens: STARTING_TOKENS,
+    })
+}
+
+fn preset_values(background: Background) -> Vec<AttributeValue> {
+    let values = background.values();
+    ALL_ATTRIBUTES
+        .into_iter()
+        .zip(values)
+        .map(|(attribute, value)| AttributeValue {
+            attribute: attribute_id(attribute).to_owned(),
+            value,
+        })
+        .collect()
+}
+
+fn district_def(pack: &me_content::kinds::ContentPack, id: &str) -> Result<DistrictDef, AppError> {
+    pack.districts
+        .iter()
+        .find(|d| d.id == id)
+        .cloned()
+        .ok_or_else(|| WorldError::Content(format!("district '{id}' is missing")).into())
+}
+
+fn business_def(pack: &me_content::kinds::ContentPack, id: &str) -> Result<BusinessDef, AppError> {
+    pack.businesses
+        .iter()
+        .find(|b| b.id == id)
+        .cloned()
+        .ok_or_else(|| WorldError::Content(format!("business '{id}' is missing")).into())
+}
+
+fn business_income(def: &BusinessDef, tier: u8, opportunity_bps: i32) -> Result<i64, AppError> {
+    let demand_bps = if def.demand_sensitive {
+        opportunity_bps.clamp(5_000, 15_000)
+    } else {
+        10_000
+    };
+    let income = compute_business_income(&BusinessIncomeInput {
+        base_revenue_cents: def.base_revenue_cents,
+        tier,
+        staff: def.required_staff,
+        required_staff: def.required_staff,
+        demand_bps,
+        status: BusinessStatus::Operating,
+        upkeep_cents: def.base_upkeep_cents,
+        wage_cents_per_staff: def.wage_cents_per_staff,
+    })
+    .map_err(|error| WorldError::Content(error.to_string()))?;
+    Ok(income.net_cents)
+}
+
+struct OrgSeed {
+    org_id: String,
+    name: String,
+    tag: String,
+    treasury_account: String,
+    ranks: Vec<(String, Vec<me_core::org::OrgPermission>)>,
+    leader_rank_index: i64,
+}
+
+fn org_seed_from_template(
+    template: &OrgRankTemplateDef,
+    org_id: &str,
+    name: &str,
+    tag: &str,
+) -> Result<OrgSeed, AppError> {
+    if template.ranks.is_empty() {
+        return Err(WorldError::Content("organization rank template is empty".to_owned()).into());
+    }
+    let leader_rank_index = i64::try_from(template.ranks.len() - 1).unwrap_or(i64::MAX);
+    let ranks = template
+        .ranks
+        .iter()
+        .map(|rank| (rank.name.clone(), rank.permissions.clone()))
+        .collect();
+    Ok(OrgSeed {
+        org_id: org_id.to_owned(),
+        name: name.to_owned(),
+        tag: tag.to_owned(),
+        treasury_account: format!("org:{org_id}"),
+        ranks,
+        leader_rank_index,
+    })
+}
+
+fn insert_org_rows(
+    conn: &rusqlite::Connection,
+    org: &OrgSeed,
+    kind: &str,
+    tick: u64,
+    leader_character_id: Option<&str>,
+) -> Result<(), AppError> {
+    let tick = i64::try_from(tick).unwrap_or(i64::MAX);
+    insert_organization(
+        conn,
+        &NewOrganization {
+            id: org.org_id.clone(),
+            name: org.name.clone(),
+            tag: org.tag.clone(),
+            kind: kind.to_owned(),
+            treasury_account: org.treasury_account.clone(),
+            recruiting: if kind == "ai" { "invite" } else { "approval" }.to_owned(),
+            created_tick: tick,
+        },
+    )?;
+    for (index, (name, permissions)) in org.ranks.iter().enumerate() {
+        let index = i64::try_from(index).unwrap_or(i64::MAX);
+        let is_leader = index == org.leader_rank_index;
+        set_rank(
+            conn,
+            &org.org_id,
+            index,
+            name,
+            &serde_json::to_string(permissions)?,
+            if is_leader { 10_000_000 } else { 0 },
+            is_leader,
+        )?;
+    }
+    if let Some(character_id) = leader_character_id {
+        add_member(conn, &org.org_id, character_id, org.leader_rank_index, tick)?;
+    }
+    Ok(())
+}
+
+struct TxWriter<'a> {
+    ledger: Ledger,
+    conn: &'a rusqlite::Connection,
+    next: u64,
+    tick: u64,
+    created_utc_ms: u64,
+    actor_id: &'a str,
+}
+
+impl TxWriter<'_> {
+    fn into_ledger(self) -> Ledger {
+        self.ledger
+    }
+
+    fn transfer(
+        &mut self,
+        from: &str,
+        to: &str,
+        cents: i64,
+        kind: &str,
+        memo: &str,
+    ) -> Result<(), AppError> {
+        self.next += 1;
+        let id = format!("tx-{}", self.next);
+        let key = format!("key-{}", self.next);
+        let amount = MoneyCents::from_cents(cents);
+        self.ledger
+            .transfer(&id, &key, from, to, amount)
+            .map_err(|error| WorldError::Content(error.to_string()))?;
+        post(
+            self.conn,
+            &NewTransaction {
+                id,
+                tick: i64::try_from(self.tick).unwrap_or(i64::MAX),
+                created_utc_ms: i64::try_from(self.created_utc_ms).unwrap_or(i64::MAX),
+                kind: kind.to_owned(),
+                actor_type: Some("character".to_owned()),
+                actor_id: Some(self.actor_id.to_owned()),
+                ref_type: None,
+                ref_id: None,
+                idempotency_key: key,
+                memo: Some(memo.to_owned()),
+                postings: vec![
+                    NewPosting {
+                        account_id: from.to_owned(),
+                        direction: Direction::Credit,
+                        amount_cents: cents,
+                    },
+                    NewPosting {
+                        account_id: to.to_owned(),
+                        direction: Direction::Debit,
+                        amount_cents: cents,
+                    },
+                ],
+            },
+        )?;
+        Ok(())
+    }
+}
+
+fn activity(
+    next: &mut u32,
+    tick: u64,
+    kind: &str,
+    icon: &str,
+    accent: &str,
+    title: &str,
+    detail: &str,
+) -> ActivitySave {
+    let id = *next;
+    *next += 1;
+    ActivitySave {
+        id,
+        kind: kind.to_owned(),
+        icon: icon.to_owned(),
+        accent: accent.to_owned(),
+        title: title.to_owned(),
+        detail: detail.to_owned(),
+        at_tick: tick,
+    }
+}
+
+/// Create a new solo world from the request, persist it and return the
+/// dashboard. The world seed comes from the content pack: districts, AI
+/// organizations, events and the starter crew are all alive from tick one.
+/// If creation fails, partial files from this attempt are removed.
+pub fn create_solo_world(
+    data_dir: &Path,
+    request: &CreateWorldRequest,
+) -> Result<DashboardState, AppError> {
+    let result = create_solo_world_inner(data_dir, request);
+    if let Err(error) = &result
+        && !matches!(error, AppError::World(WorldError::WorldExists))
+    {
+        let _ = std::fs::remove_file(world_path(data_dir));
+        let _ = std::fs::remove_dir_all(backup_dir(data_dir));
+    }
+    result
+}
+
+fn create_solo_world_inner(
+    data_dir: &Path,
+    request: &CreateWorldRequest,
+) -> Result<DashboardState, AppError> {
+    let path = world_path(data_dir);
+    if path.exists() {
+        return Err(WorldError::WorldExists.into());
+    }
+
+    // ---- validate input ---------------------------------------------------
+    valid_name(&request.player_name, "Your name")?;
+    valid_name(&request.character_name, "Character name")?;
+    let background = background_by_id(&request.background)
+        .ok_or_else(|| WorldError::BadBackground(request.background.clone()))?;
+    if !PORTRAITS.iter().any(|(id, _)| *id == request.portrait_id) {
+        return Err(WorldError::BadPortrait.into());
+    }
+    if request.attributes.len() != ALL_ATTRIBUTES.len() {
+        return Err(WorldError::AttributeBudget.into());
+    }
+    let mut attributes: BTreeMap<String, u8> = BTreeMap::new();
+    for entry in &request.attributes {
+        let Some(attribute) = attribute_by_id(&entry.attribute) else {
+            return Err(WorldError::BadAttribute(entry.attribute.clone()).into());
+        };
+        if attributes
+            .insert(attribute_id(attribute).to_owned(), entry.value)
+            .is_some()
+        {
+            return Err(WorldError::BadAttribute(entry.attribute.clone()).into());
+        }
+        if !(MIN_ATTRIBUTE..=MAX_ATTRIBUTE).contains(&entry.value) {
+            return Err(WorldError::AttributeRange.into());
+        }
+    }
+    if attributes.len() != ALL_ATTRIBUTES.len() {
+        return Err(WorldError::AttributeBudget.into());
+    }
+    let total: u32 = attributes.values().map(|v| u32::from(*v)).sum();
+    if total != STARTING_ATTRIBUTE_SUM {
+        return Err(WorldError::AttributeBudget.into());
+    }
+    // Keep the map in fixed attribute order for deterministic hashing.
+    let ordered_attributes: BTreeMap<String, u8> = ALL_ATTRIBUTES
+        .iter()
+        .filter_map(|a| {
+            let id = attribute_id(*a);
+            attributes.get(id).map(|v| (id.to_owned(), *v))
+        })
+        .collect();
+
+    // ---- content ----------------------------------------------------------
+    let pack = seed_pack();
+    let info: AppInfo = app_info();
+    let content_hash = pack
+        .hash()
+        .map_err(|error| WorldError::Content(error.to_string()))?
+        .to_hex();
+    let city = pack
+        .cities
+        .first()
+        .ok_or_else(|| WorldError::Content("no city is defined".to_owned()))?;
+    let home = district_def(&pack, HOME_DISTRICT)?;
+    let rival_district = district_def(&pack, RIVAL_DISTRICT)?;
+    let rank_template = pack
+        .org_rank_templates
+        .first()
+        .ok_or_else(|| WorldError::Content("no rank template is defined".to_owned()))?;
+
+    let now_ms = now_utc_ms();
+    let tick = now_ms / TICK_MS;
+    let day = day_of(me_core::Tick::from_ticks(tick));
+    let seed_source = format!(
+        "solo|{}|{}|{}|{}",
+        now_ms, request.player_name, request.character_name, request.background
+    );
+    let seed_hex = hash_bytes(seed_source.as_bytes()).to_hex();
+    let seed = u64::from_str_radix(&seed_hex[..16], 16).unwrap_or(1);
+    let world_id = format!(
+        "world-{}",
+        &hash_bytes(format!("{seed_source}|id").as_bytes()).to_hex()[..16]
+    );
+    let character_id = "char-1".to_owned();
+    let player_id = "player-1".to_owned();
+    let org_id = "org-player".to_owned();
+    let org_name = format!("{} Family", request.character_name.trim());
+    let org_tag = tag_from_name(&org_name);
+    let player_org = org_seed_from_template(rank_template, &org_id, &org_name, &org_tag)?;
+
+    // ---- ledger -----------------------------------------------------------
+    let mut ledger = Ledger::new();
+    for (account, limit) in [
+        (WALLET_SOURCE, i64::MAX / 2),
+        ("source:sink", i64::MAX / 2),
+        (CITY_ACCOUNT, 0),
+        ("wallet:char-1", 0),
+        ("bank:char-1", 0),
+        ("org:org-player", 0),
+    ] {
+        ledger
+            .open_account(account, limit)
+            .map_err(|error| WorldError::Content(error.to_string()))?;
+    }
+
+    let mut store = WorldStore::open(&path)?;
+    let tick_for_activity = tick;
+    let mut businesses: Vec<BusinessSave> = Vec::new();
+    let mut ai_organizations: Vec<AiOrganizationSave> = Vec::new();
+
+    {
+        let conn = store.connection()?;
+        let mut tx = TxWriter {
+            ledger,
+            conn,
+            next: 0,
+            tick,
+            created_utc_ms: now_ms,
+            actor_id: &character_id,
+        };
+        // Accounts.
+        for (id, kind, owner_type, owner_id, limit) in [
+            (WALLET_SOURCE, "source", None, None, i64::MAX / 2),
+            ("source:sink", "sink", None, None, i64::MAX / 2),
+            (CITY_ACCOUNT, "city", None, Some(CITY_ID), 0),
+            (
+                "wallet:char-1",
+                "wallet",
+                Some("character"),
+                Some(character_id.as_str()),
+                0,
+            ),
+            (
+                "bank:char-1",
+                "bank",
+                Some("character"),
+                Some(character_id.as_str()),
+                0,
+            ),
+            (
+                player_org.treasury_account.as_str(),
+                "treasury",
+                Some("org"),
+                Some(org_id.as_str()),
+                0,
+            ),
+        ] {
+            open_account(conn, id, kind, owner_type, owner_id, limit)?;
+        }
+
+        // Player and character.
+        insert_player(
+            conn,
+            &NewPlayer {
+                player_id: player_id.clone(),
+                public_key: player_id.as_bytes().to_vec(),
+                display_name: request.player_name.trim().to_owned(),
+                role: "host".to_owned(),
+                joined_utc_ms: i64::try_from(now_ms).unwrap_or(i64::MAX),
+            },
+        )?;
+        insert_character(
+            conn,
+            &NewCharacter {
+                id: character_id.clone(),
+                player_id: player_id.clone(),
+                name: request.character_name.trim().to_owned(),
+                background: background.id().to_owned(),
+                rank_id: CriminalRank::from_xp(STARTING_XP).id().to_owned(),
+                cash_account: Some("wallet:char-1".to_owned()),
+                city_id: Some(CITY_ID.to_owned()),
+                created_tick: i64::try_from(tick).unwrap_or(i64::MAX),
+            },
+        )?;
+        for (id, value) in &ordered_attributes {
+            set_attribute(conn, &character_id, id, i64::from(*value))?;
+        }
+        upsert_record(
+            conn,
+            &character_id,
+            &RecordRow {
+                crimes_done: 0,
+                crimes_failed: 0,
+                money_earned: 0,
+                money_lost: 0,
+                wars_won: 0,
+                wars_lost: 0,
+                arrests: 0,
+                elections_won: 0,
+            },
+        )?;
+
+        // Districts from the content pack.
+        let mut districts = vec![
+            DistrictSave {
+                district_id: home.id.clone(),
+                name: home.name.clone(),
+                city_id: home.city_id.clone(),
+                controller_type: "org".to_owned(),
+                controller_org_id: Some(org_id.clone()),
+                controller_name: org_name.clone(),
+                control_bps: 5_000,
+            },
+            DistrictSave {
+                district_id: rival_district.id.clone(),
+                name: rival_district.name.clone(),
+                city_id: rival_district.city_id.clone(),
+                controller_type: "ai".to_owned(),
+                controller_org_id: None,
+                controller_name: String::new(),
+                control_bps: 6_500,
+            },
+        ];
+
+        // Player crew.
+        insert_org_rows(conn, &player_org, "player", tick, Some(&character_id))?;
+
+        // Player's starter front bought from the wallet.
+        let bar_def = business_def(&pack, "corner_bar")?;
+        let bar_cost = STARTER_FRONT_COST_CENTS;
+        tx.transfer(
+            WALLET_SOURCE,
+            "wallet:char-1",
+            STARTING_CASH_CENTS,
+            "grant",
+            "starting stake",
+        )?;
+        tx.transfer(
+            "wallet:char-1",
+            CITY_ACCOUNT,
+            bar_cost,
+            "purchase",
+            "Corner Bar purchase",
+        )?;
+        let bar_income = business_income(&bar_def, 0, home.opportunity_bps)?;
+        insert_business(
+            conn,
+            &NewBusiness {
+                id: "biz-corner-bar".to_owned(),
+                business_def_id: bar_def.id.clone(),
+                owner_type: "character".to_owned(),
+                owner_id: character_id.clone(),
+                city_id: CITY_ID.to_owned(),
+                district_id: home.id.clone(),
+                name: bar_def.name.clone(),
+                purchase_cents: bar_cost,
+                created_tick: i64::try_from(tick).unwrap_or(i64::MAX),
+            },
+        )?;
+        businesses.push(BusinessSave {
+            id: "biz-corner-bar".to_owned(),
+            def_id: bar_def.id.clone(),
+            name: bar_def.name.clone(),
+            owner_type: "character".to_owned(),
+            owner_id: character_id.clone(),
+            district_id: home.id.clone(),
+            tier: 0,
+            status: "operating".to_owned(),
+            purchase_cents: bar_cost,
+            net_cents_per_day: bar_income,
+            acquired_tick: tick,
+        });
+
+        // The crew's chop shop, bought from the crew treasury.
+        let shop_def = business_def(&pack, "chop_shop")?;
+        let shop_cost = CREW_FRONT_COST_CENTS;
+        tx.transfer(
+            WALLET_SOURCE,
+            &player_org.treasury_account,
+            CREW_FOUNDING_CENTS,
+            "grant",
+            "crew founding",
+        )?;
+        tx.transfer(
+            &player_org.treasury_account,
+            CITY_ACCOUNT,
+            shop_cost,
+            "purchase",
+            "Chop Shop purchase",
+        )?;
+        let shop_income = business_income(&shop_def, 0, rival_district.opportunity_bps)?;
+        insert_business(
+            conn,
+            &NewBusiness {
+                id: "biz-chop-shop".to_owned(),
+                business_def_id: shop_def.id.clone(),
+                owner_type: "org".to_owned(),
+                owner_id: org_id.clone(),
+                city_id: CITY_ID.to_owned(),
+                district_id: rival_district.id.clone(),
+                name: shop_def.name.clone(),
+                purchase_cents: shop_cost,
+                created_tick: i64::try_from(tick).unwrap_or(i64::MAX),
+            },
+        )?;
+        businesses.push(BusinessSave {
+            id: "biz-chop-shop".to_owned(),
+            def_id: shop_def.id.clone(),
+            name: shop_def.name.clone(),
+            owner_type: "org".to_owned(),
+            owner_id: org_id.clone(),
+            district_id: rival_district.id.clone(),
+            tier: 0,
+            status: "operating".to_owned(),
+            purchase_cents: shop_cost,
+            net_cents_per_day: shop_income,
+            acquired_tick: tick,
+        });
+
+        // AI organizations from the content pack.
+        for (index, template) in pack.ai_org_templates.iter().enumerate() {
+            let ai = seed_ai_org(conn, &mut tx, template, index, tick, &pack, &rival_district)?;
+            if let Some(save) = ai {
+                ai_organizations.push(save);
+            }
+        }
+
+        // Districts rows.
+        let rival_name = ai_organizations
+            .first()
+            .map(|ai| ai.name.clone())
+            .unwrap_or_else(|| "Rival crew".to_owned());
+        for district in &mut districts {
+            if district.controller_type == "ai" {
+                district.controller_name = rival_name.clone();
+                district.controller_org_id = ai_organizations.first().map(|ai| ai.id.clone());
+            }
+            upsert_district(
+                conn,
+                &DistrictRow {
+                    district_id: district.district_id.clone(),
+                    city_id: district.city_id.clone(),
+                    owner_org_id: district.controller_org_id.clone(),
+                    controller_type: district.controller_type.clone(),
+                    control_bps: i64::from(district.control_bps),
+                    unrest_bps: 0,
+                    security_bps: i64::from(rival_district.security_bps),
+                    tax_bps: 0,
+                    last_updated_tick: i64::try_from(tick).unwrap_or(i64::MAX),
+                },
+            )?;
+        }
+
+        // Active world events from the content pack.
+        let mut events: Vec<WorldEventSave> = Vec::new();
+        for (index, def) in pack.events.iter().enumerate() {
+            let ends_tick = tick.saturating_add(u64::from(def.duration_ticks));
+            let style = if index % 2 == 0 { "crimson" } else { "gold" };
+            let event = event_save(conn, def, index, tick, ends_tick, style)?;
+            events.push(event);
+        }
+
+        // One welcome notification feeds the top bar badge.
+        let notification = NotificationSave {
+            id: "notification-1".to_owned(),
+            kind: "world".to_owned(),
+            title: format!("Welcome to {}", city.name),
+            read: false,
+        };
+        insert_notification(
+            conn,
+            &NewNotification {
+                id: notification.id.clone(),
+                player_id: player_id.clone(),
+                kind: notification.kind.clone(),
+                title: notification.title.clone(),
+                body_json: Some("{}".to_owned()),
+                created_tick: i64::try_from(tick).unwrap_or(i64::MAX),
+                priority: 1,
+            },
+        )?;
+
+        // Activity feed: real facts from this creation.
+        let mut next_activity_number = 1u32;
+        let mut activity_feed = Vec::new();
+        activity_feed.push(activity(
+            &mut next_activity_number,
+            tick_for_activity,
+            "world",
+            "globe",
+            "gold",
+            "World created",
+            &format!("{} is live in {}.", city.name, home.name),
+        ));
+        activity_feed.push(activity(
+            &mut next_activity_number,
+            tick_for_activity,
+            "crew",
+            "users",
+            "crimson",
+            "Crew founded",
+            &format!("You lead {} in {}.", org_name, home.name),
+        ));
+        activity_feed.push(activity(
+            &mut next_activity_number,
+            tick_for_activity,
+            "business",
+            "briefcase",
+            "green",
+            "Business acquired",
+            &format!("{} is yours for {}.", bar_def.name, format_cents(bar_cost)),
+        ));
+        activity_feed.push(activity(
+            &mut next_activity_number,
+            tick_for_activity,
+            "business",
+            "store",
+            "cyan",
+            "Crew front opened",
+            &format!("{} now runs from {}.", shop_def.name, rival_district.name),
+        ));
+        if let Some(ai) = ai_organizations.first() {
+            activity_feed.push(activity(
+                &mut next_activity_number,
+                tick_for_activity,
+                "rival",
+                "swords",
+                "purple",
+                "Rival crew spotted",
+                &format!(
+                    "{} holds {} and watches every crate.",
+                    ai.name, rival_district.name
+                ),
+            ));
+        }
+        for event in &events {
+            activity_feed.push(activity(
+                &mut next_activity_number,
+                tick_for_activity,
+                "event",
+                "zap",
+                if event.style == "crimson" {
+                    "crimson"
+                } else {
+                    "gold"
+                },
+                &format!("{} started", event.name),
+                &event.description,
+            ));
+        }
+        let ledger = tx.into_ledger();
+        let rank_id = CriminalRank::from_xp(STARTING_XP).id().to_owned();
+        let level = level_for_xp(STARTING_XP);
+        let weather = weather_for(seed, day);
+        let save = WorldSave {
+            payload_version: WORLD_PAYLOAD_VERSION,
+            world_id: world_id.clone(),
+            world_name: city.name.clone(),
+            mode: "solo".to_owned(),
+            seed,
+            rules_version: info.rules_version,
+            content_version: pack.manifest.content_version.clone(),
+            content_hash,
+            created_utc_ms: now_ms,
+            tick,
+            now_ms,
+            max_seen_ms: now_ms,
+            player: PlayerSave {
+                player_id: player_id.clone(),
+                display_name: request.player_name.trim().to_owned(),
+                role: "host".to_owned(),
+                joined_utc_ms: now_ms,
+            },
+            character: CharacterSave {
+                id: character_id.clone(),
+                name: request.character_name.trim().to_owned(),
+                background: background.id().to_owned(),
+                portrait_id: request.portrait_id.clone(),
+                rank_id,
+                xp: STARTING_XP,
+                level,
+                attributes: ordered_attributes,
+                reputation: 0,
+                tokens: STARTING_TOKENS,
+                loyalty_bps: i32::try_from(STARTING_LOYALTY).unwrap_or(60) * 100,
+                heat: 0,
+                jail_until_tick: 0,
+                cash_account: "wallet:char-1".to_owned(),
+                bank_account: "bank:char-1".to_owned(),
+                city_id: CITY_ID.to_owned(),
+                district_id: home.id.clone(),
+                created_tick: tick,
+            },
+            ledger,
+            organization: Some(OrganizationSave {
+                id: org_id.clone(),
+                name: org_name.clone(),
+                tag: org_tag.clone(),
+                respect: STARTING_RESPECT,
+                home_district_id: home.id.clone(),
+                crest_id: "lion".to_owned(),
+                members: vec![OrgMemberSave {
+                    name: request.character_name.trim().to_owned(),
+                    rank_name: rank_template
+                        .ranks
+                        .last()
+                        .map(|r| r.name.clone())
+                        .unwrap_or_else(|| "Leader".to_owned()),
+                    leader: true,
+                }],
+            }),
+            businesses,
+            properties: Vec::new(),
+            districts,
+            ai_organizations,
+            events,
+            activity: activity_feed,
+            notifications: vec![notification],
+            weather,
+            next_activity_number,
+        };
+
+        let _hash = write_world(&store, &save, conn)?;
+    }
+
+    // First backup so a brand-new world already has a fallback copy.
+    store.backup(&backup_dir(data_dir))?;
+    let loaded = load_from_main(&path)?;
+    Ok(DashboardState::Ready {
+        dashboard: Box::new(build_dashboard(&loaded)),
+        load: loaded.load,
+    })
+}
+
+fn event_save(
+    conn: &rusqlite::Connection,
+    def: &EventDef,
+    index: usize,
+    tick: u64,
+    ends_tick: u64,
+    style: &str,
+) -> Result<WorldEventSave, AppError> {
+    insert_world_event(
+        conn,
+        &NewWorldEvent {
+            event_def_id: def.id.clone(),
+            scope: match def.scope {
+                me_content::kinds::EventScope::World => "world",
+                me_content::kinds::EventScope::City => "city",
+                me_content::kinds::EventScope::District => "district",
+                me_content::kinds::EventScope::Organization => "org",
+                me_content::kinds::EventScope::Character => "character",
+            }
+            .to_owned(),
+            scope_id: if def.scope == me_content::kinds::EventScope::World {
+                None
+            } else {
+                Some(CITY_ID.to_owned())
+            },
+            started_tick: i64::try_from(tick).unwrap_or(i64::MAX),
+            ends_tick: Some(i64::try_from(ends_tick).unwrap_or(i64::MAX)),
+            effects_json: serde_json::json!({
+                "unrest_delta_bps": def.unrest_delta_bps,
+                "heat_delta": def.heat_delta,
+                "cash_delta_bps": def.cash_delta_bps,
+            })
+            .to_string(),
+            source: "sim".to_owned(),
+        },
+    )?;
+    Ok(WorldEventSave {
+        id: u32::try_from(index + 1).unwrap_or(u32::MAX),
+        def_id: def.id.clone(),
+        name: def.name.clone(),
+        description: def.description.clone(),
+        scope: scope_label(def.scope).to_owned(),
+        style: style.to_owned(),
+        thumbnail_id: def.id.clone(),
+        started_tick: tick,
+        ends_tick,
+    })
+}
+
+fn seed_ai_org(
+    conn: &rusqlite::Connection,
+    tx: &mut TxWriter<'_>,
+    template: &AiOrgTemplateDef,
+    index: usize,
+    tick: u64,
+    pack: &me_content::kinds::ContentPack,
+    rival_district: &DistrictDef,
+) -> Result<Option<AiOrganizationSave>, AppError> {
+    let Some(rank_template) = pack.org_rank_templates.first() else {
+        return Ok(None);
+    };
+    let org_id = format!("ai-org-{}", index + 1);
+    let tag = tag_from_name(&template.name);
+    let org = org_seed_from_template(rank_template, &org_id, &template.name, &tag)?;
+    let leader_name = format!("{} Boss", template.name);
+    let leader_id = format!("ai-char-{}", index + 1);
+
+    tx.ledger
+        .open_account(org.treasury_account.as_str(), 0)
+        .map_err(|error| WorldError::Content(error.to_string()))?;
+    open_account(
+        conn,
+        &org.treasury_account,
+        "treasury",
+        Some("org"),
+        Some(org_id.as_str()),
+        0,
+    )?;
+    insert_org_rows(conn, &org, "ai", tick, None)?;
+
+    // Leader AI character and AI org profile rows.
+    let attributes_json = serde_json::to_string(&serde_json::json!({
+        "strength": 9, "agility": 6, "endurance": 8, "intellect": 6, "cunning": 7,
+        "charisma": 6, "connections": 6, "nerve": 7, "streetwise": 8
+    }))?;
+    conn.execute(
+        "INSERT INTO ai_characters (id, org_id, name, attributes_json, rank_id, city_id, health, status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 100, 'active')",
+        rusqlite::params![
+            leader_id,
+            org_id,
+            leader_name,
+            attributes_json,
+            rank_template
+                .ranks
+                .last()
+                .map(|r| r.id.clone())
+                .unwrap_or_else(|| "leader".to_owned()),
+            template.home_city
+        ],
+    )
+    .map_err(me_store::StoreError::from)?;
+    let (aggression, caution, greed, political_bias) = match template.personality {
+        AiPersonality::Aggressive => (85, 25, 55, 30),
+        AiPersonality::Cautious => (30, 80, 50, 40),
+        AiPersonality::Greedy => (55, 45, 85, 30),
+        AiPersonality::Political => (35, 55, 45, 85),
+    };
+    conn.execute(
+        "INSERT INTO ai_orgs (
+            org_id, personality, home_city_id, aggression, caution, greed, political_bias, next_action_tick
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        rusqlite::params![
+            org_id,
+            personality_id(template.personality),
+            template.home_city,
+            aggression,
+            caution,
+            greed,
+            political_bias,
+            i64::try_from(tick.saturating_add(120)).unwrap_or(i64::MAX)
+        ],
+    )
+    .map_err(me_store::StoreError::from)?;
+    conn.execute(
+        "UPDATE organizations SET leader_ai_id = ?1, city_hq = ?2 WHERE id = ?3",
+        rusqlite::params![leader_id, template.home_city, org_id],
+    )
+    .map_err(me_store::StoreError::from)?;
+
+    // Fund the AI treasury from the mint.
+    if template.starting_cash_cents > 0 {
+        tx.transfer(
+            WALLET_SOURCE,
+            &org.treasury_account,
+            template.starting_cash_cents,
+            "grant",
+            "AI crew treasury",
+        )?;
+    }
+
+    // One AI business on the rival waterfront when the pack has a fitting front.
+    let mut businesses_owned = 0u32;
+    let def_id = template
+        .preferred_industries
+        .iter()
+        .find_map(|industry| {
+            pack.businesses
+                .iter()
+                .find(|b| b.industry == *industry && b.id != "corner_bar")
+        })
+        .map(|b| b.id.clone());
+    if let Some(def_id) = def_id {
+        let def = business_def(pack, &def_id)?;
+        let cost = def.purchase_cost_cents;
+        if template.starting_cash_cents >= cost {
+            tx.transfer(
+                &org.treasury_account,
+                CITY_ACCOUNT,
+                cost,
+                "purchase",
+                "AI front purchase",
+            )?;
+            let biz_id = format!("biz-ai-{}", index + 1);
+            insert_business(
+                conn,
+                &NewBusiness {
+                    id: biz_id.clone(),
+                    business_def_id: def.id.clone(),
+                    owner_type: "org".to_owned(),
+                    owner_id: org_id.clone(),
+                    city_id: template.home_city.clone(),
+                    district_id: rival_district.id.clone(),
+                    name: def.name.clone(),
+                    purchase_cents: cost,
+                    created_tick: i64::try_from(tick).unwrap_or(i64::MAX),
+                },
+            )?;
+            insert_property(
+                conn,
+                &NewProperty {
+                    id: format!("prop-ai-{}", index + 1),
+                    property_def_id: pack
+                        .properties
+                        .first()
+                        .map(|p| p.id.clone())
+                        .unwrap_or_else(|| "walkup_apartment".to_owned()),
+                    owner_type: "org".to_owned(),
+                    owner_id: org_id.clone(),
+                    city_id: template.home_city.clone(),
+                    district_id: rival_district.id.clone(),
+                    name: "Dock Office".to_owned(),
+                    purchase_cents: 0,
+                    created_tick: i64::try_from(tick).unwrap_or(i64::MAX),
+                },
+            )?;
+            businesses_owned = 1;
+        }
+    }
+
+    let treasury_cents = tx
+        .ledger
+        .balance(&me_core::AccountId::from(org.treasury_account.as_str()))
+        .map(|m| m.cents())
+        .unwrap_or(0);
+    Ok(Some(AiOrganizationSave {
+        id: org_id,
+        template_id: template.id.clone(),
+        name: template.name.clone(),
+        personality: personality_id(template.personality).to_owned(),
+        home_city_id: template.home_city.clone(),
+        leader_name,
+        treasury_cents,
+        businesses_owned,
+        districts_controlled: 1,
+    }))
+}
+
+/// Persist the canonical save and its hash. Returns the state hash.
+fn write_world(
+    store: &WorldStore,
+    save: &WorldSave,
+    conn: &rusqlite::Connection,
+) -> Result<String, AppError> {
+    let state_hash = hash_canonical(save)
+        .map_err(|error| WorldError::Content(error.to_string()))?
+        .to_hex();
+    let payload = serde_json::to_value(save)?;
+    let envelope = SaveEnvelope {
+        format: SAVE_MAGIC.to_owned(),
+        format_version: SAVE_FORMAT_VERSION,
+        rules_version: save.rules_version,
+        content_version: save.content_version.clone(),
+        content_hash: save.content_hash.clone(),
+        created_utc_ms: save.created_utc_ms,
+        payload,
+    };
+    store.put_save(WORLD_SAVE_ID, &envelope)?;
+    for (key, value) in [
+        ("world_id", save.world_id.clone()),
+        ("world_name", save.world_name.clone()),
+        ("mode", save.mode.clone()),
+        ("seed", save.seed.to_string()),
+        ("rules_version", save.rules_version.to_string()),
+        ("content_version", save.content_version.clone()),
+        ("content_hash", save.content_hash.clone()),
+        ("created_utc_ms", save.created_utc_ms.to_string()),
+        ("tick", save.tick.to_string()),
+        ("now_ms", save.now_ms.to_string()),
+        ("max_seen_utc_ms", save.max_seen_ms.to_string()),
+        ("state_hash", state_hash.clone()),
+    ] {
+        store.set_meta(key, &value)?;
+    }
+
+    // Store one canonical snapshot row next to the save.
+    let payload_bytes = serde_json::to_vec(save)?;
+    let snapshot_hash = hash_bytes(&payload_bytes).to_hex();
+    insert_snapshot(
+        conn,
+        &NewSnapshot {
+            id: format!("snap-{}", save.tick),
+            epoch: 0,
+            seq: 1,
+            state_hash: state_hash.as_bytes().to_vec(),
+            snapshot_hash: snapshot_hash.as_bytes().to_vec(),
+            created_utc_ms: i64::try_from(save.created_utc_ms).unwrap_or(i64::MAX),
+            created_tick: i64::try_from(save.tick).unwrap_or(i64::MAX),
+            kind: if save.tick == 0 { "genesis" } else { "manual" }.to_owned(),
+            payload: payload_bytes.clone(),
+            rules_version: i64::from(save.rules_version),
+            content_version: save.content_version.clone(),
+            content_hash: save.content_hash.clone(),
+            schema_version: i64::from(SCHEMA_VERSION),
+        },
+    )?;
+    Ok(state_hash)
+}
+
+// ---------------------------------------------------------------------------
+// Loading with fallback
+// ---------------------------------------------------------------------------
+
+/// A loaded, verified solo world.
+pub struct LoadedWorld {
+    pub store: WorldStore,
+    pub save: WorldSave,
+    pub load: LoadInfo,
+}
+
+fn parse_saved_world(
+    envelope: &SaveEnvelope,
+    expected_hash: Option<&str>,
+) -> Result<(WorldSave, String), AppError> {
+    let save: WorldSave = serde_json::from_value(envelope.payload.clone())?;
+    if save.payload_version != WORLD_PAYLOAD_VERSION {
+        return Err(WorldError::Content(format!(
+            "save payload version {} is not supported",
+            save.payload_version
+        ))
+        .into());
+    }
+    let computed = hash_canonical(&save)
+        .map_err(|error| WorldError::Content(error.to_string()))?
+        .to_hex();
+    if let Some(expected) = expected_hash
+        && !expected.is_empty()
+        && expected != computed
+    {
+        return Err(
+            WorldError::Content("the saved state does not match its hash".to_owned()).into(),
+        );
+    }
+    Ok((save, computed))
+}
+
+fn load_from_main(path: &Path) -> Result<LoadedWorld, AppError> {
+    let store = WorldStore::open(path)?;
+    store.integrity_check()?;
+    let envelope = store.load(WORLD_SAVE_ID)?;
+    let stored_hash = store.get_meta("state_hash")?;
+    let (save, computed) = parse_saved_world(&envelope, stored_hash.as_deref())?;
+    Ok(LoadedWorld {
+        store,
+        save,
+        load: LoadInfo {
+            source: "main".to_owned(),
+            label: "Loaded from the main save.".to_owned(),
+            used_backup: false,
+            backup_name: None,
+            state_hash: computed,
+        },
+    })
+}
+
+fn list_backups(data_dir: &Path) -> Vec<PathBuf> {
+    let dir = backup_dir(data_dir);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("world-backup-") && name.ends_with(".db"))
+        })
+        .collect();
+    // Newest first: names start with a 13-digit millisecond stamp.
+    files.sort();
+    files.reverse();
+    files
+}
+
+/// Try the main save, then the newest valid backup.
+pub fn load_world(data_dir: &Path) -> Result<Option<LoadedWorld>, AppError> {
+    let main = world_path(data_dir);
+    let backups = list_backups(data_dir);
+    if !main.exists() && backups.is_empty() {
+        return Ok(None);
+    }
+    if main.exists()
+        && let Ok(loaded) = load_from_main(&main)
+    {
+        return Ok(Some(loaded));
+    }
+
+    for backup in &backups {
+        let snapshot = match read_backup_snapshot(backup, WORLD_SAVE_ID) {
+            Ok(snapshot) => snapshot,
+            Err(_) => continue,
+        };
+        let parsed = parse_saved_world(&snapshot.envelope, snapshot.state_hash.as_deref());
+        let Ok((save, computed)) = parsed else {
+            continue;
+        };
+        // Move a damaged main file aside (never delete it), then restore the
+        // good backup into a fresh main database file.
+        if main.exists() {
+            let damaged = main.with_extension("db.damaged");
+            let _ = std::fs::remove_file(&damaged);
+            let _ = std::fs::rename(&main, &damaged);
+        }
+        for suffix in ["-wal", "-shm"] {
+            let mut side = main.as_os_str().to_os_string();
+            side.push(suffix);
+            let _ = std::fs::remove_file(PathBuf::from(side));
+        }
+        let mut store = WorldStore::open(&main)?;
+        if store.restore_from_backup(backup).is_err() {
+            continue;
+        }
+        let backup_name = backup
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("backup")
+            .to_owned();
+        return Ok(Some(LoadedWorld {
+            store,
+            save,
+            load: LoadInfo {
+                source: "backup".to_owned(),
+                label: format!(
+                    "The main save was damaged. Restored the newest good backup ({backup_name})."
+                ),
+                used_backup: true,
+                backup_name: Some(backup_name),
+                state_hash: computed,
+            },
+        }));
+    }
+
+    let detail = if main.exists() {
+        "The main save is damaged"
+    } else {
+        "The main save file is missing"
+    };
+    Err(AppError::WorldUnloadable(format!(
+        "We could not open your world. {detail}, and no good backup was found. \
+         Nothing was deleted: your files are still in {}. Run the SQLite proof or start a new world.",
+        data_dir.display()
+    )))
+}
+
+/// One call for the dashboard screen: returns either the live dashboard or
+/// the options to create the first world.
+pub fn get_dashboard(data_dir: &Path) -> Result<DashboardState, AppError> {
+    match load_world(data_dir)? {
+        None => Ok(DashboardState::NeedsWorld {
+            creation: creation_options()?,
+        }),
+        Some(loaded) => Ok(DashboardState::Ready {
+            dashboard: Box::new(build_dashboard(&loaded)),
+            load: loaded.load,
+        }),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard read model
+// ---------------------------------------------------------------------------
+
+fn profile_rows(save: &WorldSave, cash_display: &str, respect: i64, crew: u32) -> Vec<StatView> {
+    let rank = CriminalRank::from_xp(save.character.xp);
+    vec![
+        StatView {
+            key: "reputation".to_owned(),
+            label: "Reputation".to_owned(),
+            value: save.character.reputation.to_string(),
+            icon: "star".to_owned(),
+            accent: "gold".to_owned(),
+        },
+        StatView {
+            key: "respect".to_owned(),
+            label: "Respect".to_owned(),
+            value: respect.to_string(),
+            icon: "shield".to_owned(),
+            accent: "gold".to_owned(),
+        },
+        StatView {
+            key: "money".to_owned(),
+            label: "Money".to_owned(),
+            value: cash_display.to_owned(),
+            icon: "dollar".to_owned(),
+            accent: "cash".to_owned(),
+        },
+        StatView {
+            key: "rank".to_owned(),
+            label: "Rank".to_owned(),
+            value: rank_display(rank),
+            icon: "crown".to_owned(),
+            accent: "gold".to_owned(),
+        },
+        StatView {
+            key: "crew".to_owned(),
+            label: "Crew".to_owned(),
+            value: if crew == 1 {
+                "1 member".to_owned()
+            } else {
+                format!("{crew} members")
+            },
+            icon: "users".to_owned(),
+            accent: "neutral".to_owned(),
+        },
+    ]
+}
+
+fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
+    let save = &loaded.save;
+    let info_city = save.world_name.clone();
+    let home_district_name = save
+        .districts
+        .iter()
+        .find(|d| d.district_id == save.character.district_id)
+        .map(|d| d.name.clone())
+        .unwrap_or_else(|| save.character.district_id.clone());
+
+    let cash_cents = save
+        .ledger
+        .balance(&me_core::AccountId::from(
+            save.character.cash_account.as_str(),
+        ))
+        .map(|m| m.cents())
+        .unwrap_or(0);
+    let bank_cents = save
+        .ledger
+        .balance(&me_core::AccountId::from(
+            save.character.bank_account.as_str(),
+        ))
+        .map(|m| m.cents())
+        .unwrap_or(0);
+    let cash_display = format_cents(cash_cents);
+
+    // Businesses you control: your own and your crew's.
+    let org_id = save.organization.as_ref().map(|o| o.id.as_str());
+    let yours: Vec<&BusinessSave> = save
+        .businesses
+        .iter()
+        .filter(|b| {
+            (b.owner_type == "character" && b.owner_id == save.character.id)
+                || (b.owner_type == "org" && Some(b.owner_id.as_str()) == org_id)
+        })
+        .collect();
+    let daily_income_cents: i64 = yours.iter().map(|b| b.net_cents_per_day).sum();
+    let per_hour_total = (daily_income_cents + 12) / 24;
+    let respect = save.organization.as_ref().map(|o| o.respect).unwrap_or(0);
+    let member_count = save
+        .organization
+        .as_ref()
+        .map(|o| u32::try_from(o.members.len()).unwrap_or(u32::MAX))
+        .unwrap_or(0);
+
+    let businesses: Vec<BusinessView> = yours
+        .iter()
+        .map(|b| {
+            let district_name = save
+                .districts
+                .iter()
+                .find(|d| d.district_id == b.district_id)
+                .map(|d| d.name.clone())
+                .unwrap_or_else(|| b.district_id.clone());
+            let active = b.status == "operating";
+            BusinessView {
+                id: b.id.clone(),
+                def_id: b.def_id.clone(),
+                name: b.name.clone(),
+                district_name,
+                owner_label: if b.owner_type == "character" {
+                    "Personal".to_owned()
+                } else {
+                    "Crew".to_owned()
+                },
+                tier: b.tier,
+                status: b.status.clone(),
+                status_label: if active { "Active" } else { "Inactive" }.to_owned(),
+                active,
+                income_per_day_cents: b.net_cents_per_day,
+                income_per_day_display: format!("{}/day", format_cents(b.net_cents_per_day)),
+                income_per_hour_display: format_cents_per_hour((b.net_cents_per_day + 12) / 24),
+                purchase_display: format_cents(b.purchase_cents),
+                thumbnail_id: b.def_id.clone(),
+            }
+        })
+        .collect();
+
+    // Territory: your crew's control share across all districts.
+    let total_districts = u32::try_from(save.districts.len()).unwrap_or(0);
+    let controlled: u32 = save
+        .districts
+        .iter()
+        .filter(|d| d.controller_type == "org" && d.control_bps >= 5_000)
+        .count()
+        .try_into()
+        .unwrap_or(u32::MAX);
+    let player_control: i64 = save
+        .districts
+        .iter()
+        .filter(|d| d.controller_type == "org")
+        .map(|d| i64::from(d.control_bps))
+        .sum();
+    let share_bps =
+        i32::try_from(player_control * 10_000 / (i64::from(total_districts.max(1)) * 10_000))
+            .unwrap_or(0);
+    let districts: Vec<DistrictView> = save
+        .districts
+        .iter()
+        .map(|d| DistrictView {
+            id: d.district_id.clone(),
+            name: d.name.clone(),
+            control_bps: d.control_bps,
+            controller_name: d.controller_name.clone(),
+            controlled_by_player: d.controller_type == "org",
+        })
+        .collect();
+    let territory = TerritoryView {
+        share_bps,
+        share_display: {
+            let tenths = (share_bps + 5) / 10;
+            format!("{}.{}%", tenths / 10, tenths % 10)
+        },
+        controlled_districts: controlled,
+        total_districts,
+        summary: format!(
+            "Your crew controls {controlled} of {total_districts} districts in {info_city}. Rival crews hold the rest."
+        ),
+        districts,
+    };
+
+    // Events and activity, driven by the world clock.
+    let now_tick = save.tick;
+    let events: Vec<EventView> = save
+        .events
+        .iter()
+        .map(|e| {
+            let remaining = e.ends_tick.saturating_sub(now_tick);
+            let active = remaining > 0;
+            EventView {
+                id: e.id,
+                def_id: e.def_id.clone(),
+                title: e.name.clone(),
+                description: e.description.clone(),
+                scope_label: e.scope.clone(),
+                style: e.style.clone(),
+                thumbnail_id: e.thumbnail_id.clone(),
+                ends_tick: e.ends_tick,
+                ends_in_seconds: remaining.saturating_mul(60),
+                ends_in_display: if active {
+                    format!("Ends in {}", format_duration(remaining * 60))
+                } else {
+                    "Ended".to_owned()
+                },
+                active,
+            }
+        })
+        .collect();
+    let activity: Vec<ActivityView> = save
+        .activity
+        .iter()
+        .rev()
+        .take(6)
+        .map(|a| ActivityView {
+            id: a.id,
+            kind: a.kind.clone(),
+            icon: a.icon.clone(),
+            accent: a.accent.clone(),
+            title: a.title.clone(),
+            detail: a.detail.clone(),
+            at_tick: a.at_tick,
+            time_label: format_ago(now_tick, a.at_tick),
+        })
+        .collect();
+
+    let xp_value = save.character.xp;
+    let rank = CriminalRank::from_xp(xp_value);
+    let next_rank = rank.next();
+    let next_rank_xp = next_rank.map(|r| r.min_xp());
+    let next_level = (save.character.level + 1).min(me_core::MAX_LEVEL);
+    let xp_next_level = xp_for_level(next_level).unwrap_or(save.character.xp);
+    let prev_level_xp = xp_for_level(save.character.level).unwrap_or(0);
+    let level_progress = if xp_next_level > prev_level_xp {
+        bps_of(
+            save.character.xp.saturating_sub(prev_level_xp),
+            xp_next_level - prev_level_xp,
+        )
+    } else {
+        10_000
+    };
+
+    let attribute_points = attribute_points_for_level(save.character.level).unwrap_or(0);
+    let skill_points = skill_points_for_level(save.character.level).unwrap_or(0);
+
+    let attributes: Vec<AttributeView> = ALL_ATTRIBUTES
+        .iter()
+        .map(|attribute| {
+            let id = attribute_id(*attribute);
+            AttributeView {
+                id: id.to_owned(),
+                label: attribute_label(*attribute).to_owned(),
+                value: save
+                    .character
+                    .attributes
+                    .get(id)
+                    .copied()
+                    .unwrap_or(MIN_ATTRIBUTE),
+            }
+        })
+        .collect();
+
+    let wanted = wanted_level(save.character.heat);
+    let net_worth_cents = cash_cents
+        + bank_cents
+        + yours.iter().map(|b| b.purchase_cents).sum::<i64>()
+        + save
+            .properties
+            .iter()
+            .map(|p| p.purchase_cents)
+            .sum::<i64>();
+
+    let organization = save.organization.as_ref().map(|org| OrganizationView {
+        id: org.id.clone(),
+        name: org.name.clone(),
+        tag: org.tag.clone(),
+        member_count,
+        respect: org.respect,
+        leader_name: org
+            .members
+            .iter()
+            .find(|m| m.leader)
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| save.character.name.clone()),
+        crest_id: org.crest_id.clone(),
+        home_district: home_district_name.clone(),
+        members: org
+            .members
+            .iter()
+            .map(|m| MemberView {
+                name: m.name.clone(),
+                rank_name: m.rank_name.clone(),
+                leader: m.leader,
+            })
+            .collect(),
+    });
+
+    let tokens = save.character.tokens;
+    let tokens_goal = TOKENS_GOAL.max(tokens.saturating_add(1));
+    let day = day_of(me_core::Tick::from_ticks(save.tick));
+    let week = week_of(me_core::Tick::from_ticks(save.tick));
+    let season = season_of(me_core::Tick::from_ticks(save.tick));
+    let next_tick_seconds = ((save.tick + 1) * TICK_MS).saturating_sub(save.now_ms) / 1000;
+    let next_tick_seconds = next_tick_seconds.min(60);
+    let next_day_seconds = ticks_until_next_day(Tick::from_ticks(save.tick)) * 60;
+
+    let unread = save.notifications.iter().filter(|n| !n.read).count();
+    let notifications = NotificationsView {
+        unread: u32::try_from(unread).unwrap_or(u32::MAX),
+        items: save
+            .notifications
+            .iter()
+            .map(|n| NotificationView {
+                id: n.id.clone(),
+                kind: n.kind.clone(),
+                title: n.title.clone(),
+                read: n.read,
+            })
+            .collect(),
+    };
+
+    let share_display = territory.share_display.clone();
+    DashboardView {
+        world: WorldView {
+            id: save.world_id.clone(),
+            name: save.world_name.clone(),
+            mode: save.mode.clone(),
+            city_id: save.character.city_id.clone(),
+            city_name: save.world_name.clone(),
+            district_name: home_district_name.clone(),
+            tick: save.tick,
+            now_ms: save.now_ms,
+            day,
+            week,
+            season,
+            season_label: format!("Season {}", season + 1),
+            next_tick_seconds,
+            next_day_seconds,
+            weather: WeatherView {
+                code: save.weather.code.clone(),
+                label: save.weather.label.clone(),
+                temp_c: save.weather.temp_c,
+                display: format!("{}, {}°C", save.weather.label, save.weather.temp_c),
+            },
+        },
+        player: PlayerView {
+            id: save.player.player_id.clone(),
+            display_name: save.player.display_name.clone(),
+            role: save.player.role.clone(),
+        },
+        character: CharacterView {
+            id: save.character.id.clone(),
+            name: save.character.name.clone(),
+            background: save.character.background.clone(),
+            background_label: background_label(&save.character.background),
+            portrait_id: save.character.portrait_id.clone(),
+            rank_id: rank.id().to_owned(),
+            rank_name: rank_display(rank),
+            rank_index: rank.index(),
+            next_rank_name: next_rank.map(rank_display),
+            xp: save.character.xp,
+            xp_for_next_rank: next_rank_xp,
+            level: save.character.level,
+            xp_for_next_level: xp_next_level,
+            xp_progress_bps: level_progress,
+            attribute_points,
+            skill_points,
+            reputation: save.character.reputation,
+            loyalty_bps: save.character.loyalty_bps,
+            home_district: home_district_name,
+            attributes,
+            profile_rows: profile_rows(save, &cash_display, respect, member_count),
+        },
+        resources: ResourcesView {
+            cash_cents,
+            cash_display,
+            cash_per_hour_cents: per_hour_total,
+            cash_per_hour_display: format_cents_per_hour(per_hour_total),
+            tokens,
+            tokens_display: tokens.to_string(),
+            respect,
+            respect_display: respect.to_string(),
+            loyalty_bps: save.character.loyalty_bps,
+            loyalty_display: format!("{}% Loyalty", save.character.loyalty_bps / 100),
+        },
+        progression: ProgressionView {
+            title: "Empire Progression".to_owned(),
+            blurb: "Earned by playing. Never bought.".to_owned(),
+            tokens,
+            tokens_goal,
+            tokens_display: format!("{tokens} / {tokens_goal}"),
+            tokens_progress_bps: bps_of(u64::from(tokens), u64::from(tokens_goal)),
+            xp: save.character.xp,
+            xp_next_rank: next_rank_xp,
+            xp_display: match next_rank_xp {
+                Some(next_xp) => format!("{xp_value} / {next_xp} XP"),
+                None => format!("{xp_value} XP · top rank"),
+            },
+            xp_progress_bps: level_progress,
+        },
+        organization,
+        businesses,
+        counts: CountsView {
+            businesses: u32::try_from(yours.len()).unwrap_or(0),
+            properties: u32::try_from(save.properties.len()).unwrap_or(0),
+            crimes_done: 0,
+            arrests: 0,
+        },
+        territory,
+        events,
+        activity,
+        stats: vec![
+            StatView {
+                key: "cash".to_owned(),
+                label: "Cash".to_owned(),
+                value: format_cents(cash_cents),
+                icon: "dollar".to_owned(),
+                accent: "cash".to_owned(),
+            },
+            StatView {
+                key: "net_worth".to_owned(),
+                label: "Net worth".to_owned(),
+                value: format_cents(net_worth_cents),
+                icon: "gem".to_owned(),
+                accent: "cyan".to_owned(),
+            },
+            StatView {
+                key: "territory".to_owned(),
+                label: "Territory".to_owned(),
+                value: format!("{} · {controlled} of {total_districts}", share_display),
+                icon: "map".to_owned(),
+                accent: "crimson".to_owned(),
+            },
+            StatView {
+                key: "businesses".to_owned(),
+                label: "Businesses".to_owned(),
+                value: format!(
+                    "{} owned · {}",
+                    yours.len(),
+                    format_cents(daily_income_cents)
+                ),
+                icon: "briefcase".to_owned(),
+                accent: "gold".to_owned(),
+            },
+            StatView {
+                key: "wanted".to_owned(),
+                label: "Wanted level".to_owned(),
+                value: if wanted == 0 {
+                    "Clean · heat 0".to_owned()
+                } else {
+                    format!("Level {wanted} · heat {}", save.character.heat)
+                },
+                icon: "shield".to_owned(),
+                accent: "police".to_owned(),
+            },
+        ],
+        chat: ChatView {
+            connected: false,
+            status_label: "Solo world".to_owned(),
+            message: "Chat needs a connected world.".to_owned(),
+            hint: "Host or join a multiplayer world to chat.".to_owned(),
+        },
+        notifications,
+    }
+}
+
+impl std::fmt::Debug for LoadedWorld {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoadedWorld")
+            .field("load", &self.load)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Verify an existing world file, for tests and diagnostics.
+pub fn verify_world_file(path: &Path) -> Result<(), StoreError> {
+    verify_database(path)
+}

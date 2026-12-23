@@ -21,4 +21,6 @@ pub use repo::{
     PropertyRow, RankRow, RecordRow, SnapshotRow, TreatyRow, WarRow, WorldEventRow,
 };
 pub use save::{SAVE_FORMAT_VERSION, SAVE_MAGIC, SaveEnvelope};
-pub use world_store::{BACKUPS_KEPT, BackupInfo, WorldStore, verify_database};
+pub use world_store::{
+    BACKUPS_KEPT, BackupInfo, BackupSnapshot, WorldStore, read_backup_snapshot, verify_database,
+};

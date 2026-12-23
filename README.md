@@ -7,7 +7,7 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
-## Current status: Phase 1 rules complete, Phase 2 storage done
+## Current status: Phase 1 rules, Phase 2 storage and the live dashboard done
 
 Phase 0 delivered the documents, the six-crate workspace, the SQLite storage
 proof, the Tauri 2 shell and the React front end (commit `8050077`).
@@ -66,18 +66,60 @@ Phase 2 storage (`me-store`) is in place:
   detection, backup rotation, restore and damaged-save handling, and that two
   database files stay fully independent.
 
+Phase 3 (current stage) adds the solo world pipeline and the first real screen:
+
+- Save/load pipeline (`crates/me-app/src/world.rs`): the live state is one
+  canonical `WorldSave` (JSON payload of the versioned save `current`, schema
+  v2), hashed with BLAKE3 (`hash_canonical`) and mirrored into `world_meta`
+  and the `snapshots` table. A round-trip test proves the hash survives save,
+  load and a dashboard reload. Load order: main save (`worlds/solo.db`) →
+  newest valid backup in `backups/solo/` (damaged backups are skipped and the
+  damaged main file is kept as `solo.db.damaged`) → plain player error
+  ("We could not open your world. … Nothing was deleted"). A backup restore is
+  reported to the screen with a banner naming the backup.
+- Solo world and character creation through the engine: name, portrait,
+  background, 9 attributes on the 45-point budget, validated in `me-app`.
+  The new world starts alive: starter cash from the mint ($75,000 stake, a
+  $50,000 Corner Bar bought from it), a crew with the crew's Chop Shop, real
+  ledger postings, districts with control shares (25.0% city share), AI
+  organizations from the content pack (Vesper Dockers, treasury $150,000, one
+  front, Harbor Row), content-pack world events with end ticks, a welcome
+  notification and an activity feed built from those facts.
+- One-call dashboard DTO (`get_dashboard`): world clock, next tick, weather,
+  player, character with stat rows, resources (cash from the ledger, tokens,
+  respect, loyalty), progression, organization, businesses, counts, territory,
+  events with countdowns, activity, stats and the chat empty state. All labels,
+  money formats and countdowns come from Rust; the front end renders only.
+- Dashboard screen (`src/app/dashboard/`): top nav with crimson Home tab and
+  bell badge, resource bar, profile card with portrait/rank/stat rows, boxed
+  quick actions with one crimson primary, gold-framed Empire Progression card,
+  city hero, territory band, crew crest panel, business rows with green Active
+  pills, right column with Active Events, Your Stats, Recent Activity and the
+  Global Chat empty state ("Chat needs a connected world."). Works at
+  1280–1920 wide with no horizontal overflow. Quick action buttons that belong
+  to later screens answer with an honest notice.
+- Browser preview: a dev-only Vite middleware (`/__engine`) runs the real
+  `me-simctl ipc` binary against `out/dev-world`; Tauri uses the same engine
+  through `dashboard` and `create_world` commands.
+- Honest limits: the world clock does not advance yet (no tick pipeline, so
+  events and income stay at creation values), the starter business purchase
+  bypasses the rank gate by design of the creation package, and the other 40
+  screens do not exist yet. The Tauri window could not be built on this Linux
+  VM because GTK/glib-2.0 and WebKitGTK are missing; the screen was checked
+  in the browser preview only.
+
 | Check | Result on 2026-12-23 (Linux cloud workspace) |
 | --- | --- |
 | `cargo fmt --all --check` | Pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| `cargo test --workspace` | Pass: 247 tests (me-core 154, me-content 40, me-store 31, me-net 9, me-sim 9, me-app 4) |
+| `cargo test --workspace` | Pass: 255 tests (me-core 154, me-content 40, me-store 31, me-net 9, me-sim 9, me-app 12) |
 | `me-simctl prove` | Pass: schema version 2, save round-trip and integrity OK |
 | `me-simctl run-script --seed 7` | Pass: 43,200 ticks, hash `d4ab7a23...c88f2`, ledger total 0, stable on rerun |
-| `npm run typecheck` (tsc strict) | Pass (front end unchanged) |
+| `npm run typecheck` (tsc strict) | Pass |
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
-| `npm run test` (Vitest) | Pass: 10 tests |
+| `npm run test` (Vitest) | Pass: 15 tests (dashboard 5, system 3, format 5, ipc 2) |
 | `npm run build` (Vite production) | Pass |
-| Windows CI run, Windows installer, Tauri window | Not run yet: the workflow waits for the first push to `main` |
+| Windows CI run, Windows installer, Tauri window | Not run: the workflow waits for the first push to `main`; the Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing) |
 
 ## Commands
 

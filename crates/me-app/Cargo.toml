@@ -16,6 +16,7 @@ me-core = { workspace = true }
 me-net = { workspace = true }
 me-sim = { workspace = true }
 me-store = { workspace = true }
+rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -4,13 +4,14 @@
 //!   me-simctl version
 //!   me-simctl prove [--data-dir <dir>]
 //!   me-simctl run-script [--seed N] [--days N] [--script <file>]
+//!   me-simctl ipc <dashboard | create-world> --data-dir <dir> [--request <json>]
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn print_usage() {
     eprintln!(
-        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>]>"
+        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>] | ipc <dashboard | create-world> --data-dir <dir> [--request <json>]>"
     );
 }
 
@@ -152,12 +153,89 @@ fn run_script(args: &mut impl Iterator<Item = String>) -> ExitCode {
     }
 }
 
+/// Dev bridge used by the browser preview (Vite middleware) and by tools.
+/// Prints the engine JSON on success; prints a plain error sentence on stderr
+/// and exits non-zero on failure.
+fn run_ipc(args: &mut impl Iterator<Item = String>) -> ExitCode {
+    let Some(command) = args.next() else {
+        print_usage();
+        return ExitCode::from(2);
+    };
+    let mut data_dir: Option<PathBuf> = None;
+    let mut request: Option<String> = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--data-dir" => match args.next() {
+                Some(value) => data_dir = Some(PathBuf::from(value)),
+                None => {
+                    eprintln!("--data-dir needs a path");
+                    return ExitCode::from(2);
+                }
+            },
+            "--request" => match args.next() {
+                Some(value) => request = Some(value),
+                None => {
+                    eprintln!("--request needs a JSON value");
+                    return ExitCode::from(2);
+                }
+            },
+            other => {
+                eprintln!("unknown argument: {other}");
+                print_usage();
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let Some(dir) = data_dir else {
+        eprintln!("--data-dir is required");
+        return ExitCode::from(2);
+    };
+    let result = match command.as_str() {
+        "dashboard" => me_app::get_dashboard(&dir),
+        "create-world" => {
+            let Some(text) = request else {
+                eprintln!("create-world needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::CreateWorldRequest>(&text) {
+                Ok(body) => me_app::create_solo_world(&dir, &body),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        other => {
+            eprintln!("unknown ipc command: {other}");
+            print_usage();
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(state) => match serde_json::to_string(&state) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("cannot print result: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some("version") => print_version(),
         Some("prove") => run_proof(&mut args),
         Some("run-script") => run_script(&mut args),
+        Some("ipc") => run_ipc(&mut args),
         Some("--help" | "-h" | "help") => {
             print_usage();
             ExitCode::SUCCESS

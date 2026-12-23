@@ -181,6 +181,7 @@ dependencies = [
  "me-net",
  "me-sim",
  "me-store",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

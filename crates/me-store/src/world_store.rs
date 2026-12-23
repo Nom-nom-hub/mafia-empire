@@ -173,6 +173,40 @@ pub fn verify_database(path: &Path) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// Result of reading one save from a verified database file (a backup).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BackupSnapshot {
+    pub envelope: SaveEnvelope,
+    pub state_hash: Option<String>,
+}
+
+/// Read one save from a backup file without modifying it.
+///
+/// The file is opened read-only and verified first: SQLite integrity, schema
+/// version, foreign keys, ledger consistency and every save checksum.
+pub fn read_backup_snapshot(path: &Path, save_id: &str) -> Result<BackupSnapshot, StoreError> {
+    verify_database(path)?;
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|error| {
+        StoreError::BackupInvalid(format!("cannot open {}: {error}", path.display()))
+    })?;
+    let envelope = load_save_from_conn(&conn, save_id)?;
+    let state_hash: Option<String> = conn
+        .query_row(
+            "SELECT value FROM world_meta WHERE key = 'state_hash'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(BackupSnapshot {
+        envelope,
+        state_hash,
+    })
+}
+
 impl WorldStore {
     /// Open or create a world database and apply pending migrations.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
@@ -264,6 +298,43 @@ impl WorldStore {
         if changed == 0 {
             return Err(StoreError::SaveExists(id.to_owned()));
         }
+        Ok(())
+    }
+
+    /// Write or replace a save in place. Used for the live "current" save.
+    pub fn put_save(&self, id: &str, envelope: &SaveEnvelope) -> Result<(), StoreError> {
+        if id.trim().is_empty() {
+            return Err(StoreError::InvalidSave("save id is empty".to_owned()));
+        }
+        envelope.validate()?;
+        let payload = serde_json::to_string(&envelope.payload)?;
+        let checksum = envelope.checksum()?;
+        self.connection()?.execute(
+            "INSERT INTO saves (
+                id, format_version, rules_version, content_version,
+                content_hash, created_utc_ms, payload, checksum
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET
+                format_version = excluded.format_version,
+                rules_version = excluded.rules_version,
+                content_version = excluded.content_version,
+                content_hash = excluded.content_hash,
+                created_utc_ms = excluded.created_utc_ms,
+                payload = excluded.payload,
+                checksum = excluded.checksum",
+            params![
+                id,
+                envelope.format_version,
+                envelope.rules_version,
+                envelope.content_version,
+                envelope.content_hash,
+                i64::try_from(envelope.created_utc_ms).map_err(|_| StoreError::InvalidSave(
+                    "created_utc_ms is too large".to_owned()
+                ))?,
+                payload,
+                checksum
+            ],
+        )?;
         Ok(())
     }
 
@@ -363,7 +434,9 @@ impl WorldStore {
 
         if let Err(error) = self.swap_in(backup_path, &previous_path) {
             // Put the current file back if it was replaced.
-            let _ = fs::copy(&previous_path, &self.path);
+            if previous_path.exists() {
+                let _ = fs::copy(&previous_path, &self.path);
+            }
             return match self.reopen() {
                 Ok(()) => Err(error),
                 Err(reopen_error) => Err(StoreError::RestoreFailed(format!(
@@ -375,8 +448,10 @@ impl WorldStore {
     }
 
     fn swap_in(&self, backup_path: &Path, previous_path: &Path) -> Result<(), StoreError> {
-        // Keep the previous database for the player.
-        fs::copy(&self.path, previous_path)?;
+        // Keep the previous database for the player when one exists.
+        if self.path.exists() {
+            fs::copy(&self.path, previous_path)?;
+        }
 
         // Stage the backup next to the database, then replace it atomically.
         let staging = self.path.with_extension("restore-tmp");
