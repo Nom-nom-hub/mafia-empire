@@ -272,7 +272,7 @@ Phase 6 opens more of the market and gives crew and businesses a running cost:
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
 | `npm run test` (Vitest) | Pass: 45 tests in 8 files (dashboard 13, jobs 5, businesses 6, crew 6, properties 5, system 3, format 5, ipc 2) |
 | `npm run build` (Vite production) | Pass |
-| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). The first Windows CI run failed in `cargo test` because `tests/proof.rs` checked a path with a forward slash; fixed with path joining and re-run. Run 51245226745 on `main` at `0d0751b` passed all steps: fmt, clippy, the 268 Rust tests, front-end checks and the Tauri 2 Windows bundle. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check |
+| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). Phase 5 run 51245226745 on `main` at `0d0751b` passed. Phase 6 run 51252073942 on `main` at `d9288dc` passed all steps: fmt, clippy, the 274 Rust tests, front-end typecheck, lint, 45 tests and build, the Tauri 2 Windows bundle and artifact upload. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check |
 
 ## Commands
 
