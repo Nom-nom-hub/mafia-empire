@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use crate::StoreError;
 
 /// The schema version this build understands. Must match the last migration.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// One migration: version number, name and embedded SQL.
 struct Migration {
@@ -14,11 +14,18 @@ struct Migration {
     sql: &'static str,
 }
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "0001_init",
-    sql: include_str!("../migrations/world/0001_init.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "0001_init",
+        sql: include_str!("../migrations/world/0001_init.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "0002_game",
+        sql: include_str!("../migrations/world/0002_game.sql"),
+    },
+];
 
 /// Read `PRAGMA user_version`.
 pub fn schema_version(conn: &Connection) -> Result<u32, StoreError> {
@@ -30,7 +37,8 @@ pub fn schema_version(conn: &Connection) -> Result<u32, StoreError> {
 /// Apply every migration newer than the current schema version.
 ///
 /// Each migration runs in its own transaction together with the
-/// `user_version` bump. A database from a newer build is refused.
+/// `user_version` bump. A database from a newer build is refused. Applied
+/// migrations are also recorded in `_migrations` once that audit table exists.
 pub fn migrate(conn: &mut Connection) -> Result<u32, StoreError> {
     let current = schema_version(conn)?;
     if current > SCHEMA_VERSION {
@@ -54,7 +62,24 @@ pub fn migrate(conn: &mut Connection) -> Result<u32, StoreError> {
         tx.commit()?;
     }
 
-    schema_version(conn)
+    let version = schema_version(conn)?;
+    if version >= 2 {
+        // Mirror the applied migrations into the audit table.
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            .unwrap_or(0);
+        for migration in MIGRATIONS {
+            if migration.version <= version {
+                conn.execute(
+                    "INSERT OR IGNORE INTO _migrations (version, name, applied_utc_ms)
+                     VALUES (?1, ?2, ?3)",
+                    rusqlite::params![migration.version, migration.name, now_ms],
+                )?;
+            }
+        }
+    }
+    Ok(version)
 }
 
 #[cfg(test)]

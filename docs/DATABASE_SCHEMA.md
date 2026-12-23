@@ -1,7 +1,8 @@
 # Database Schema (SQLite)
 
-Status: Stage 1 baseline. Implemented in `crates/me-store` from Phase 2.
-Column lists are the contract; exact SQL types are fixed there.
+Status: Implemented in `crates/me-store` as schema v2 (`migrations/world/0002_game.sql`) from Phase 2.
+Column lists are the contract; exact SQL types are in that migration. The profile
+database (section 3) is not implemented yet.
 
 ## 1. Files and conventions
 

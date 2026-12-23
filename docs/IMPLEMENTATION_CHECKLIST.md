@@ -33,18 +33,18 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 - [x] B5 Character: 9 attributes, caps, background presets, attribute point spend. 2026-12-23, Linux VM (`character::tests`)
 - [x] B6 XP curve, levels, skill points. 2026-12-23, Linux VM (`character::tests`, levels 1..=100)
 - [x] B7 11 criminal ranks, thresholds and full permission matrix. 2026-12-23, Linux VM (`ranks::tests`)
-- [ ] B8 Crime resolution: chance formula, modifiers, success, failure consequences, cooldowns, discoveries, group/crew contribution — done: tier rank gates, chance formula, seeded roll, reward range, input validation (`crime::tests`); open: failure consequences, cooldowns, discoveries, crew contribution
+- [ ] B8 Crime resolution: chance formula, modifiers, success, failure consequences, cooldowns, discoveries, group/crew contribution — done: tier rank gates, chance formula, seeded roll, reward range, input validation (`crime::tests`), cooldowns (`cooldowns::tests`); open: discoveries, crew contribution
 - [x] B9 Business rules: tiers, staff roles, capacity, revenue interval, upkeep, wages, understaffing, status changes. 2026-12-23, Linux VM (`business::tests`; staff roles are a single staff count for now)
 - [x] B10 Property rules: ownership, lease, upgrades, upkeep, capacity, valuation. 2026-12-23, Linux VM (`property::tests`; upgrade tiers are content-defined, valuation keeps 70% of upgrades)
 - [ ] B11 Vehicle and equipment rules: condition, slots, role bonuses, upkeep
-- [ ] B12 Organization rules: ranks, permission checks, treasury limits, succession, invitations
-- [ ] B13 War rules: declaration, battle resolution, roles, losses, victory conditions, treaties, ceasefires — done: battle resolution, role/intel/district bonuses, loss bounds, tie rule (`combat::tests`); open: declaration, victory conditions, treaties
-- [ ] B14 Politics rules: influence, elections, support, policies, favours, corruption risk
-- [ ] B15 Police rules: wanted levels, evidence, case progress, arrest risk, jail, seizure, recovery
+- [x] B12 Organization rules: ranks, permission checks, treasury limits, succession, invitations. 2026-12-23, Linux VM (`org::tests`: 9 tests; permissions shared with `me-content` via `me_core::org::OrgPermission`)
+- [x] B13 War rules: declaration, battle resolution, roles, losses, victory conditions, treaties, ceasefires. 2026-12-23, Linux VM (`combat::tests`, `war::tests`: casus belli, declaration cost, battle resolution on wars, victory checks, treaties, ceasefires, breaking them)
+- [x] B14 Politics rules: influence, elections, support, policies, favours, corruption risk. 2026-12-23, Linux VM (`politics::tests`: fictional offices, reputation, influence, 7 policies with effects, favours, deterministic seeded elections)
+- [x] B15 Police rules: wanted levels, evidence, case progress, arrest risk, jail, seizure, recovery. 2026-12-23, Linux VM (`police::tests`: heat/wanted, evidence-driven cases, surveillance, seeded arrest, jail, bail, seizure, appeal/buy-back recovery)
 - [x] B16 Ledger posting builder with balance assertions. 2026-12-23, Linux VM (`ledger::tests`: balanced, idempotent, credit limits, atomic failure, zero-sum)
-- [ ] B17 Achievement trigger evaluation
-- [ ] B18 Time rules: tick, day/week/season boundaries, cooldown expiry, offline cap, rollback guard — done: 60 s ticks, `TICKS_PER_DAY`, 8 h offline cap, rollback freeze (`time::tests`); open: cooldown expiry and week/season helpers
-- [ ] B19 Unit tests for every rule area above pass (only the areas marked done above are covered yet)
+- [x] B17 Achievement trigger evaluation. 2026-12-23, Linux VM (`achievements::tests`: 12 metrics, progress, one-time unlock, claim)
+- [x] B18 Time rules: tick, day/week/season boundaries, cooldown expiry, offline cap, rollback guard. 2026-12-23, Linux VM (`time::tests`, `cooldowns::tests`: week/season constants, boundaries, bounds, ticks until next, `Tick::from_day/week/season`)
+- [x] B19 Unit tests for every rule area above pass. 2026-12-23, Linux VM (B1 ID newtypes, B11 vehicles/equipment and B8 discoveries/crew remain open as noted above)
 
 ## C. Content system (`me-content`)
 
@@ -59,16 +59,16 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 
 ## D. Persistence (`me-store`)
 
-- [ ] D1 Migration runner and `migrations/world/0001_init.sql`, `migrations/profile/0001_init.sql`
-- [ ] D2 Full schema per `DATABASE_SCHEMA.md` with indexes and constraints
-- [ ] D3 Ledger repository and balance cache with same-transaction updates
-- [ ] D4 Ownership repositories (items, vehicles, businesses, properties) with version checks
-- [ ] D5 Snapshot encode/decode/compress/hash
-- [ ] D6 Integrity check command (schema, hash, ledger, references, chain)
-- [ ] D7 Backup rotation and restore with previous-DB safety copy
-- [ ] D8 Migration tests from previous versions with fixtures
-- [ ] D9 Persistence round-trip hash equality test
-- [ ] D10 Corruption detection and backup restore test
+- [ ] D1 Migration runner and `migrations/world/0001_init.sql`, `migrations/profile/0001_init.sql` — done: migration runner, `world/0001_init.sql`, `world/0002_game.sql`, `_migrations` audit table; open: profile migrations
+- [x] D2 Full schema per `DATABASE_SCHEMA.md` with indexes and constraints. 2026-12-23, Linux VM (`migrations/world/0002_game.sql`; `tests/schema.rs`)
+- [x] D3 Ledger repository and balance cache with same-transaction updates. 2026-12-23, Linux VM (`repo::ledger`, `tests/ledger_repo.rs`: balanced postings, credit limits, rollback, idempotency, tamper detection)
+- [ ] D4 Ownership repositories (items, vehicles, businesses, properties) with version checks — done: CRUD repositories for items, vehicles, businesses, properties, districts, listings; open: optimistic version checks on every ownership change
+- [ ] D5 Snapshot encode/decode/compress/hash — done: `snapshots`/`snapshot_meta` tables and repository; open: canonical encode/compress/hash
+- [ ] D6 Integrity check command (schema, hash, ledger, references, chain) — done: `WorldStore::integrity_check` checks SQLite, schema version, foreign keys, ledger conservation/balances and save checksums; open: content hash and commit chain checks (Phase 3+)
+- [x] D7 Backup rotation and restore with previous-DB safety copy. 2026-12-23, Linux VM (`tests/backup_restore.rs`: online backup, verifies, keeps 5, verified restore, `*.restore-backup.db`)
+- [x] D8 Migration tests from previous versions with fixtures. 2026-12-23, Linux VM (`tests/migration.rs`: v1 fixture with meta and save row migrates to v2 and keeps data)
+- [ ] D9 Persistence round-trip hash equality test — open: storage round-trips tested; canonical state hash equality through SQLite lands with the save pipeline
+- [x] D10 Corruption detection and backup restore test. 2026-12-23, Linux VM (`tests/backup_restore.rs`, `tests/isolation.rs`: damaged save, damaged backup, tampered balance, two independent databases)
 - [ ] D11 Query-plan tests for hot queries
 - [ ] D12 Profile DB repositories (settings, friends, blocks, known worlds, outbox)
 
@@ -83,7 +83,7 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 - [ ] E7 100+ world events wired to state triggers, cooldowns, scopes and modifiers
 - [ ] E8 Market price drift and district demand
 - [ ] E9 Season scoring and leaderboard rebuild
-- [ ] E10 Determinism test: one simulated year twice gives the same hash
+- [ ] E10 Determinism test: one simulated year twice gives the same hash — done for 30 days: `me-sim` replay with `state_hash` in tests and `me-simctl run-script`; open: full-year AI simulation
 - [ ] E11 Invariant tests after ticks
 - [ ] E12 Tick performance budget test `[Win]`
 

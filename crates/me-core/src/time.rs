@@ -12,6 +12,12 @@ pub const TICK_MS: u64 = 60_000;
 pub const OFFLINE_CAP_TICKS: u64 = 480;
 /// Ticks in one world day (UTC 00:00 boundary).
 pub const TICKS_PER_DAY: u64 = 1_440;
+/// Ticks in one world week (7 days).
+pub const TICKS_PER_WEEK: u64 = 7 * TICKS_PER_DAY;
+/// Weeks in one season (GDD section 22: 8 weeks).
+pub const WEEKS_PER_SEASON: u64 = 8;
+/// Ticks in one season.
+pub const TICKS_PER_SEASON: u64 = TICKS_PER_WEEK * WEEKS_PER_SEASON;
 
 /// A world tick counter starting at 0 when the world is created.
 #[derive(
@@ -54,6 +60,96 @@ impl Tick {
     /// UTC milliseconds at the start of this tick.
     pub const fn start_ms(self) -> u64 {
         self.0.saturating_mul(TICK_MS)
+    }
+}
+
+/// World day number of a tick (day 0 starts at tick 0, UTC 00:00).
+pub const fn day_of(tick: Tick) -> u64 {
+    tick.ticks() / TICKS_PER_DAY
+}
+
+/// World week number of a tick (week 0 starts at tick 0).
+pub const fn week_of(tick: Tick) -> u64 {
+    tick.ticks() / TICKS_PER_WEEK
+}
+
+/// Season number of a tick (season 0 starts at tick 0).
+pub const fn season_of(tick: Tick) -> u64 {
+    tick.ticks() / TICKS_PER_SEASON
+}
+
+/// True when a tick starts a new world day (UTC 00:00 boundary).
+pub fn is_day_boundary(tick: Tick) -> bool {
+    tick.ticks().is_multiple_of(TICKS_PER_DAY)
+}
+
+/// True when a tick starts a new world week.
+pub fn is_week_boundary(tick: Tick) -> bool {
+    tick.ticks().is_multiple_of(TICKS_PER_WEEK)
+}
+
+/// True when a tick starts a new season.
+pub fn is_season_boundary(tick: Tick) -> bool {
+    tick.ticks().is_multiple_of(TICKS_PER_SEASON)
+}
+
+/// Ticks from `tick` until the next boundary (strictly after `tick`).
+const fn ticks_until_boundary(tick: Tick, unit: u64) -> u64 {
+    unit - (tick.ticks() % unit)
+}
+
+/// Ticks until the next world day starts.
+pub const fn ticks_until_next_day(tick: Tick) -> u64 {
+    ticks_until_boundary(tick, TICKS_PER_DAY)
+}
+
+/// Ticks until the next world week starts.
+pub const fn ticks_until_next_week(tick: Tick) -> u64 {
+    ticks_until_boundary(tick, TICKS_PER_WEEK)
+}
+
+/// Ticks until the next season starts.
+pub const fn ticks_until_next_season(tick: Tick) -> u64 {
+    ticks_until_boundary(tick, TICKS_PER_SEASON)
+}
+
+/// Start and end (exclusive) ticks of the season that contains `tick`.
+pub const fn season_bounds(tick: Tick) -> (Tick, Tick) {
+    let start = Tick::from_ticks(season_of(tick) * TICKS_PER_SEASON);
+    let end = Tick::from_ticks((season_of(tick) + 1) * TICKS_PER_SEASON);
+    (start, end)
+}
+
+/// Start and end (exclusive) ticks of the week that contains `tick`.
+pub const fn week_bounds(tick: Tick) -> (Tick, Tick) {
+    let start = Tick::from_ticks(week_of(tick) * TICKS_PER_WEEK);
+    let end = Tick::from_ticks((week_of(tick) + 1) * TICKS_PER_WEEK);
+    (start, end)
+}
+
+impl Tick {
+    /// Tick at the start of a world day, if it fits.
+    pub const fn from_day(day: u64) -> Option<Self> {
+        match day.checked_mul(TICKS_PER_DAY) {
+            Some(ticks) => Some(Self(ticks)),
+            None => None,
+        }
+    }
+
+    /// Tick at the start of a world week, if it fits.
+    pub const fn from_week(week: u64) -> Option<Self> {
+        match week.checked_mul(TICKS_PER_WEEK) {
+            Some(ticks) => Some(Self(ticks)),
+            None => None,
+        }
+    }
+
+    /// Tick at the start of a season, if it fits.
+    pub const fn from_season(season: u64) -> Option<Self> {
+        match season.checked_mul(TICKS_PER_SEASON) {
+            Some(ticks) => Some(Self(ticks)),
+            None => None,
+        }
     }
 }
 
@@ -110,7 +206,7 @@ pub struct CatchUp {
 /// - Extra elapsed time is dropped and reported, never simulated later.
 /// - A target time behind the high-water mark is a clock rollback: no ticks are
 ///   credited, no cooldowns advance and the clock does not move.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorldClock {
     tick: Tick,
     now_ms: UtcMs,
@@ -399,6 +495,49 @@ mod tests {
                 rollback: true
             })
         );
+    }
+
+    #[test]
+    fn day_week_and_season_boundaries() {
+        assert_eq!(TICKS_PER_WEEK, 10_080);
+        assert_eq!(WEEKS_PER_SEASON, 8);
+        assert_eq!(TICKS_PER_SEASON, 80_640);
+
+        assert_eq!(day_of(Tick::from_ticks(0)), 0);
+        assert_eq!(day_of(Tick::from_ticks(1_439)), 0);
+        assert_eq!(day_of(Tick::from_ticks(1_440)), 1);
+        assert!(is_day_boundary(Tick::from_ticks(0)));
+        assert!(is_day_boundary(Tick::from_ticks(1_440)));
+        assert!(!is_day_boundary(Tick::from_ticks(1_441)));
+
+        assert_eq!(week_of(Tick::from_ticks(10_079)), 0);
+        assert_eq!(week_of(Tick::from_ticks(10_080)), 1);
+        assert!(is_week_boundary(Tick::from_ticks(10_080)));
+        assert!(!is_week_boundary(Tick::from_ticks(1_440)));
+
+        assert_eq!(season_of(Tick::from_ticks(80_639)), 0);
+        assert_eq!(season_of(Tick::from_ticks(80_640)), 1);
+        assert!(is_season_boundary(Tick::from_ticks(80_640)));
+        assert!(!is_season_boundary(Tick::from_ticks(10_080)));
+
+        assert_eq!(ticks_until_next_day(Tick::from_ticks(0)), TICKS_PER_DAY);
+        assert_eq!(ticks_until_next_day(Tick::from_ticks(1_439)), 1);
+        assert_eq!(ticks_until_next_day(Tick::from_ticks(1_440)), TICKS_PER_DAY);
+        assert_eq!(ticks_until_next_week(Tick::from_ticks(10_079)), 1);
+        assert_eq!(ticks_until_next_season(Tick::from_ticks(80_639)), 1);
+
+        let (start, end) = week_bounds(Tick::from_ticks(10_080 + 5));
+        assert_eq!(start, Tick::from_ticks(10_080));
+        assert_eq!(end, Tick::from_ticks(20_160));
+        let (start, end) = season_bounds(Tick::from_ticks(80_640 + 100));
+        assert_eq!(start, Tick::from_ticks(80_640));
+        assert_eq!(end, Tick::from_ticks(161_280));
+
+        assert_eq!(Tick::from_day(2), Some(Tick::from_ticks(2_880)));
+        assert_eq!(Tick::from_week(2), Some(Tick::from_ticks(20_160)));
+        assert_eq!(Tick::from_season(1), Some(Tick::from_ticks(80_640)));
+        assert_eq!(Tick::from_day(u64::MAX), None);
+        assert_eq!(Tick::from_season(u64::MAX), None);
     }
 
     #[test]

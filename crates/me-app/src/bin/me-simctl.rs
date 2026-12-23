@@ -1,14 +1,17 @@
 //! Developer harness for MAFIA EMPIRE. Not shipped in the installer.
 //!
-//! Phase 0 commands:
+//! Commands:
 //!   me-simctl version
 //!   me-simctl prove [--data-dir <dir>]
+//!   me-simctl run-script [--seed N] [--days N] [--script <file>]
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn print_usage() {
-    eprintln!("usage: me-simctl <version | prove [--data-dir <dir>]>");
+    eprintln!(
+        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>]>"
+    );
 }
 
 fn print_version() -> ExitCode {
@@ -68,11 +71,93 @@ fn run_proof(args: &mut impl Iterator<Item = String>) -> ExitCode {
     }
 }
 
+fn run_script(args: &mut impl Iterator<Item = String>) -> ExitCode {
+    let mut seed: u64 = 1;
+    let mut days: u64 = me_sim::DEFAULT_REPLAY_DAYS;
+    let mut script_path: Option<PathBuf> = None;
+    while let Some(arg) = args.next() {
+        let mut number = |name: &str| -> Result<u64, String> {
+            match args.next() {
+                Some(value) => value
+                    .parse::<u64>()
+                    .map_err(|_| format!("{name} needs a whole number, got '{value}'")),
+                None => Err(format!("{name} needs a value")),
+            }
+        };
+        match arg.as_str() {
+            "--seed" => match number("--seed") {
+                Ok(value) => seed = value,
+                Err(message) => {
+                    eprintln!("{message}");
+                    return ExitCode::from(2);
+                }
+            },
+            "--days" => match number("--days") {
+                Ok(value) => days = value,
+                Err(message) => {
+                    eprintln!("{message}");
+                    return ExitCode::from(2);
+                }
+            },
+            "--script" => match args.next() {
+                Some(value) => script_path = Some(PathBuf::from(value)),
+                None => {
+                    eprintln!("--script needs a path");
+                    return ExitCode::from(2);
+                }
+            },
+            other => {
+                eprintln!("unknown argument: {other}");
+                print_usage();
+                return ExitCode::from(2);
+            }
+        }
+    }
+
+    let script = match script_path {
+        Some(path) => {
+            let text = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(error) => {
+                    eprintln!("cannot read script {}: {error}", path.display());
+                    return ExitCode::FAILURE;
+                }
+            };
+            match serde_json::from_str::<me_sim::Script>(&text) {
+                Ok(script) => script,
+                Err(error) => {
+                    eprintln!("cannot parse script {}: {error}", path.display());
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        None => me_sim::Script::default_30_day(),
+    };
+
+    match me_sim::run_script(seed, days, &script) {
+        Ok(report) => match serde_json::to_string_pretty(&report) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("cannot print report: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        Err(error) => {
+            eprintln!("replay failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some("version") => print_version(),
         Some("prove") => run_proof(&mut args),
+        Some("run-script") => run_script(&mut args),
         Some("--help" | "-h" | "help") => {
             print_usage();
             ExitCode::SUCCESS

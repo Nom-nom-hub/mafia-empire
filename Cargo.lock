@@ -179,6 +179,7 @@ dependencies = [
  "me-content",
  "me-core",
  "me-net",
+ "me-sim",
  "me-store",
  "serde",
  "serde_json",
@@ -222,6 +223,8 @@ name = "me-sim"
 version = "0.1.0"
 dependencies = [
  "me-core",
+ "serde",
+ "thiserror",
 ]
 
 [[package]]

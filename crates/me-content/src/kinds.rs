@@ -5,6 +5,7 @@
 //! `docs/DATABASE_SCHEMA.md`. All structs reject unknown fields, so a typo in
 //! a content file is an error, not a silent default.
 
+pub use me_core::org::OrgPermission;
 use me_core::{Attribute, CriminalRank, PropertyClass};
 use serde::{Deserialize, Serialize};
 
@@ -490,37 +491,8 @@ pub struct EventDef {
 // Organization templates
 // ---------------------------------------------------------------------------
 
-/// Organization permissions. The Leader rank always has all of them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OrgPermission {
-    Invite,
-    Kick,
-    TreasuryWithdraw,
-    SetSpendLimit,
-    ManageAssets,
-    DeclareWar,
-    Diplomacy,
-    EditAnnouncements,
-    ManageRoster,
-}
-
-impl OrgPermission {
-    /// Every organization permission, in a fixed order.
-    pub const ALL: [OrgPermission; 9] = [
-        Self::Invite,
-        Self::Kick,
-        Self::TreasuryWithdraw,
-        Self::SetSpendLimit,
-        Self::ManageAssets,
-        Self::DeclareWar,
-        Self::Diplomacy,
-        Self::EditAnnouncements,
-        Self::ManageRoster,
-    ];
-}
-
-/// One rank inside an organization rank template.
+/// One rank inside an organization rank template. `OrgPermission` comes from
+/// `me-core::org`, so content and rules share one permission list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrgRankDef {

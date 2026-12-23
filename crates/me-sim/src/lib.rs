@@ -2,6 +2,14 @@
 //!
 //! Phase 0 provides the pure time rules for catch-up and clock rollback.
 //! AI organizations, politics, police and events arrive in Phase 7.
+//! The seeded replay in `replay` runs a scripted 30-day world on the real rules.
+
+pub mod replay;
+
+pub use replay::{
+    DEFAULT_REPLAY_DAYS, REPLAY_RULES_VERSION, ReplayError, RunReport, RunStats, Script,
+    ScriptCommand, ScriptCommandOp, WorldState, run_default, run_script,
+};
 
 use me_core::{OFFLINE_CAP_TICKS, TICK_MS, Tick, UtcMs};
 

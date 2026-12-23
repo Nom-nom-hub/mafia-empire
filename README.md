@@ -7,62 +7,77 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
-## Current status: Phase 1 — deterministic rules core and content schema
+## Current status: Phase 1 rules complete, Phase 2 storage done
 
 Phase 0 delivered the documents, the six-crate workspace, the SQLite storage
 proof, the Tauri 2 shell and the React front end (commit `8050077`).
 
-Phase 1 adds the pure rules core and the content system, with no UI work:
+Phase 1 (commits `cfe3c76` and the current one) delivers the pure rules core,
+the content schema and the seeded replay, with no UI work:
 
 - `me-core` (pure, no I/O, no clock, no threads, no floats; enforced by the
-  source guard test):
-  - `ranks`: 11 criminal ranks, XP thresholds and the permission matrix.
-  - `character`: 9 attributes, 5 backgrounds, attribute point spend, XP curve
-    and levels (1..=100), skill and attribute points.
-  - `crime`: crime tiers 1..=5 with rank gates, integer success-chance formula
-    clamped to 5%..95%, seeded roll, bounded reward roll.
-  - `rng`: ChaCha8 streams keyed by BLAKE3 of (world seed, tick, domain,
-    entity id).
-  - `business`: tier multipliers, staffing, demand, upkeep, wages, net income
-    (can be negative), understaffed/raided/closed/for-sale status.
-  - `property`: 9 classes, daily upkeep, valuation, ownership (personal,
-    organization, lease, city), transfer/lease/seize rules.
-  - `territory`: influence gain cut by security, contest shift by force
-    ratio, controller rule (50% and a strict lead), district output.
-  - `combat`: battle scores with role, intelligence and district bonuses,
-    seeded swings, tie goes to the defender, bounded loss shares.
-  - `ledger`: double-entry ledger over integer cents, idempotency keys,
-    credit limits, atomic failure, zero-sum balances.
-  - `time`: `WorldClock` with 60-second ticks, 8-hour offline cap, dropped
-    time reported and never credited later, clock rollback freeze.
-- `me-content`: typed, field-checked schemas for cities, districts, crimes,
-  businesses, properties, items, vehicles, skills, achievements, events,
-  organization rank templates and AI organization templates; a validator that
-  reports every issue with its field path; brief count targets and category
-  coverage checks; a small seed pack (`fixture::seed_pack`) for tests. The
-  full catalogue is Phase 6.
-- `.github/workflows/windows.yml`: one `windows-latest` job (Rust 1.100.1 MSVC,
-  Node 24, fmt, clippy, tests, front-end checks, Tauri bundle, installer and
-  portable exe artifacts, cargo and npm caches). It has not run yet.
+  source guard test): ranks, characters, crime, seeded RNG, business, property,
+  territory, combat, double-entry ledger and the world clock, plus:
+  - `cooldowns` (schedule end, ready/expired checks, remaining ticks),
+  - `time` day/week/season helpers (`TICKS_PER_WEEK`, `WEEKS_PER_SEASON`,
+    `TICKS_PER_SEASON`, boundary checks, ticks until next boundary, bounds),
+  - `achievements` (12 lifetime metrics, progress, one-time unlock, claim),
+  - `org` (9 permissions shared with content, configurable rank templates,
+    members, loyalty, contribution, ledger-backed treasury deposits and
+    withdrawals with spend limits, promote/demote, succession, invitations),
+  - `war` (casus belli, war declaration cost, battle outcomes, victory checks,
+    war end, treaties, ceasefires, breaking them),
+  - `politics` (offices, reputation, influence, 7 policies with real effects
+    on districts, businesses, crime chance, heat, evidence, arrest chance and
+    investigation speed, favours with leak and pause effects, deterministic
+    seeded elections),
+  - `police` (heat and 5 wanted levels, cases and evidence, investigation that
+    needs evidence, surveillance, arrest chance and seeded arrest attempts,
+    jail, bail, reputation damage, asset seizure, appeal/buy-back/auction
+    recovery path).
+- `me-content`: typed, field-checked schemas, validator with field paths,
+  brief count targets and a small seed pack; `OrgPermission` now comes from
+  `me-core`.
+- `me-sim`: `replay` runs a scripted 30-day world (43,200 ticks) on the real
+  rules and hashes the final state with BLAKE3. The same seed and script
+  always give the same hash. `me-simctl run-script` prints the report as JSON.
+
+Phase 2 storage (`me-store`) is in place:
+
+- Schema v2 (`migrations/world/0002_game.sql`): every table from
+  `docs/DATABASE_SCHEMA.md` section 2 (84 tables in total with `world_meta`,
+  `saves` and `_migrations`), `STRICT`, foreign keys on, CHECK constraints,
+  and the key indexes. Migrates from v1 and keeps existing `world_meta` and
+  `saves` rows.
+- Repositories: players/characters/attributes/skills/records/achievements;
+  businesses/properties/districts/items/vehicles/market listings; organizations,
+  ranks, members, diplomacy, wars, treaties; notifications, chat messages,
+  world events, snapshots; and a ledger repository that stores every money
+  change as a balanced double-entry transaction and updates account balances
+  in the same SQL transaction.
+- Integrity, backups and restore: `integrity_check` verifies SQLite, schema
+  version, foreign keys, ledger conservation/balance cache and every save
+  checksum. `backup` uses the SQLite online backup API, verifies the copy and
+  rotates to the newest 5. `restore_from_backup` verifies the backup first,
+  keeps the previous database as `<file>.restore-backup.db`, replaces the file
+  atomically and reopens. A damaged backup fails with `BackupInvalid` and
+  leaves the current save untouched.
+- Tests prove persistence, v1→v2 migration, ledger consistency and tamper
+  detection, backup rotation, restore and damaged-save handling, and that two
+  database files stay fully independent.
 
 | Check | Result on 2026-12-23 (Linux cloud workspace) |
 | --- | --- |
 | `cargo fmt --all --check` | Pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| `cargo test --workspace` | Pass: 167 tests (me-core 97, me-content 40, me-store 12, me-net 9, me-sim 5, me-app 4) |
-| `me-simctl prove` | Pass: SQLite migrated, save round-trip and integrity OK |
-| `npm run typecheck` (tsc strict) | Pass (front end unchanged in Phase 1) |
+| `cargo test --workspace` | Pass: 247 tests (me-core 154, me-content 40, me-store 31, me-net 9, me-sim 9, me-app 4) |
+| `me-simctl prove` | Pass: schema version 2, save round-trip and integrity OK |
+| `me-simctl run-script --seed 7` | Pass: 43,200 ticks, hash `d4ab7a23...c88f2`, ledger total 0, stable on rerun |
+| `npm run typecheck` (tsc strict) | Pass (front end unchanged) |
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
 | `npm run test` (Vitest) | Pass: 10 tests |
 | `npm run build` (Vite production) | Pass |
 | Windows CI run, Windows installer, Tauri window | Not run yet: the workflow waits for the first push to `main` |
-
-Phase 1 still has open items from the roadmap before Phase 2: politics,
-police heat, organization ranks/treasury rules, war rules beyond the combat
-core, achievement triggers, cooldown and day/week helpers, and the
-`me-simctl run-script` replay hash. The checklist in
-[docs/IMPLEMENTATION_CHECKLIST.md](docs/IMPLEMENTATION_CHECKLIST.md) shows what
-is done and what is open.
 
 ## Commands
 
@@ -73,6 +88,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -p me-app --bin me-simctl -- prove --data-dir ./data
 cargo run -p me-app --bin me-simctl -- version
+cargo run -p me-app --bin me-simctl -- run-script --seed 7
 
 # Front end (Node 22+; npm)
 npm install

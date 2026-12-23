@@ -145,7 +145,7 @@ pub struct AccountState {
 
 /// In-memory double-entry ledger. All maps are ordered, so the state is
 /// deterministic.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ledger {
     accounts: BTreeMap<AccountId, AccountState>,
     applied_keys: BTreeMap<String, String>,

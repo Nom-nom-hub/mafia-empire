@@ -20,4 +20,16 @@ pub enum StoreError {
     InvalidSave(String),
     #[error("invalid save JSON: {0}")]
     SaveJson(#[from] serde_json::Error),
+    #[error("record '{id}' was not found in {table}")]
+    NotFound { table: &'static str, id: String },
+    #[error("ledger rule failed: {0}")]
+    Ledger(String),
+    #[error("ledger integrity check failed: {0}")]
+    LedgerMismatch(String),
+    #[error("database connection is closed")]
+    ConnectionClosed,
+    #[error("backup is invalid: {0}")]
+    BackupInvalid(String),
+    #[error("restore failed: {0}")]
+    RestoreFailed(String),
 }

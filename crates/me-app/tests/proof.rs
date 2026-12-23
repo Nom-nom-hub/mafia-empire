@@ -9,7 +9,7 @@ fn proof_opens_sqlite_migrates_and_reads_back_a_save() {
     let probe = prove_sqlite(dir.path()).expect("proof");
 
     assert_eq!(probe.schema_version, me_store::SCHEMA_VERSION);
-    assert_eq!(probe.schema_version, 1);
+    assert_eq!(probe.schema_version, 2);
     assert_eq!(probe.world_id, PROOF_WORLD_ID);
     assert_eq!(probe.save_id, PROOF_SAVE_ID);
     assert_eq!(probe.save_format_version, me_store::SAVE_FORMAT_VERSION);
