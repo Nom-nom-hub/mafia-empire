@@ -1,0 +1,96 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows tests, Tauri bundle and artifacts
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pinned Rust toolchain (MSVC)
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          rustup target add x86_64-pc-windows-msvc --toolchain 1.100.1
+          rustup default 1.100.1
+          rustup target list --installed
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo (root workspace and Tauri shell)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            src-tauri -> target
+          key: ${{ runner.os }}-rust-1.100.1
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install front-end dependencies
+        run: npm ci
+
+      - name: Cargo fmt check
+        run: cargo fmt --all --check
+
+      - name: Cargo clippy (warnings are errors)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Cargo test (workspace)
+        run: cargo test --workspace
+
+      - name: Front-end typecheck
+        run: npm run typecheck
+
+      - name: Front-end lint
+        run: npm run lint
+
+      - name: Front-end tests
+        run: npm run test
+
+      - name: Front-end build
+        run: npm run build
+
+      - name: Build Tauri 2 Windows bundle
+        run: npm run package:win
+
+      - name: Collect artifacts
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          $nsis = Get-ChildItem -Path "src-tauri\target\release\bundle\nsis\*.exe" -ErrorAction SilentlyContinue
+          $msi = Get-ChildItem -Path "src-tauri\target\release\bundle\msi\*.msi" -ErrorAction SilentlyContinue
+          if (-not $nsis) { throw "NSIS installer was not produced" }
+          if (-not $msi) { throw "MSI installer was not produced" }
+          Copy-Item $nsis.FullName -Destination artifacts
+          Copy-Item $msi.FullName -Destination artifacts
+          Copy-Item "src-tauri\target\release\mafia-empire-desktop.exe" "artifacts\MafiaEmpire-portable.exe"
+          Get-ChildItem artifacts | Select-Object Name, Length
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mafia-empire-windows
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
