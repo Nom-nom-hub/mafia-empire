@@ -1,16 +1,21 @@
 import { CheckCircle2, CircleAlert, Database, Palette, RefreshCw, Type } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Navigate } from "react-router-dom";
 
 import {
   appHealth,
   appVersion,
+  dashboard,
   isTauriRuntime,
   sqliteProof,
   type AppInfo,
+  type DashboardView,
   type SqliteProbe,
 } from "../lib/ipc";
-import { Shell } from "./shell/Shell";
-import type { LoadPhase } from "./shell/RightSidebar";
+import { DashboardTopNav } from "./dashboard/DashboardTopNav";
+import { ResourceStrip } from "./dashboard/ResourceStrip";
+
+type LoadPhase = "loading" | "ready" | "error";
 
 const NOT_CONNECTED_MESSAGE =
   "Desktop shell not detected. Run `npm run tauri:dev` on Windows, or run `cargo run -p me-app --bin me-simctl -- prove` on any OS.";
@@ -74,9 +79,38 @@ export function SystemPage() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [health, setHealth] = useState<string | null>(null);
   const [proof, setProof] = useState<SqliteProbe | null>(null);
+  const [view, setView] = useState<DashboardView | null>(null);
+  const [viewPhase, setViewPhase] = useState<LoadPhase>("loading");
+  const [needsWorld, setNeedsWorld] = useState(false);
   const [error, setError] = useState<string | null>(() =>
     isTauriRuntime() ? null : NOT_CONNECTED_MESSAGE,
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    dashboard()
+      .then((state) => {
+        if (cancelled) {
+          return;
+        }
+        if (state.kind !== "ready") {
+          setNeedsWorld(true);
+          setViewPhase("ready");
+          return;
+        }
+        setView(state.dashboard);
+        setViewPhase("ready");
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : String(cause));
+          setViewPhase("error");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
 
   // The effect talks to the external system (the Tauri bridge). State changes
   // happen only in the promise callbacks or in the click handler below.
@@ -115,25 +149,58 @@ export function SystemPage() {
     setInfo(null);
     setHealth(null);
     setProof(null);
-    setError(null);
-    setPhase("loading");
+    setError(isTauriRuntime() ? null : NOT_CONNECTED_MESSAGE);
+    setPhase(isTauriRuntime() ? "loading" : "error");
+    setView(null);
+    setViewPhase("loading");
+    setNeedsWorld(false);
     setAttempt((count) => count + 1);
   }, []);
 
   const verified = phase === "ready" && proof?.saveRoundtripOk === true && proof.integrityOk === true;
 
+  if (needsWorld) {
+    return <Navigate to="/" replace />;
+  }
+
+  if (viewPhase === "loading") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-void text-[13px] text-ink-2">
+        <RefreshCw size={16} className="mr-2 animate-spin" aria-hidden />
+        Reading system status…
+      </div>
+    );
+  }
+
+  if (viewPhase === "error" || !view) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-void p-6">
+        <div className="panel max-w-[460px] p-4" role="alert">
+          <h1 className="text-[16px] font-bold text-gold-bright">System page did not load</h1>
+          <p className="mt-1.5 text-[12px] leading-[18px] text-ink-2">{error ?? "Unknown error."}</p>
+          <button type="button" className="btn btn-gold mt-3 h-[32px] px-3 text-[12px] font-bold" onClick={rerun}>
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <Shell right={{ runtime, phase, info, proof, health, error }}>
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-void text-ink">
+      <DashboardTopNav view={view} activeTab="more" onNotice={() => undefined} />
+      <ResourceStrip view={view} />
+      <main className="mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-2.5 overflow-y-auto px-3 py-3 2xl:max-w-[1320px] 2xl:px-4">
       <div className="flex flex-col gap-[10px] pb-2">
         {/* Page header */}
         <header className="panel panel-gradient px-4 py-3.5">
-          <div className="label-caps text-gold">Phase 0 · System Check</div>
+          <div className="label-caps text-gold">System Check</div>
           <h1 className="mt-1 font-display text-[28px] font-bold leading-[32px] tracking-[0.005em] text-ink">
-            Command Center Foundation
+            System &amp; Storage
           </h1>
           <p className="mt-1 max-w-[760px] text-[12.5px] leading-[18px] text-ink-2">
-            The shell, the design tokens from the reference image, and the SQLite store are
-            connected. This page shows only real system data: no game state exists yet.
+            App version, live world data, SQLite proof, design tokens and type scale. Every value
+            on this page comes from the running app.
           </p>
         </header>
 
@@ -170,6 +237,9 @@ export function SystemPage() {
           <div className="px-4 py-2">
             {phase === "ready" && proof ? (
               <div className="divide-y divide-line-subtle">
+                {info ? <ProofRow label="App version" value={`${info.name} ${info.version}`} /> : null}
+                {health ? <ProofRow label="IPC health" value={health} /> : null}
+                <ProofRow label="Runtime" value={runtime ? "Tauri desktop" : "Browser preview"} />
                 <ProofRow label="Database file" value={proof.dbPath} />
                 <ProofRow label="Schema version" value={`v${proof.schemaVersion} (migration 0001_init applied)`} />
                 <ProofRow label="World id" value={proof.worldId} />
@@ -320,6 +390,7 @@ export function SystemPage() {
           </div>
         </div>
       </div>
-    </Shell>
+      </main>
+    </div>
   );
 }

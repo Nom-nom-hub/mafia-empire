@@ -1,5 +1,6 @@
 import { Clock, DollarSign, Gem, Heart, MapPin, Plus, Star } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 import { formatClock } from "../../lib/format";
 import type { DashboardView } from "../../lib/ipc";
@@ -14,15 +15,16 @@ interface ResourceCell {
   valueClass?: string;
   delta?: string;
   plusTitle: string;
+  route: string;
 }
 
 export interface ResourceStripProps {
   view: DashboardView;
-  onNotice: (message: string) => void;
 }
 
 /** Resource bar: cash from the ledger, tokens, respect, loyalty, world time and place. */
-export function ResourceStrip({ view, onNotice }: ResourceStripProps) {
+export function ResourceStrip({ view }: ResourceStripProps) {
+  const navigate = useNavigate();
   const { resources, world } = view;
   const cells: ResourceCell[] = [
     {
@@ -32,7 +34,8 @@ export function ResourceStrip({ view, onNotice }: ResourceStripProps) {
       iconClass: "text-cash",
       value: resources.cashDisplay,
       delta: resources.cashPerHourDisplay,
-      plusTitle: "Cash actions open with the business screens in a later phase.",
+      plusTitle: "Open Businesses",
+      route: "/businesses",
     },
     {
       id: "tokens",
@@ -40,7 +43,8 @@ export function ResourceStrip({ view, onNotice }: ResourceStripProps) {
       icon: Gem,
       iconClass: "text-cyan",
       value: resources.tokensDisplay,
-      plusTitle: "Empire Tokens are earned by playing. The rewards screen opens in a later phase.",
+      plusTitle: "Open Campaign Tracks",
+      route: "/progression",
     },
     {
       id: "respect",
@@ -48,7 +52,8 @@ export function ResourceStrip({ view, onNotice }: ResourceStripProps) {
       icon: Star,
       iconClass: "text-gold",
       value: resources.respectDisplay,
-      plusTitle: "Respect actions open with the crew screens in a later phase.",
+      plusTitle: "Open Crew",
+      route: "/crew",
     },
     {
       id: "loyalty",
@@ -57,14 +62,15 @@ export function ResourceStrip({ view, onNotice }: ResourceStripProps) {
       iconClass: "text-crimson-bright",
       value: resources.loyaltyDisplay,
       valueClass: "text-crimson-text",
-      plusTitle: "Loyalty actions open with the crew screens in a later phase.",
+      plusTitle: "Open Crew",
+      route: "/crew",
     },
   ];
 
   return (
     <div className="flex h-[44px] shrink-0 items-center justify-between gap-3 border-b border-line bg-base px-4">
       <div className="flex min-w-0 items-center gap-0" role="list" aria-label="Resources">
-        {cells.map(({ id, label, icon: Icon, iconClass, value, valueClass, delta, plusTitle }, index) => (
+        {cells.map(({ id, label, icon: Icon, iconClass, value, valueClass, delta, plusTitle, route }, index) => (
           <div
             key={id}
             role="listitem"
@@ -85,7 +91,7 @@ export function ResourceStrip({ view, onNotice }: ResourceStripProps) {
               className="icon-btn ml-0.5"
               title={plusTitle}
               aria-label={`${label} actions`}
-              onClick={() => onNotice(plusTitle)}
+              onClick={() => navigate(route)}
             >
               <Plus size={14} strokeWidth={2} aria-hidden />
             </button>

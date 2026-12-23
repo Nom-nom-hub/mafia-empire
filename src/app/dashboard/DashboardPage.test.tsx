@@ -104,13 +104,112 @@ describe("DashboardPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("answers later-phase quick actions with an honest notice instead of doing nothing", async () => {
+  it("opens Crew from Recruit Member and does not offer Claim Rewards", async () => {
     mocked.dashboard.mockResolvedValue(readyState());
-    renderPage();
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/crew" element={<div>Crew screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
 
-    fireEvent.click(await screen.findByRole("button", { name: "Recruit Member" }));
-    const notice = await screen.findByRole("status");
-    expect(notice).toHaveTextContent(/opens in a later phase/i);
+    expect(await screen.findByRole("button", { name: "Recruit Member" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Claim Rewards" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Recruit Member" }));
+    expect(await screen.findByText("Crew screen")).toBeInTheDocument();
+  });
+
+  it("opens Campaign Tracks from View Tracks and Events from the Active Events View All", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/progression" element={<div>Progression screen</div>} />
+          <Route path="/events" element={<div>Events screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "View Tracks" }));
+    expect(await screen.findByText("Progression screen")).toBeInTheDocument();
+  });
+
+  it("opens Events from the Active Events View All button", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/events" element={<div>Events screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const panel = await screen.findByLabelText("Active Events");
+    fireEvent.click(within(panel).getByRole("button", { name: /View All/ }));
+    expect(await screen.findByText("Events screen")).toBeInTheDocument();
+  });
+
+  it("opens Crew from the profile card Go to Crew button", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/crew" element={<div>Crew screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const crewPanel = await screen.findByLabelText("Your Crew");
+    fireEvent.click(within(crewPanel).getByRole("button", { name: "Go to Crew" }));
+    expect(await screen.findByText("Crew screen")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Cash actions", "/businesses", "Businesses screen"],
+    ["Empire Tokens actions", "/progression", "Progression screen"],
+    ["Respect actions", "/crew", "Crew screen"],
+    ["Loyalty actions", "/crew", "Crew screen"],
+  ])("routes the %s resource plus button to %s", async (buttonName, route, heading) => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path={route} element={<div>{heading}</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: buttonName }));
+    expect(await screen.findByText(heading)).toBeInTheDocument();
+  });
+
+  it("opens Campaign Tracks, Events, Help and System from the More menu", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/events" element={<div>Events screen</div>} />
+          <Route path="/progression" element={<div>Progression screen</div>} />
+          <Route path="/help" element={<div>Help screen</div>} />
+          <Route path="/system" element={<div>System screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).queryByRole("button", { name: "Marketplace" })).not.toBeInTheDocument();
+    fireEvent.click(within(nav).getByRole("button", { name: "More" }));
+    const menu = await screen.findByRole("menu", { name: "More screens" });
+    expect(within(menu).getAllByRole("menuitem")).toHaveLength(4);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /Events/ }));
+    expect(await screen.findByText("Events screen")).toBeInTheDocument();
   });
 
   it("wires Start a Job, Manage Business, the Crimes tab and business rows to their screens", async () => {

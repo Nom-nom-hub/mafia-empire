@@ -402,7 +402,7 @@ export function JobsPage() {
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-void">
       <DashboardTopNav view={dashboard} activeTab="crimes" onNotice={setNotice} />
-      <ResourceStrip view={dashboard} onNotice={setNotice} />
+      <ResourceStrip view={dashboard} />
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_292px] gap-[10px] overflow-hidden p-[10px] 2xl:grid-cols-[minmax(0,1fr)_320px]">
         <main className="flex min-h-0 min-w-0 flex-col gap-[10px] overflow-y-auto pr-0.5" aria-label="Start a Job">

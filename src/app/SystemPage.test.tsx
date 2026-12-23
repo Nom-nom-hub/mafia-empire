@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as ipc from "../lib/ipc";
 import { App } from "./App";
+import { readyState } from "./dashboard/testFixtures";
 
 vi.mock("../lib/ipc", () => ({
+  dashboard: vi.fn(),
   isTauriRuntime: vi.fn(),
   appVersion: vi.fn(),
   appHealth: vi.fn(),
@@ -15,6 +17,7 @@ vi.mock("../lib/ipc", () => ({
 const mocked = vi.mocked(ipc);
 
 function connected() {
+  mocked.dashboard.mockResolvedValue(readyState());
   mocked.isTauriRuntime.mockReturnValue(true);
   mocked.appVersion.mockResolvedValue({
     name: "Mafia Empire",
@@ -44,20 +47,17 @@ describe("SystemPage", () => {
     window.location.hash = "#/system";
   });
 
-  it("shows the shell with the Home tab active and other tabs disabled", async () => {
+  it("shows the live dashboard nav with every tab enabled and no Marketplace tab", async () => {
     connected();
     render(<App />);
 
-    const home = screen.getByRole("button", { name: "Home" });
-    expect(home).toHaveAttribute("aria-current", "page");
-    expect(home).toBeEnabled();
-
-    const crimes = screen.getByRole("button", { name: "Crimes" });
-    expect(crimes).toBeDisabled();
-
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("button", { name: "Home" })).toBeEnabled();
+    expect(within(nav).getByRole("button", { name: "Crimes" })).toBeEnabled();
+    expect(within(nav).getByRole("button", { name: "More" })).toBeEnabled();
+    expect(within(nav).queryByRole("button", { name: "Marketplace" })).not.toBeInTheDocument();
     expect(screen.getAllByText("THE MAFIA EMPIRE").length).toBeGreaterThan(0);
+    expect(screen.getByText("System & Storage")).toBeInTheDocument();
   });
 
   it("shows the SQLite proof read back from the engine", async () => {
@@ -72,6 +72,7 @@ describe("SystemPage", () => {
   });
 
   it("shows an honest error state when the desktop shell is not connected", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
     mocked.isTauriRuntime.mockReturnValue(false);
     render(<App />);
 

@@ -437,7 +437,7 @@ export function TerritoryPage() {
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-void">
       <DashboardTopNav view={view} activeTab="territory" onNotice={setNotice} />
-      <ResourceStrip view={view} onNotice={setNotice} />
+      <ResourceStrip view={view} />
 
       <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-[10px]" aria-label="City Map">
         <div className="grid min-w-0 grid-cols-1 gap-[10px] xl:grid-cols-[minmax(0,1fr)_292px]">
