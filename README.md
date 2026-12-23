@@ -7,7 +7,7 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
-## Current status: Phases 0-9 done, plus Phase 10 rival territory and Wars press (dev milestone)
+## Current status: Phases 0-10 done, plus rival territory and Wars press (dev milestone)
 
 Phase 0 delivered the documents, the six-crate workspace, the SQLite storage
 proof, the Tauri 2 shell and the React front end (commit `8050077`).
@@ -537,7 +537,7 @@ Phase 10 turns the map into a contest with rival organizations that claim and ho
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
 | `npm run test` (Vitest) | Pass: 59 tests in 11 files (dashboard 13, jobs 5, businesses 8, crew 6, properties 6, territory 4, district detail 3, wars 4, system 3, format 5, ipc 2) |
 | `npm run build` (Vite production) | Pass |
-| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). Phase 5 run 51245226745 on `main` at `0d0751b` passed. Phase 6 run 51252073942 on `main` at `d9288dc` passed all steps: fmt, clippy, the 274 Rust tests, front-end typecheck, lint, 45 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 7 run 51262870728 on `main` at `6c38c40` passed all steps: fmt, clippy, the 280 Rust tests, front-end typecheck, lint, 47 tests and build, the Tauri 2 Windows bundle and artifact upload. The first Phase 7 run 51261627502 failed on one real-clock cooldown test; the fix (a fixed future tick) is in `6c38c40`. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check. Phase 8 run 51271997782 on `main` at `76e911b` passed all steps: fmt, clippy, the 285 Rust tests, front-end typecheck, lint, 50 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 9 run 51278346771 on `main` at `369afa8` passed all steps: fmt, clippy, the 290 Rust tests, front-end typecheck, lint, 55 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 10 run CI_PLACEHOLDER is pending |
+| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). Phase 5 run 51245226745 on `main` at `0d0751b` passed. Phase 6 run 51252073942 on `main` at `d9288dc` passed all steps: fmt, clippy, the 274 Rust tests, front-end typecheck, lint, 45 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 7 run 51262870728 on `main` at `6c38c40` passed all steps: fmt, clippy, the 280 Rust tests, front-end typecheck, lint, 47 tests and build, the Tauri 2 Windows bundle and artifact upload. The first Phase 7 run 51261627502 failed on one real-clock cooldown test; the fix (a fixed future tick) is in `6c38c40`. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check. Phase 8 run 51271997782 on `main` at `76e911b` passed all steps: fmt, clippy, the 285 Rust tests, front-end typecheck, lint, 50 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 9 run 51278346771 on `main` at `369afa8` passed all steps: fmt, clippy, the 290 Rust tests, front-end typecheck, lint, 55 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 10 run 51287182444 on `main` at `3daee61` passed all steps: fmt, clippy, the 302 Rust tests, front-end typecheck, lint, 59 tests and build, the Tauri 2 Windows bundle and artifact upload |
 
 ## Commands
 
