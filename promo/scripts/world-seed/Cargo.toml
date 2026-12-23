@@ -1,0 +1,15 @@
+[package]
+name = "world-seed"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Standalone helper crate for the promo film. It is not part of the game
+# workspace and is never shipped. It drives the real me-app engine API to
+# build scripted save states for capture.
+
+[workspace]
+
+[dependencies]
+me-app = { path = "../../../crates/me-app" }
+me-core = { path = "../../../crates/me-core" }

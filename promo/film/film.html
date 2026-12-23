@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mafia Empire - promo film compositor</title>
+    <style>
+      @font-face { font-family: "Cinzel"; font-weight: 700; src: url("../assets/fonts/cinzel-latin-700-normal.woff2") format("woff2"); }
+      @font-face { font-family: "Cormorant"; font-weight: 600; src: url("../assets/fonts/cormorant-garamond-latin-600-normal.woff2") format("woff2"); }
+      @font-face { font-family: "Cormorant"; font-weight: 700; src: url("../assets/fonts/cormorant-garamond-latin-700-normal.woff2") format("woff2"); }
+      @font-face { font-family: "Inter"; font-weight: 400; src: url("../assets/fonts/inter-latin-400-normal.woff2") format("woff2"); }
+      @font-face { font-family: "Inter"; font-weight: 600; src: url("../assets/fonts/inter-latin-600-normal.woff2") format("woff2"); }
+      @font-face { font-family: "Inter"; font-weight: 700; src: url("../assets/fonts/inter-latin-700-normal.woff2") format("woff2"); }
+      @font-face { font-family: "Mono"; font-weight: 500; src: url("../assets/fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2"); }
+
+      :root {
+        --void: #050506;
+        --gold: #d2a548;
+        --gold-b: #e9c572;
+        --gold-dim: #a17c36;
+        --crimson: #e0243a;
+        --crimson-t: #f0465a;
+        --crimson-d: #6e0f1c;
+        --ink: #f2ede4;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; background: #000; overflow: hidden; }
+      #stage { position: relative; width: 1920px; height: 1080px; background: var(--void); overflow: hidden; }
+      .scene { position: absolute; inset: 0; overflow: hidden; background: var(--void); opacity: 0; display: none; }
+      .bgimg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+      .foot { position: absolute; inset: 0; overflow: hidden; }
+      .foot .layer { position: absolute; inset: 0; transform-origin: 50% 50%; }
+      .foot .layer img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+      .shade { position: absolute; inset: 0; pointer-events: none;
+        background:
+          linear-gradient(180deg, rgba(5,5,6,0.42) 0%, rgba(5,5,6,0.06) 12%, rgba(5,5,6,0.0) 30%, rgba(5,5,6,0.78) 64%, rgba(5,5,6,0.975) 82%, #050506 100%),
+          linear-gradient(90deg, rgba(5,5,6,0.62) 0%, rgba(5,5,6,0.12) 34%, rgba(5,5,6,0.0) 56%);
+      }
+      .shade-center { position: absolute; inset: 0; pointer-events: none;
+        background:
+          linear-gradient(180deg, rgba(5,5,6,0.72) 0%, rgba(5,5,6,0.30) 22%, rgba(5,5,6,0.30) 58%, rgba(5,5,6,0.86) 86%, rgba(5,5,6,0.97) 100%);
+      }
+      .glow { position: absolute; pointer-events: none; border-radius: 50%; filter: blur(90px); }
+      .copy { position: absolute; left: 96px; bottom: 86px; width: 1480px; }
+      .kicker { display: flex; align-items: center; gap: 16px; font-family: "Mono"; font-size: 19px; letter-spacing: 0.34em; text-transform: uppercase; color: var(--crimson-t); white-space: nowrap; text-shadow: 0 2px 14px rgba(0,0,0,0.9); }
+      .kicker .bar { display: inline-block; height: 2px; width: 46px; background: linear-gradient(90deg, var(--crimson), var(--gold)); }
+      .title { font-family: "Cinzel"; font-weight: 700; font-size: 78px; line-height: 1.04; letter-spacing: 0.005em; text-transform: uppercase;
+        color: #f0cf86;
+        filter: drop-shadow(0 6px 22px rgba(0,0,0,0.92)) drop-shadow(0 0 26px rgba(210,165,72,0.16));
+        margin-top: 18px; }
+      .title span.w { display: inline-block; will-change: transform, opacity, filter;
+        background: linear-gradient(180deg, #fff6e0 0%, #f0cf86 40%, #d2a548 64%, #a4762b 100%);
+        -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }
+      .rule { height: 2px; margin-top: 24px; background: linear-gradient(90deg, var(--crimson) 0%, var(--gold) 46%, rgba(210,165,72,0) 100%); transform-origin: 0 50%; }
+      .sub { font-family: "Cormorant"; font-weight: 600; font-size: 37px; line-height: 1.22; color: #f1e7d3; margin-top: 22px; text-shadow: 0 3px 18px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.9); max-width: 1320px; }
+      .sub .w { display: inline-block; will-change: transform, opacity; }
+      .chip { display: inline-flex; align-items: center; gap: 10px; font-family: "Inter"; font-weight: 600; font-size: 20px; letter-spacing: 0.04em; padding: 10px 18px; border-radius: 4px; border: 1px solid rgba(210,165,72,0.45); background: rgba(10,10,12,0.72); color: var(--ink); box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+      .chip b { color: var(--gold-b); font-family: "Mono"; font-weight: 500; letter-spacing: 0.16em; font-size: 15px; text-transform: uppercase; }
+      #grain { position: absolute; inset: -60px; pointer-events: none; opacity: 0.16; mix-blend-mode: overlay; z-index: 90; }
+      #vignette { position: absolute; inset: 0; pointer-events: none; z-index: 91;
+        background: radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 52%, rgba(0,0,0,0.42) 86%, rgba(0,0,0,0.72) 100%); }
+      #flash { position: absolute; inset: 0; pointer-events: none; z-index: 92; opacity: 0; mix-blend-mode: screen; }
+      #fade { position: absolute; inset: 0; pointer-events: none; z-index: 95; background: #000; opacity: 0; }
+      #safe { position: absolute; inset: 0; pointer-events: none; z-index: 93; opacity: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <!-- S1 TITLE -->
+      <section class="scene" id="s1">
+        <img class="bgimg" id="s1city" src="../assets/art/city-hero.jpg" />
+        <div class="glow" id="s1glow1" style="width:900px;height:900px;background:rgba(178,34,52,0.5);left:-260px;top:80px;"></div>
+        <div class="glow" id="s1glow2" style="width:760px;height:760px;background:rgba(210,165,72,0.22);left:1040px;top:360px;"></div>
+        <div class="shade" id="s1shade" style="background:linear-gradient(90deg, rgba(5,5,6,0.94) 0%, rgba(5,5,6,0.74) 36%, rgba(5,5,6,0.30) 62%, rgba(5,5,6,0.72) 100%), linear-gradient(180deg, rgba(5,5,6,0.55) 0%, rgba(5,5,6,0) 24%, rgba(5,5,6,0.55) 80%, rgba(5,5,6,0.95) 100%);"></div>
+        <img id="s1boss" src="../assets/art/portrait-boss.jpg" style="position:absolute;right:70px;bottom:-10px;height:1140px;width:auto;object-fit:cover;object-position:50% 20%;filter:saturate(1.02) contrast(1.04) drop-shadow(-30px 0 60px rgba(0,0,0,0.75));" />
+        <div id="s1bossshade" style="position:absolute;right:70px;bottom:-10px;height:1140px;width:842px;background:linear-gradient(90deg, rgba(5,5,6,0.85) 0%, rgba(5,5,6,0) 34%), linear-gradient(0deg, rgba(5,5,6,0.72) 0%, rgba(5,5,6,0) 30%);"></div>
+        <div class="copy" style="bottom:92px;width:1240px;">
+          <div style="display:flex;align-items:center;gap:22px;">
+            <img id="s1crest" src="../assets/art/crest-lion.jpg" style="width:112px;height:112px;border-radius:8px;border:1px solid rgba(210,165,72,0.65);box-shadow:0 10px 40px rgba(0,0,0,0.7), 0 0 46px rgba(210,165,72,0.18);" />
+            <div class="kicker" id="s1kicker"><span class="bar"></span><span>VESPER BAY &nbsp;·&nbsp; TWELVE DISTRICTS &nbsp;·&nbsp; ONE THRONE</span></div>
+          </div>
+          <div class="title" id="s1title" style="font-size:142px;line-height:0.98;margin-top:26px;letter-spacing:0.012em;">THE MAFIA EMPIRE</div>
+          <div class="rule" id="s1rule" style="width:980px;margin-top:30px;"></div>
+          <div id="s1tag" style="margin-top:26px;font-family:'Cinzel';font-weight:700;font-size:38px;letter-spacing:0.46em;color:#f4e3bc;text-shadow:0 3px 18px rgba(0,0,0,0.9);">BUILD &nbsp;·&nbsp; CONTROL &nbsp;·&nbsp; DOMINATE</div>
+          <div id="s1small" style="margin-top:22px;font-family:'Mono';font-size:18px;letter-spacing:0.34em;color:#a9a196;text-transform:uppercase;">A mafia strategy MMORPG &nbsp;·&nbsp; Windows PC</div>
+        </div>
+      </section>
+
+      <!-- S2 CREATE -->
+      <section class="scene" id="s2">
+        <div class="foot"><div class="layer" id="s2cam"><img id="s2img" /></div></div>
+        <div class="shade"></div>
+        <div class="copy">
+          <div class="kicker" id="s2k"><span class="bar"></span><span>NEW SOLO WORLD &nbsp;·&nbsp; VESPER BAY</span></div>
+          <div class="title" id="s2t" style="font-size:72px;">EVERY EMPIRE STARTS WITH A NAME</div>
+          <div class="rule" id="s2r" style="width:760px;"></div>
+          <div class="sub" id="s2s">Vito Moretti &nbsp;·&nbsp; The Boss &nbsp;·&nbsp; Enforcer</div>
+        </div>
+      </section>
+
+      <!-- S3 DASHBOARD -->
+      <section class="scene" id="s3">
+        <div class="foot"><div class="layer" id="s3cam"><img id="s3img" /></div></div>
+        <div class="shade"></div>
+        <div class="copy">
+          <div class="kicker" id="s3k"><span class="bar"></span><span>DAY ONE &nbsp;·&nbsp; LANTERN QUARTER</span></div>
+          <div class="title" id="s3t" style="font-size:66px;">ONE CORNER BAR. TWELVE DISTRICTS.</div>
+          <div class="rule" id="s3r" style="width:820px;"></div>
+          <div class="sub" id="s3s">The rest of Vesper Bay belongs to rivals. Take it.</div>
+        </div>
+      </section>
+
+      <!-- S4 NEXT MOVES -->
+      <section class="scene" id="s4">
+        <div class="foot"><div class="layer" id="s4cam"><img id="s4img" /></div></div>
+        <div class="shade"></div>
+        <div class="copy">
+          <div class="kicker" id="s4k"><span class="bar"></span><span>NEXT MOVES</span></div>
+          <div class="title" id="s4t" style="font-size:80px;">NEVER A DEAD END</div>
+          <div class="rule" id="s4r" style="width:700px;"></div>
+          <div class="sub" id="s4s">The three best moves for your minute — with real costs and real payouts.</div>
+          <div class="sub" id="s4s2" style="font-size:30px;color:#e9c572;margin-top:10px;">One click. A job done. The ledger answers.</div>
+        </div>
+      </section>
+
+      <!-- S5 CRIMES -->
+      <section class="scene" id="s5">
+        <div class="foot"><div class="layer" id="s5cam"><img id="s5img" /></div></div>
+        <div class="shade"></div>
+        <div class="copy">
+          <div class="kicker" id="s5k"><span class="bar"></span><span>41 CRIMES &nbsp;·&nbsp; TEN TRACKS &nbsp;·&nbsp; TWELVE DISTRICTS</span></div>
+          <div class="title" id="s5t" style="font-size:80px;">FROM PICKPOCKET TO EMPIRE</div>
+          <div class="rule" id="s5r" style="width:820px;"></div>
+          <div class="sub" id="s5s">Energy, cooldowns and heat. Every attempt rolls against the real rules.</div>
+        </div>
+      </section>
+
+      <!-- S6 BUSINESSES -->
+      <section class="scene" id="s6">
+        <div class="foot"><div class="layer" id="s6cam"><img id="s6img" /></div></div>
+        <div class="shade"></div>
+        <div class="copy">
+          <div class="kicker" id="s6k"><span class="bar"></span><span>BUSINESSES &nbsp;·&nbsp; DAILY INCOME</span></div>
+          <div class="title" id="s6t" style="font-size:80px;">THEY EARN WHILE YOU SLEEP</div>
+          <div class="rule" id="s6r" style="width:820px;"></div>
+          <div class="sub" id="s6s">Income posts at every day boundary. Collect moves it through the ledger.</div>
+        </div>
+      </section>
+
+      <!-- S7 MAP -->
+      <section class="scene" id="s7">
+        <div class="foot"><div class="layer" id="s7cam"><img id="s7img" /></div></div>
+        <div class="shade"></div>
+        <div class="copy">
+          <div class="kicker" id="s7k"><span class="bar"></span><span>CITY MAP</span></div>
+          <div class="title" id="s7t" style="font-size:80px;">TAKE THE MAP, BLOCK BY BLOCK</div>
+          <div class="rule" id="s7r" style="width:820px;"></div>
+          <div class="sub" id="s7s">Claim a district. Hire guards. Watch your city share climb.</div>
+        </div>
+      </section>
+
+      <!-- S8 WAR -->
+      <section class="scene" id="s8">
+        <div class="foot">
+          <div class="layer" id="s8camA"><img id="s8imgA" /></div>
+          <div class="layer" id="s8camB"><img id="s8imgB" /></div>
+        </div>
+        <div class="shade"></div>
+        <div class="copy">
+          <div class="kicker" id="s8k"><span class="bar"></span><span>WAR ROOM</span></div>
+          <div class="title" id="s8t" style="font-size:80px;">BREAK A RIVAL. TAKE THE BLOCK.</div>
+          <div class="rule" id="s8r" style="width:820px;"></div>
+          <div class="sub" id="s8s">Declare war. Hire elite guards. Attack from district detail.</div>
+          <div class="sub" id="s8s2" style="color:#e9c572;">Old Town Row is yours.</div>
+        </div>
+      </section>
+
+      <!-- S9 POLICE -->
+      <section class="scene" id="s9">
+        <div class="foot">
+          <div class="layer" id="s9camA"><img id="s9imgA" /></div>
+          <div class="layer" id="s9camB"><img id="s9imgB" /></div>
+        </div>
+        <div class="shade"></div>
+        <div class="copy">
+          <div class="kicker" id="s9k"><span class="bar"></span><span>POLICE HEAT</span></div>
+          <div class="title" id="s9t" style="font-size:66px;">PATROLS. WARRANTS. RAID SQUAD.</div>
+          <div class="rule" id="s9r" style="width:820px;"></div>
+          <div class="sub" id="s9s">Heat draws investigations. Bribe, lay low — or brace for the raid.</div>
+          <div class="sub" id="s9s2" style="color:#f0465a;">The raid lands. The ledger remembers.</div>
+        </div>
+      </section>
+
+      <!-- S10 DIALOGS -->
+      <section class="scene" id="s10">
+        <div class="foot"><div class="layer" id="s10cam"><img id="s10img" /></div></div>
+        <div class="shade"></div>
+        <div class="chapters" id="s10ch" style="position:absolute;left:96px;bottom:414px;display:flex;flex-direction:row;gap:14px;">
+          <div class="chap" data-i="0" style="display:flex;align-items:center;gap:12px;font-family:'Mono';font-size:18px;letter-spacing:0.2em;text-transform:uppercase;padding:9px 18px;border:1px solid rgba(210,165,72,0.42);border-radius:4px;background:rgba(10,10,12,0.78);box-shadow:0 10px 30px rgba(0,0,0,0.5);"><span class="cdot" style="width:10px;height:10px;border-radius:50%;"></span><span>Respect</span></div>
+          <div class="chap" data-i="1" style="display:flex;align-items:center;gap:12px;font-family:'Mono';font-size:18px;letter-spacing:0.2em;text-transform:uppercase;padding:9px 18px;border:1px solid rgba(210,165,72,0.42);border-radius:4px;background:rgba(10,10,12,0.78);box-shadow:0 10px 30px rgba(0,0,0,0.5);"><span class="cdot" style="width:10px;height:10px;border-radius:50%;"></span><span>Loyalty</span></div>
+          <div class="chap" data-i="2" style="display:flex;align-items:center;gap:12px;font-family:'Mono';font-size:18px;letter-spacing:0.2em;text-transform:uppercase;padding:9px 18px;border:1px solid rgba(210,165,72,0.42);border-radius:4px;background:rgba(10,10,12,0.78);box-shadow:0 10px 30px rgba(0,0,0,0.5);"><span class="cdot" style="width:10px;height:10px;border-radius:50%;"></span><span>Campaign Tracks</span></div>
+        </div>
+        <div class="copy">
+          <div class="kicker" id="s10k"><span class="bar"></span><span>THE CREW</span></div>
+          <div class="title" id="s10t" style="font-size:60px;">RESPECT IS EARNED. LOYALTY IS KEPT.</div>
+          <div class="rule" id="s10r" style="width:820px;"></div>
+          <div class="sub" id="s10s">Empire Tokens come from play — never from a wallet. Spend them on Campaign Tracks.</div>
+        </div>
+      </section>
+
+      <!-- S11 BOSS -->
+      <section class="scene" id="s11">
+        <div class="foot">
+          <div class="layer" id="s11camA"><img id="s11imgA" /></div>
+          <div class="layer" id="s11camB"><img id="s11imgB" /></div>
+        </div>
+        <div class="shade"></div>
+        <div class="copy" style="bottom:34px;">
+          <div class="kicker" id="s11k"><span class="bar"></span><span>CAMPAIGN MILESTONE</span></div>
+          <div class="title" id="s11t" style="font-size:86px;">BOSS OF THE CITY</div>
+          <div class="rule" id="s11r" style="width:820px;"></div>
+          <div class="sub" id="s11s">Hold 70% of Vesper Bay for ten days. $100,000 and +25 reputation.</div>
+          <div class="sub" id="s11s2" style="color:#e9c572;">The run goes on. Rivals come back. The federal task force is watching.</div>
+        </div>
+      </section>
+
+      <!-- S12 END CARD -->
+      <section class="scene" id="s12">
+        <img class="bgimg" id="s12city" src="../assets/art/city-hero.jpg" />
+        <div class="glow" style="width:900px;height:900px;background:rgba(178,34,52,0.45);left:510px;top:120px;"></div>
+        <div class="shade-center" style="background:radial-gradient(ellipse at 50% 46%, rgba(5,5,6,0.52) 0%, rgba(5,5,6,0.82) 58%, rgba(5,5,6,0.97) 100%);"></div>
+        <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">
+          <img id="s12crest" src="../assets/art/crest-lion.jpg" style="width:150px;height:150px;border-radius:12px;border:1px solid rgba(210,165,72,0.7);box-shadow:0 14px 50px rgba(0,0,0,0.8), 0 0 60px rgba(210,165,72,0.22);" />
+          <div class="title" id="s12t" style="font-size:132px;margin-top:30px;letter-spacing:0.015em;">THE MAFIA EMPIRE</div>
+          <div class="rule" id="s12r" style="width:760px;margin:30px auto 0;transform-origin:50% 50%;background:linear-gradient(90deg, rgba(210,165,72,0) 0%, var(--crimson) 22%, var(--gold-b) 50%, var(--crimson) 78%, rgba(210,165,72,0) 100%);"></div>
+          <div id="s12tag" style="margin-top:28px;font-family:'Cinzel';font-weight:700;font-size:40px;letter-spacing:0.46em;color:#f4e3bc;text-shadow:0 3px 18px rgba(0,0,0,0.9);">BUILD &nbsp;·&nbsp; CONTROL &nbsp;·&nbsp; DOMINATE</div>
+          <div id="s12out" style="margin-top:44px;display:flex;gap:16px;align-items:center;">
+            <span class="chip"><b>Out now</b> Windows 10 / 11 &nbsp;·&nbsp; v1.0.0</span>
+            <span class="chip"><b>Play</b> Solo campaign &nbsp;·&nbsp; 12 districts &nbsp;·&nbsp; 41 crimes</span>
+          </div>
+        </div>
+      </section>
+
+      <div id="grain"></div>
+      <div id="vignette"></div>
+      <div id="flash"></div>
+      <div id="fade"></div>
+    </div>
+
+    <script>
+      // ---------------------------------------------------------------------
+      // Deterministic frame renderer: everything is a pure function of t (s).
+      // ---------------------------------------------------------------------
+      const params = new URLSearchParams(location.search);
+      const CLIPS = params.get("clips") || "/tmp/promo-tools/capture/clips";
+      const FPS_IN = 15;
+      const DURATION = 96.0;
+
+      const $ = (id) => document.getElementById(id);
+      const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+      const seg = (t, a, b) => clamp((t - a) / (b - a));
+      const lerp = (a, b, p) => a + (b - a) * p;
+      const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3);
+      const easeIn = (x) => Math.pow(clamp(x), 3);
+      const easeInOut = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+      const easeOutQuint = (x) => 1 - Math.pow(1 - clamp(x), 5);
+      const hex = (r, g, b, a) => `rgba(${r},${g},${b},${a})`;
+
+      function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+      // Word-by-word kinetic reveal. Returns HTML.
+      function words(text, tl, start, opts = {}) {
+        const { stagger = 0.085, dur = 0.72, rise = 30, blur = 12 } = opts;
+        let i = 0;
+        return text
+          .split(" ")
+          .map((w) => {
+            if (w === "·" || w === "—" || w === "-" || w === "&nbsp;·&nbsp;") {
+              return `<span class="w" style="opacity:0.0">&nbsp;${esc(w)}&nbsp;</span>`;
+            }
+            const s = start + i * stagger;
+            i += 1;
+            const p = easeOutQuint(seg(tl, s, s + dur));
+            const op = clamp(seg(tl, s, s + dur * 0.55));
+            const y = (1 - p) * rise;
+            const b = (1 - p) * blur;
+            return `<span class="w" style="opacity:${op.toFixed(3)};transform:translate3d(0,${y.toFixed(2)}px,0);filter:blur(${b.toFixed(2)}px)">${esc(w)}</span>`;
+          })
+          .join(" ");
+      }
+
+      // Same, but the spaces are kept and no special-casing of separators.
+      function reveal(el, text, tl, start, opts = {}) {
+        const { stagger = 0.07, dur = 0.65, rise = 26, blur = 10 } = opts;
+        el.innerHTML = text
+          .split(" ")
+          .map((w, i) => {
+            const s = start + i * stagger;
+            const p = easeOutQuint(seg(tl, s, s + dur));
+            const op = clamp(seg(tl, s, s + dur * 0.6));
+            const y = (1 - p) * rise;
+            const b = (1 - p) * blur;
+            return `<span class="w" style="opacity:${op.toFixed(3)};transform:translate3d(0,${y.toFixed(2)}px,0);display:inline-block;filter:blur(${b.toFixed(2)}px)">${esc(w)}</span>`;
+          })
+          .join(" ");
+      }
+
+      function kicker(el, tl, start, out = 99) {
+        const p = easeOut(seg(tl, start, start + 0.9));
+        const barW = lerp(0, 46, easeOutQuint(seg(tl, start, start + 0.8)));
+        const ls = lerp(0.52, 0.34, easeOut(seg(tl, start, start + 1.5)));
+        el.style.opacity = (p * (1 - seg(tl, out, out + 0.4))).toFixed(3);
+        el.style.letterSpacing = `${ls.toFixed(3)}em`;
+        el.style.transform = `translate3d(${((1 - p) * -18).toFixed(2)}px,0,0)`;
+        const bar = el.querySelector(".bar");
+        if (bar) bar.style.width = `${barW.toFixed(1)}px`;
+      }
+
+      // Footage frame file (1-based) for a clip at clip-local time tc.
+      function frameFor(clip, tc) {
+        const n = Math.max(1, Math.floor(tc * FPS_IN) + 1);
+        return `${CLIPS}/${clip}/f${String(n).padStart(4, "0")}.jpg`;
+      }
+
+      const pending = [];
+      function setImg(img, src) {
+        if (img.dataset.src === src) return;
+        img.dataset.src = src;
+        img.src = src;
+        pending.push(
+          img.decode().catch(() => {})
+        );
+      }
+
+      // Camera: zoom from z0 to z1 with drift, centered on (ox, oy) in %.
+      function cam(el, p, { z0 = 1.02, z1 = 1.08, x0 = 0, x1 = 0, y0 = 0, y1 = 0 } = {}) {
+        const e = easeInOut(clamp(p));
+        const z = lerp(z0, z1, e);
+        el.style.transform = `translate3d(${lerp(x0, x1, e).toFixed(2)}px, ${lerp(y0, y1, e).toFixed(2)}px, 0) scale(${z.toFixed(4)})`;
+      }
+
+      // ---------------------------------------------------------------------
+      // Scene boundaries (seconds)
+      // ---------------------------------------------------------------------
+      const B = [0, 6.6, 14.2, 21.2, 30.2, 38.8, 46.8, 55.2, 62.8, 70.8, 80.2, 89.2, 96.0];
+      const SCENES = [];
+      for (let i = 0; i < 12; i += 1) SCENES.push({ el: $(`s${i + 1}`), start: B[i], end: B[i + 1] });
+
+      // Flash moments (scene boundaries + key hits) for a soft gold/crimson accent.
+      const FLASHES = [
+        { t: 0.0, len: 0.9, color: "rgba(224,36,58,0.45)", peak: 0.55 },
+        { t: 1.0, len: 1.2, color: "rgba(210,165,72,0.35)", peak: 0.30 },
+        { t: 6.6, len: 0.7, color: "rgba(224,36,58,0.35)", peak: 0.25 },
+        { t: 80.2, len: 1.0, color: "rgba(210,165,72,0.6)", peak: 0.55 },
+        { t: 84.8, len: 0.8, color: "rgba(210,165,72,0.45)", peak: 0.35 },
+        { t: 89.2, len: 1.2, color: "rgba(210,165,72,0.5)", peak: 0.42 },
+      ];
+
+      // Grain texture (SVG noise) once.
+      const grainUri = "data:image/svg+xml;utf8," + encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="220" height="220" filter="url(#n)" opacity="0.9"/></svg>`
+      );
+      $("grain").style.backgroundImage = `url("${grainUri}")`;
+
+      function showScene(i, tl, t) {
+        const s = SCENES[i];
+        const fadeIn = i === 0 ? easeOut(seg(tl, 0.15, 1.0)) : easeOut(seg(tl, 0, 0.75));
+        const fadeOut = i === 11 ? 1 - easeIn(seg(tl, s.end - s.start - 1.0, s.end - s.start)) : 1 - easeIn(seg(tl, s.end - s.start - 0.55, s.end - s.start));
+        return { fadeIn, fadeOut };
+      }
+
+      const scenes = {
+        1(tl) {
+          const pIn = easeOut(seg(tl, 0, 1.0));
+          $("s1city").style.transform = `scale(${lerp(1.16, 1.04, easeOut(seg(tl, 0, 6.6))).toFixed(4)}) translate3d(${lerp(26, -10, easeInOut(seg(tl, 0, 6.6))).toFixed(2)}px,0,0)`;
+          $("s1boss").style.opacity = easeOut(seg(tl, 0.35, 1.9)).toFixed(3);
+          $("s1boss").style.transform = `translate3d(${lerp(70, 0, easeOutQuint(seg(tl, 0.35, 2.4))).toFixed(2)}px, ${lerp(14, 0, easeOut(seg(tl, 0, 6.6))).toFixed(2)}px, 0) scale(${lerp(1.06, 1.0, easeOut(seg(tl, 0.35, 6.6))).toFixed(4)})`;
+          $("s1crest").style.opacity = easeOut(seg(tl, 0.55, 1.4)).toFixed(3);
+          $("s1crest").style.transform = `scale(${lerp(0.82, 1, easeOutQuint(seg(tl, 0.55, 1.7))).toFixed(4)}) rotate(${lerp(-6, 0, easeOut(seg(tl, 0.55, 1.9))).toFixed(2)}deg)`;
+          kicker($("s1kicker"), tl, 0.9);
+          $("s1title").innerHTML = words("THE MAFIA EMPIRE", tl, 1.25, { stagger: 0.16, dur: 0.95, rise: 44, blur: 16 });
+          const titleP = easeOutQuint(seg(tl, 1.25, 2.7));
+          $("s1title").style.letterSpacing = `${lerp(0.075, 0.012, titleP).toFixed(4)}em`;
+          $("s1rule").style.transform = `scaleX(${easeOutQuint(seg(tl, 2.3, 3.4)).toFixed(4)})`;
+          const tagP = easeOut(seg(tl, 2.9, 4.0));
+          $("s1tag").style.opacity = tagP.toFixed(3);
+          $("s1tag").style.letterSpacing = `${lerp(0.72, 0.46, easeOut(seg(tl, 2.9, 4.6))).toFixed(3)}em`;
+          $("s1tag").style.transform = `translate3d(0, ${((1 - tagP) * 14).toFixed(2)}px, 0)`;
+          $("s1small").style.opacity = (0.95 * easeOut(seg(tl, 4.2, 5.2))).toFixed(3);
+          $("s1small").style.letterSpacing = `${lerp(0.46, 0.34, easeOut(seg(tl, 4.2, 5.6))).toFixed(3)}em`;
+          $("s1glow1").style.opacity = (0.55 + 0.25 * Math.sin(tl * 1.1)).toFixed(3);
+          $("s1glow2").style.opacity = easeOut(seg(tl, 1.0, 3.0)).toFixed(3);
+        },
+        2(tl) {
+          setImg($("s2img"), frameFor("create", 0.35 + tl));
+          cam($("s2cam"), seg(tl, 0, 7.06), { z0: 1.045, z1: 1.012, x0: 6, x1: 0, y0: 5, y1: 0 });
+          kicker($("s2k"), tl, 0.5);
+          reveal($("s2t"), "EVERY EMPIRE STARTS WITH A NAME", tl, 0.8, { stagger: 0.1 });
+          $("s2r").style.transform = `scaleX(${easeOutQuint(seg(tl, 1.5, 2.4)).toFixed(4)})`;
+          reveal($("s2s"), "Vito Moretti  ·  The Boss  ·  Enforcer", tl, 3.6, { stagger: 0.12, dur: 0.6 });
+        },
+        3(tl) {
+          setImg($("s3img"), frameFor("dashboard", 0.3 + tl));
+          cam($("s3cam"), seg(tl, 0, 6.6), { z0: 1.015, z1: 1.045, x0: 0, x1: -8, y0: -4, y1: -10 });
+          kicker($("s3k"), tl, 0.5);
+          reveal($("s3t"), "ONE CORNER BAR. TWELVE DISTRICTS.", tl, 0.8, { stagger: 0.11 });
+          $("s3r").style.transform = `scaleX(${easeOutQuint(seg(tl, 1.7, 2.6)).toFixed(4)})`;
+          reveal($("s3s"), "The rest of Vesper Bay belongs to rivals. Take it.", tl, 3.2, { stagger: 0.07 });
+        },
+        4(tl) {
+          setImg($("s4img"), frameFor("nextmove", 0.35 + tl));
+          cam($("s4cam"), seg(tl, 0, 8.6), { z0: 1.045, z1: 1.02, x0: 12, x1: 4, y0: 20, y1: 6 });
+          kicker($("s4k"), tl, 0.5);
+          reveal($("s4t"), "NEVER A DEAD END", tl, 0.8, { stagger: 0.14, dur: 0.8 });
+          $("s4r").style.transform = `scaleX(${easeOutQuint(seg(tl, 1.5, 2.4)).toFixed(4)})`;
+          reveal($("s4s"), "The three best moves for your minute — with real costs and real payouts.", tl, 2.4, { stagger: 0.055 });
+          reveal($("s4s2"), "One click. A job done. The ledger answers.", tl, 5.6, { stagger: 0.07, dur: 0.55 });
+        },
+        5(tl) {
+          setImg($("s5img"), frameFor("crimes", 0.35 + tl));
+          cam($("s5cam"), seg(tl, 0, 7.8), { z0: 1.02, z1: 1.05, x0: -4, x1: -10, y0: 0, y1: -8 });
+          kicker($("s5k"), tl, 0.5);
+          reveal($("s5t"), "FROM PICKPOCKET TO EMPIRE", tl, 0.8, { stagger: 0.12, dur: 0.78 });
+          $("s5r").style.transform = `scaleX(${easeOutQuint(seg(tl, 1.7, 2.6)).toFixed(4)})`;
+          reveal($("s5s"), "Energy, cooldowns and heat. Every attempt rolls against the real rules.", tl, 2.6, { stagger: 0.055 });
+        },
+        6(tl) {
+          setImg($("s6img"), frameFor("businesses", 0.35 + tl));
+          cam($("s6cam"), seg(tl, 0, 7.2), { z0: 1.045, z1: 1.018, x0: -6, x1: 0, y0: -14, y1: -4 });
+          kicker($("s6k"), tl, 0.5);
+          reveal($("s6t"), "THEY EARN WHILE YOU SLEEP", tl, 0.8, { stagger: 0.12, dur: 0.78 });
+          $("s6r").style.transform = `scaleX(${easeOutQuint(seg(tl, 1.7, 2.6)).toFixed(4)})`;
+          reveal($("s6s"), "Income posts at every day boundary. Collect moves it through the ledger.", tl, 2.7, { stagger: 0.055 });
+        },
+        7(tl) {
+          setImg($("s7img"), frameFor("map", 0.3 + tl));
+          cam($("s7cam"), seg(tl, 0, 7.6), { z0: 1.045, z1: 1.018, x0: 6, x1: 0, y0: 14, y1: 0 });
+          kicker($("s7k"), tl, 0.5);
+          reveal($("s7t"), "TAKE THE MAP, BLOCK BY BLOCK", tl, 0.8, { stagger: 0.11, dur: 0.78 });
+          $("s7r").style.transform = `scaleX(${easeOutQuint(seg(tl, 1.8, 2.7)).toFixed(4)})`;
+          reveal($("s7s"), "Claim a district. Hire guards. Watch your city share climb.", tl, 2.8, { stagger: 0.055 });
+        },
+        8(tl) {
+          // Layer A: war room, layer B: taken district from local 4.0.
+          setImg($("s8imgA"), frameFor("wars", 0.3 + Math.min(tl, 4.8)));
+          setImg($("s8imgB"), frameFor("district", 0.7 + Math.max(0, tl - 4.0)));
+          const swap = easeInOut(seg(tl, 4.0, 4.8));
+          $("s8imgB").parentElement.style.opacity = swap.toFixed(3);
+          cam($("s8camA"), seg(tl, 0, 7.6), { z0: 1.018, z1: 1.045, x0: 0, x1: -8, y0: 0, y1: -10 });
+          cam($("s8camB"), seg(tl, 4.0, 7.6), { z0: 1.04, z1: 1.018, x0: 8, x1: 0, y0: 8, y1: 0 });
+          kicker($("s8k"), tl, 0.5);
+          reveal($("s8t"), "BREAK A RIVAL. TAKE THE BLOCK.", tl, 0.8, { stagger: 0.1, dur: 0.78 });
+          $("s8r").style.transform = `scaleX(${easeOutQuint(seg(tl, 1.7, 2.6)).toFixed(4)})`;
+          reveal($("s8s"), "Declare war. Hire elite guards. Attack from district detail.", tl, 2.5, { stagger: 0.055 });
+          reveal($("s8s2"), "Old Town Row is yours.", tl, 4.5, { stagger: 0.09, dur: 0.6 });
+        },
+        9(tl) {
+          setImg($("s9imgA"), frameFor("police_squad", 0.35 + Math.min(tl, 4.9)));
+          setImg($("s9imgB"), frameFor("police_raid", 0.6 + Math.max(0, tl - 4.2)));
+          const swap = easeInOut(seg(tl, 4.2, 5.0));
+          $("s9imgB").parentElement.style.opacity = swap.toFixed(3);
+          cam($("s9camA"), seg(tl, 0, 8.0), { z0: 1.02, z1: 1.045, x0: 0, x1: -6, y0: 0, y1: -8 });
+          cam($("s9camB"), seg(tl, 4.2, 8.0), { z0: 1.045, z1: 1.018, x0: 6, x1: 0, y0: -6, y1: 0 });
+          kicker($("s9k"), tl, 0.5);
+          reveal($("s9t"), "PATROLS. WARRANTS. RAID SQUAD.", tl, 0.8, { stagger: 0.12, dur: 0.78 });
+          $("s9r").style.transform = `scaleX(${easeOutQuint(seg(tl, 1.7, 2.6)).toFixed(4)})`;
+          reveal($("s9s"), "Heat draws investigations. Bribe, lay low — or brace for the raid.", tl, 2.5, { stagger: 0.055 });
+          reveal($("s9s2"), "The raid lands. The ledger remembers.", tl, 4.7, { stagger: 0.075, dur: 0.6 });
+        },
+        10(tl) {
+          setImg($("s10img"), frameFor("dialogs", 0.35 + tl));
+          cam($("s10cam"), seg(tl, 0, 9.0), { z0: 1.012, z1: 1.035, x0: 0, x1: 0, y0: 0, y1: -4 });
+          kicker($("s10k"), tl, 0.5);
+          reveal($("s10t"), "RESPECT IS EARNED. LOYALTY IS KEPT.", tl, 0.8, { stagger: 0.1, dur: 0.78 });
+          $("s10r").style.transform = `scaleX(${easeOutQuint(seg(tl, 1.8, 2.7)).toFixed(4)})`;
+          reveal($("s10s"), "Empire Tokens come from play — never from a wallet. Spend them on Campaign Tracks.", tl, 7.6, { stagger: 0.05 });
+          const active = tl < 4.0 ? 0 : tl < 7.6 ? 1 : 2;
+          const chIn = easeOut(seg(tl, 0.4, 1.1));
+          document.querySelectorAll("#s10ch .chap").forEach((el) => {
+            const i = Number(el.dataset.i);
+            const on = i === active;
+            el.style.opacity = (chIn * (on ? 1 : 0.42)).toFixed(3);
+            el.style.color = on ? "#f0cf86" : "#cfc6b6";
+            el.style.transform = `translate3d(${on ? 10 : 0}px,0,0)`;
+            const dot = el.querySelector(".cdot");
+            dot.style.background = on ? "#e0243a" : "#4a453d";
+            dot.style.boxShadow = on ? "0 0 14px rgba(224,36,58,0.9)" : "none";
+          });
+        },
+        11(tl) {
+          setImg($("s11imgA"), frameFor("boss", 0.35 + Math.min(tl, 5.4)));
+          setImg($("s11imgB"), frameFor("lategame", 0.45 + Math.max(0, tl - 4.8)));
+          const swap = easeInOut(seg(tl, 4.8, 5.6));
+          $("s11imgB").parentElement.style.opacity = swap.toFixed(3);
+          cam($("s11camA"), seg(tl, 0, 9.0), { z0: 1.01, z1: 1.04, x0: 0, x1: 0, y0: 0, y1: -4 });
+          cam($("s11camB"), seg(tl, 4.8, 9.0), { z0: 1.04, z1: 1.015, x0: -6, x1: 0, y0: 4, y1: 0 });
+          kicker($("s11k"), tl, 0.5);
+          reveal($("s11t"), "BOSS OF THE CITY", tl, 0.85, { stagger: 0.18, dur: 0.95 });
+          const titleP = easeOutQuint(seg(tl, 0.85, 2.3));
+          $("s11t").style.letterSpacing = `${lerp(0.055, 0.012, titleP).toFixed(4)}em`;
+          $("s11r").style.transform = `scaleX(${easeOutQuint(seg(tl, 2.1, 3.1)).toFixed(4)})`;
+          reveal($("s11s"), "Hold 70% of Vesper Bay for ten days. $100,000 and +25 reputation.", tl, 2.6, { stagger: 0.055 });
+          reveal($("s11s2"), "The run goes on. Rivals come back. The federal task force is watching.", tl, 5.2, { stagger: 0.05 });
+        },
+        12(tl) {
+          const T = 6.8;
+          $("s12city").style.transform = `scale(${lerp(1.14, 1.03, easeOut(seg(tl, 0, T))).toFixed(4)})`;
+          $("s12crest").style.opacity = easeOut(seg(tl, 0.15, 1.0)).toFixed(3);
+          $("s12crest").style.transform = `scale(${lerp(0.84, 1, easeOutQuint(seg(tl, 0.15, 1.2))).toFixed(4)})`;
+          $("s12t").innerHTML = words("THE MAFIA EMPIRE", tl, 0.45, { stagger: 0.15, dur: 0.95, rise: 40, blur: 14 });
+          $("s12t").style.letterSpacing = `${lerp(0.07, 0.015, easeOutQuint(seg(tl, 0.45, 1.9))).toFixed(4)}em`;
+          $("s12r").style.transform = `scaleX(${easeOutQuint(seg(tl, 1.5, 2.6)).toFixed(4)})`;
+          const tagP = easeOut(seg(tl, 2.0, 3.1));
+          $("s12tag").style.opacity = tagP.toFixed(3);
+          $("s12tag").style.letterSpacing = `${lerp(0.72, 0.46, easeOut(seg(tl, 2.0, 3.6))).toFixed(3)}em`;
+          const outP = easeOutQuint(seg(tl, 3.0, 4.0));
+          $("s12out").style.opacity = outP.toFixed(3);
+          $("s12out").style.transform = `translate3d(0, ${((1 - outP) * 22).toFixed(2)}px, 0)`;
+        },
+      };
+
+      window.renderFrame = async function (t) {
+        const active = [];
+        for (let i = 0; i < SCENES.length; i += 1) {
+          const s = SCENES[i];
+          const el = s.el;
+          const on = t >= s.start - 0.001 && t < s.end + 0.62;
+          if (!on) {
+            el.style.display = "none";
+            continue;
+          }
+          el.style.display = "block";
+          el.style.zIndex = String(10 + i);
+          const tl = t - s.start;
+          const { fadeIn, fadeOut } = showScene(i, tl, t);
+          el.style.opacity = (fadeIn * fadeOut).toFixed(3);
+          const entering = 1 - easeOut(seg(tl, 0, 0.8));
+          const leaving = i === 11 ? 0 : easeIn(seg(tl, s.end - s.start - 0.55, s.end - s.start));
+          el.style.transform = `scale(${(1 + entering * 0.014 - leaving * 0.008).toFixed(5)})`;
+          scenes[i + 1](tl, t);
+          active.push(i + 1);
+        }
+        // Flash layer
+        let fl = 0;
+        let col = "rgba(210,165,72,0.4)";
+        for (const f of FLASHES) {
+          const x = (t - f.t) / f.len;
+          if (x >= 0 && x <= 1) {
+            const v = Math.sin(Math.PI * x) * f.peak;
+            if (v > fl) { fl = v; col = f.color; }
+          }
+        }
+        const flashEl = $("flash");
+        flashEl.style.opacity = fl.toFixed(3);
+        flashEl.style.background = `radial-gradient(ellipse at 50% 50%, ${col} 0%, rgba(0,0,0,0) 72%)`;
+        // Grain: deterministic pseudo-random offset per frame
+        const fr = Math.round(t * 30);
+        const gx = (fr * 37) % 60;
+        const gy = (fr * 53) % 60;
+        $("grain").style.backgroundPosition = `${gx}px ${gy}px`;
+        // Fade in from black at the start and out at the very end.
+        $("fade").style.opacity = Math.max(1 - easeOut(seg(t, 0, 0.7)), easeIn(seg(t, DURATION - 0.9, DURATION))).toFixed(3);
+        await Promise.all(pending.splice(0));
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        return { t, active };
+      };
+
+      window.__DURATION = DURATION;
+      window.__ready = document.fonts.ready.then(() => true);
+    </script>
+  </body>
+</html>
