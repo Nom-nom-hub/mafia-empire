@@ -211,7 +211,7 @@ Phase 5 opens the second half of the game loop in a fresh world:
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
 | `npm run test` (Vitest) | Pass: 42 tests in 8 files (dashboard 13, jobs 5, businesses 4, crew 5, properties 5, system 3, format 5, ipc 2) |
 | `npm run build` (Vite production) | Pass |
-| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). The first Windows CI run failed in `cargo test` because `tests/proof.rs` checked a path with a forward slash; fixed with `Path::ends_with` and re-run. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing) |
+| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). The first Windows CI run failed in `cargo test` because `tests/proof.rs` checked a path with a forward slash; fixed with path joining and re-run. Run 51245226745 on `main` at `0d0751b` passed all steps: fmt, clippy, the 268 Rust tests, front-end checks and the Tauri 2 Windows bundle. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check |
 
 ## Commands
 
