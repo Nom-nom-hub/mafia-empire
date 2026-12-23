@@ -5,9 +5,11 @@ use std::path::Path;
 
 use me_app::ledger_ops::{TransferRequest, post_transfer};
 use me_app::{
-    CreateWorldRequest, DashboardState, DashboardView, DistrictDetailRequest, GuardDistrictRequest,
-    PressRivalRequest, WorldSave, advance_world, create_solo_world, get_dashboard,
-    get_district_detail, guard_district, load_world, persist_world, press_rival, world_path,
+    AttackDistrictRequest, CollectIncomeRequest, CreateWorldRequest, DashboardState, DashboardView,
+    DeclareWarRequest, DistrictDetailRequest, GuardDistrictRequest, HireGuardRequest,
+    OfferTruceRequest, PressRivalRequest, WorldSave, advance_world, attack_district,
+    collect_income, create_solo_world, declare_war, get_dashboard, get_district_detail,
+    guard_district, hire_guard, load_world, offer_truce, persist_world, press_rival, world_path,
 };
 use me_content::catalogue::{
     GUARD_MAX_PER_DISTRICT, GUARD_WAGE_CENTS_PER_DAY, RIVAL_GUARD_DEFENSE_WEIGHT,
@@ -498,8 +500,8 @@ fn guards_raise_defence_cap_at_three_and_charge_a_daily_wage() {
         .expect("lantern tile");
     assert_eq!(lantern.guards, 0);
     assert_eq!(lantern.max_guards, GUARD_MAX_PER_DISTRICT);
-    assert_eq!(lantern.guard_wage_cents, GUARD_WAGE_CENTS_PER_DAY);
-    assert_eq!(lantern.guard_wage_display, "$90.00/day");
+    assert_eq!(lantern.guard_wage_cents, 0);
+    assert_eq!(lantern.guard_wage_display, "$0.00/day");
     assert_eq!(lantern.defense_score, 19, "crew muscle 10 + 1 business 9");
     assert!(lantern.defense_breakdown.contains("crew muscle 10"));
     assert!(lantern.can_guard);
@@ -551,9 +553,12 @@ fn guards_raise_defence_cap_at_three_and_charge_a_daily_wage() {
     assert!(first.notice.message.contains("$90.00/day"));
     assert_eq!(
         balance(&save_of(dir.path()), "wallet:char-1"),
-        wallet_before,
-        "guard wages are daily, not upfront"
+        wallet_before - 50_000,
+        "a Rookie guard costs $500.00 to hire"
     );
+    assert_eq!(first.notice.guard_name, "Marco Bellini");
+    assert_eq!(first.notice.tier_label, "Rookie");
+    assert_eq!(first.notice.hire_cost_cents, 50_000);
     let second = guard_district(
         dir.path(),
         &GuardDistrictRequest {
@@ -747,7 +752,7 @@ fn guarded_districts_are_hard_but_not_impossible_and_only_one_raid_runs_per_day(
 }
 
 #[test]
-fn save_round_trip_keeps_guards_and_raids_at_payload_version_9() {
+fn save_round_trip_keeps_guards_and_raids_at_payload_version_10() {
     let dir = tempfile::tempdir().expect("temp dir");
     new_seeded_world(dir.path());
     give_player_district(dir.path(), "undercity");
@@ -768,7 +773,7 @@ fn save_round_trip_keeps_guards_and_raids_at_payload_version_9() {
     .expect("press");
     advance_ticks(dir.path(), 10);
     let saved = save_of(dir.path());
-    assert_eq!(saved.payload_version, 9);
+    assert_eq!(saved.payload_version, 10);
     assert_eq!(saved.guard_posts.get("lantern_quarter"), Some(&1));
     assert_eq!(saved.raid_history.len(), 1);
     assert_eq!(saved.last_rival_raid_tick, Some(NEXT_DAY_TICK));
@@ -781,7 +786,7 @@ fn save_round_trip_keeps_guards_and_raids_at_payload_version_9() {
     let loaded = load_world(dir.path()).expect("reload").expect("world");
     let hash_before = loaded.load.state_hash.clone();
     assert_eq!(loaded.save, saved);
-    assert_eq!(loaded.save.payload_version, 9);
+    assert_eq!(loaded.save.payload_version, 10);
     let reloaded = load_world(dir.path())
         .expect("reload again")
         .expect("world");
@@ -827,7 +832,7 @@ fn sixty_day_passive_world_report_is_deterministic_and_player_keeps_districts() 
     let hash_b = me_core::hash_canonical(&b).expect("hash").to_hex();
     assert_eq!(a, b);
     assert_eq!(hash_a, hash_b);
-    assert_eq!(a.payload_version, 9);
+    assert_eq!(a.payload_version, 10);
 
     let player_after = player_districts(&a);
     let lost_claims = a
@@ -924,4 +929,175 @@ fn sixty_day_passive_world_report_is_deterministic_and_player_keeps_districts() 
     )
     .expect("detail");
     assert_eq!(detail.rivals.len(), 5);
+}
+
+fn run_aggressive_sixty_days(dir: &Path) {
+    new_world(dir);
+    pin_seed(dir, SEED);
+    // Three Rookie guards at home make every fresh rival district winnable.
+    for _ in 0..3 {
+        hire_guard(
+            dir,
+            &HireGuardRequest {
+                district_id: "lantern_quarter".to_owned(),
+                tier: Some(1),
+            },
+        )
+        .expect("hire rookie");
+    }
+    let wallet_account = save_of(dir).character.cash_account.clone();
+    let targets = ["ai-org-2", "ai-org-1", "ai-org-3", "ai-org-4", "ai-org-5"];
+    for _day in 0..60 {
+        let _ = collect_income(
+            dir,
+            &CollectIncomeRequest {
+                target_kind: "business".to_owned(),
+                target_id: "biz-corner-bar".to_owned(),
+            },
+        );
+        // Attack a rival-held district if at war and cash allows.
+        let dash = dashboard_of(dir);
+        let wallet = balance(&save_of(dir), &wallet_account);
+        let war_target = dash
+            .territory
+            .rivals
+            .iter()
+            .filter(|rival| rival.at_war && !rival.owned_district_ids.is_empty())
+            .find(|_| wallet >= 250_000 + 40_000)
+            .and_then(|rival| rival.owned_district_ids.first().cloned());
+        if let Some(district_id) = war_target {
+            let _ = attack_district(dir, &AttackDistrictRequest { district_id });
+        } else {
+            // Declare war and take one district, then offer a truce.
+            let next = targets.iter().find_map(|rival_id| {
+                let rival = dashboard_of(dir)
+                    .territory
+                    .rivals
+                    .into_iter()
+                    .find(|rival| rival.id == *rival_id)?;
+                if rival.at_war || rival.owned_district_ids.is_empty() {
+                    return None;
+                }
+                if wallet < 500_000 + 250_000 + 300_000 + 60_000 {
+                    return None;
+                }
+                Some((rival.id, rival.owned_district_ids[0].clone()))
+            });
+            if let Some((rival_id, district_id)) = next {
+                declare_war(
+                    dir,
+                    &DeclareWarRequest {
+                        rival_id: rival_id.clone(),
+                    },
+                )
+                .expect("declare war");
+                attack_district(dir, &AttackDistrictRequest { district_id }).expect("attack");
+            }
+        }
+        // Keep truces renewed for every rival at war; accepted truces stop raids.
+        let dash = dashboard_of(dir);
+        let wallet = balance(&save_of(dir), &wallet_account);
+        if wallet >= 300_000 + 60_000 {
+            for rival in dash.territory.rivals.iter() {
+                if rival.at_war && rival.can_offer_truce {
+                    let _ = offer_truce(
+                        dir,
+                        &OfferTruceRequest {
+                            rival_id: rival.id.clone(),
+                        },
+                    );
+                    break;
+                }
+            }
+        }
+        advance_ticks(dir, TICKS_PER_DAY);
+    }
+}
+
+#[test]
+fn sixty_day_aggressive_player_report_wins_ground_without_breaking_the_economy() {
+    let first = tempfile::tempdir().expect("temp dir");
+    run_aggressive_sixty_days(first.path());
+    let second = tempfile::tempdir().expect("temp dir");
+    run_aggressive_sixty_days(second.path());
+    let a = save_of(first.path());
+    let b = save_of(second.path());
+    let hash_a = me_core::hash_canonical(&a).expect("hash").to_hex();
+    let hash_b = me_core::hash_canonical(&b).expect("hash").to_hex();
+    assert_eq!(a, b);
+    assert_eq!(hash_a, hash_b);
+    let player_after = player_districts(&a);
+    let wallet_account = a.character.cash_account.clone();
+    let wallet_after = balance(&a, &wallet_account);
+    let player_net: i64 = a
+        .businesses
+        .iter()
+        .filter(|business| {
+            (business.owner_type == "character" && business.owner_id == a.character.id)
+                || (business.owner_type == "org"
+                    && Some(business.owner_id.as_str())
+                        == a.organization.as_ref().map(|org| org.id.as_str()))
+        })
+        .map(|business| business.net_cents_per_day)
+        .sum();
+    let declared = a
+        .war_history
+        .iter()
+        .filter(|record| record.kind == "declared")
+        .count();
+    let attacks = a
+        .war_history
+        .iter()
+        .filter(|record| record.kind == "attack" && record.attacker == "player")
+        .count();
+    let taken = a
+        .war_history
+        .iter()
+        .filter(|record| record.kind == "attack" && record.outcome == "taken")
+        .count();
+    let rival_raids = a
+        .war_history
+        .iter()
+        .filter(|record| record.attacker == "rival")
+        .count();
+    println!(
+        "60-DAY AGGRESSIVE REPORT seed {SEED} hash {hash_a}; player districts 1 -> {player_after}; wallet {}; net income {} cents/day; wars declared {declared}; attacks {attacks}; districts taken {taken}; rival raids {rival_raids}; total history {}",
+        wallet_after,
+        player_net,
+        a.district_history.len()
+    );
+    for ai in &a.ai_organizations {
+        let biz = a
+            .businesses
+            .iter()
+            .find(|business| business.owner_id == ai.id);
+        let held: Vec<String> = a
+            .districts
+            .iter()
+            .filter(|district| district.controller_org_id.as_deref() == Some(ai.id.as_str()))
+            .map(|district| district.name.clone())
+            .collect();
+        println!(
+            "  {} cash {}; districts {}; business net {} cents/day; holdings {:?}",
+            ai.name,
+            ai.treasury_cents,
+            ai.districts_controlled,
+            biz.map(|business| business.net_cents_per_day).unwrap_or(0),
+            held
+        );
+    }
+    assert!(
+        player_after > 1,
+        "aggressive player should win ground, got {player_after}"
+    );
+    assert!(taken >= 1, "at least one rival district was taken");
+    assert_eq!(a.ai_organizations.len(), 5, "rivals are never deleted");
+    assert!(
+        a.ai_organizations
+            .iter()
+            .any(|ai| ai.districts_controlled > 0 || ai.treasury_cents > 0),
+        "rivals stay alive with cash or land"
+    );
+    assert_eq!(a.ledger.total_balance_cents(), 0);
+    assert!(wallet_after >= 0);
 }

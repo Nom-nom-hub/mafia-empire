@@ -67,7 +67,13 @@ export function engineBridge() {
             claim_district: { cli: "claim-district", needsRequest: true },
             district_detail: { cli: "district-detail", needsRequest: true },
             guard_district: { cli: "guard-district", needsRequest: true },
+            hire_guard: { cli: "hire-guard", needsRequest: true },
+            dismiss_guard: { cli: "dismiss-guard", needsRequest: true },
             press_rival: { cli: "press-rival", needsRequest: true },
+            declare_war: { cli: "declare-war", needsRequest: true },
+            attack_district: { cli: "attack-district", needsRequest: true },
+            offer_truce: { cli: "offer-truce", needsRequest: true },
+            demand_tribute: { cli: "demand-tribute", needsRequest: true },
           };
           const entry = commands[payload.command];
           const command = entry ? entry.cli : null;

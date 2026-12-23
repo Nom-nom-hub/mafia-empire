@@ -12,7 +12,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use me_content::catalogue::{
     ADJACENCY_OPPORTUNITY_BONUS_BPS, ADJACENCY_OPPORTUNITY_BONUS_CAP_BPS, GUARD_MAX_PER_DISTRICT,
-    GUARD_WAGE_CENTS_PER_DAY,
 };
 use me_content::kinds::{
     AiOrgTemplateDef, BusinessDef, BusinessRoleEffect, DistrictDef, DistrictType, EventDef,
@@ -60,7 +59,7 @@ use crate::tick::{AdvanceInfo, advance_with_conn};
 /// Save id of the live world state inside the world database.
 pub const WORLD_SAVE_ID: &str = "current";
 /// Payload shape version of `WorldSave`.
-pub const WORLD_PAYLOAD_VERSION: u32 = 9;
+pub const WORLD_PAYLOAD_VERSION: u32 = 10;
 /// Oldest payload shape this build can still open (upgraded on load).
 pub const MIN_WORLD_PAYLOAD_VERSION: u32 = 2;
 /// Starting wallet stake, in cents ($75,000.00). The starter front is bought
@@ -273,6 +272,21 @@ pub struct WorldSave {
     /// Tick of the most recent rival raid; at most one raid per day.
     #[serde(default)]
     pub last_rival_raid_tick: Option<u64>,
+    /// Named guard officers, oldest first.
+    #[serde(default)]
+    pub guard_officers: Vec<GuardOfficerSave>,
+    /// Counter for guard officer ids and deterministic names.
+    #[serde(default)]
+    pub guard_counter: u64,
+    /// Per-rival war and peace state, in template order.
+    #[serde(default)]
+    pub war_states: Vec<RivalWarSave>,
+    /// War record, oldest first.
+    #[serde(default)]
+    pub war_history: Vec<WarRecordSave>,
+    /// Tick of the most recent player attack; at most one per day.
+    #[serde(default)]
+    pub last_player_raid_tick: Option<u64>,
 }
 
 /// One rival's saved colour, preferred type, holdings and short stance.
@@ -325,6 +339,57 @@ pub struct RaidHistorySave {
     pub player_tiers: u32,
     pub guards: u32,
     /// Plain sentence that explains how the scores were made.
+    pub reason: String,
+}
+
+/// One named guard officer hired by the player crew.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuardOfficerSave {
+    pub id: String,
+    pub district_id: String,
+    pub name: String,
+    /// Training tier 1..=3.
+    pub tier: u8,
+    pub hired_at_tick: u64,
+}
+
+/// One rival's war and peace state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RivalWarSave {
+    pub rival_id: String,
+    pub war_declared: bool,
+    pub declared_at_tick: Option<u64>,
+    /// Tick when an accepted truce stops raids.
+    pub truce_until_tick: Option<u64>,
+    /// Tick before which another truce offer is refused.
+    pub truce_cooldown_until_tick: Option<u64>,
+    /// Tick before which another tribute demand is refused.
+    pub tribute_cooldown_until_tick: Option<u64>,
+    /// Tick until which a softened rival earns reduced income.
+    pub income_penalty_until_tick: Option<u64>,
+}
+
+/// One entry in the readable war record: declaration, attack, counter-raid,
+/// truce offer or tribute demand, with scores, cost and plain reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WarRecordSave {
+    pub rival_id: String,
+    pub rival_name: String,
+    pub district_id: String,
+    pub district_name: String,
+    pub at_tick: u64,
+    /// `player`, `rival` or `none`.
+    pub attacker: String,
+    /// `declared`, `attack`, `counter_raid`, `raid`, `truce` or `tribute`.
+    pub kind: String,
+    pub outcome: String,
+    pub attack_score: i32,
+    pub defense_score: i32,
+    pub cost_cents: i64,
+    pub cost_label: String,
     pub reason: String,
 }
 
@@ -811,6 +876,60 @@ pub struct TerritoryView {
     pub rivals: Vec<RivalView>,
     /// Player-controlled districts ranked by raid risk, highest first.
     pub exposure: Vec<ExposureView>,
+    /// Recent war record, newest first.
+    pub war_log: Vec<WarRecordView>,
+}
+
+/// One guard training tier offered for hire in a district.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuardOptionView {
+    pub tier: u8,
+    pub tier_label: String,
+    pub defense_bonus: i32,
+    pub wage_cents: i64,
+    pub wage_display: String,
+    pub hire_cost_cents: i64,
+    pub hire_cost_display: String,
+}
+
+/// One named guard officer shown in the district roster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuardOfficerView {
+    pub id: String,
+    pub name: String,
+    pub tier: u8,
+    pub tier_label: String,
+    pub defense_bonus: i32,
+    pub wage_cents: i64,
+    pub wage_display: String,
+    pub hired_at_tick: u64,
+    pub hired_time_label: String,
+}
+
+/// One readable entry in the war record on the Wars screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WarRecordView {
+    pub rival_id: String,
+    pub rival_name: String,
+    pub district_id: String,
+    pub district_name: String,
+    pub at_tick: u64,
+    pub time_label: String,
+    /// `player`, `rival` or `none`.
+    pub attacker: String,
+    pub attacker_label: String,
+    pub kind: String,
+    pub kind_label: String,
+    pub outcome: String,
+    pub outcome_label: String,
+    pub attack_score: i32,
+    pub defense_score: i32,
+    pub cost_cents: i64,
+    pub cost_display: String,
+    pub reason: String,
 }
 
 /// One player district in the exposure ranking on Wars.
@@ -871,6 +990,40 @@ pub struct RivalView {
     pub last_raid_outcome_label: Option<String>,
     pub last_raid_district_name: Option<String>,
     pub last_raid_reason: Option<String>,
+    /// True while war is declared on this rival (a truce pauses raids only).
+    pub at_war: bool,
+    /// `peace`, `war` or `truce`.
+    pub war_state: String,
+    pub war_state_label: String,
+    pub war_declared_at_tick: Option<u64>,
+    pub war_declared_time_label: Option<String>,
+    pub truce_days_left: u32,
+    pub truce_until_tick: Option<u64>,
+    pub truce_cooldown_days_left: u32,
+    pub tribute_cooldown_days_left: u32,
+    pub income_penalty_label: Option<String>,
+    pub next_action: String,
+    pub can_declare_war: bool,
+    pub declare_war_block_reason: Option<String>,
+    pub declare_war_cost_cents: i64,
+    pub declare_war_cost_display: String,
+    pub can_offer_truce: bool,
+    pub offer_truce_block_reason: Option<String>,
+    pub truce_gift_cents: i64,
+    pub truce_gift_display: String,
+    pub truce_days: u32,
+    pub can_demand_tribute: bool,
+    pub demand_tribute_block_reason: Option<String>,
+    pub tribute_amount_cents: i64,
+    pub tribute_amount_display: String,
+    /// Last player attack on this rival, newest first.
+    pub last_attack_tick: Option<u64>,
+    pub last_attack_time_label: Option<String>,
+    pub last_attack_outcome: Option<String>,
+    pub last_attack_outcome_label: Option<String>,
+    pub last_attack_district_name: Option<String>,
+    pub last_attack_reason: Option<String>,
+    pub last_attack_cost_display: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -927,6 +1080,8 @@ pub struct DistrictView {
     pub risk_label: String,
     pub risk_detail: String,
     pub top_threat_rival_name: Option<String>,
+    /// Guard officer tiers available to hire in this district.
+    pub guard_options: Vec<GuardOptionView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2340,7 +2495,7 @@ fn create_solo_world_inner(
         let rank_id = CriminalRank::from_xp(STARTING_XP).id().to_owned();
         let level = level_for_xp(STARTING_XP);
         let weather = weather_for(seed, day);
-        let save = WorldSave {
+        let mut save = WorldSave {
             payload_version: WORLD_PAYLOAD_VERSION,
             world_id: world_id.clone(),
             world_name: city.name.clone(),
@@ -2428,8 +2583,14 @@ fn create_solo_world_inner(
             guard_posts: BTreeMap::new(),
             raid_history: Vec::new(),
             last_rival_raid_tick: None,
+            guard_officers: Vec::new(),
+            guard_counter: 0,
+            war_states: Vec::new(),
+            war_history: Vec::new(),
+            last_player_raid_tick: None,
         };
 
+        crate::rivals::upgrade_wars(&mut save);
         let _hash = write_world(&store, &save, conn)?;
     }
 
@@ -2778,6 +2939,7 @@ pub(crate) fn legacy_strip_marker(payload_version: u32) -> Option<&'static str> 
         6 => Some(",\"districtHistory\":"),
         7 => Some(",\"rivalStates\":"),
         8 => Some(",\"guardPosts\":"),
+        9 => Some(",\"guardOfficers\":"),
         _ => None,
     }
 }
@@ -2822,6 +2984,7 @@ fn parse_saved_world(
     }
     save.payload_version = WORLD_PAYLOAD_VERSION;
     crate::rivals::upgrade_rivals(&mut save);
+    crate::rivals::upgrade_wars(&mut save);
     upgrade_business_staff(&mut save)?;
     let upgraded_hash = hash_canonical(&save)
         .map_err(|error| WorldError::Content(error.to_string()))?
@@ -3306,6 +3469,10 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
             };
             let defense = crate::rivals::player_defense(save, &d.district_id);
             let risk = crate::rivals::district_risk(save, &pack, &d.district_id, defense.score);
+            let roster_wage_cents: i64 = crate::rivals::guard_roster_views(save, &d.district_id)
+                .iter()
+                .map(|officer| officer.wage_cents)
+                .sum();
             DistrictView {
                 id: d.district_id.clone(),
                 name: d.name.clone(),
@@ -3342,8 +3509,8 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 claim_block_reason: block_reason,
                 guards,
                 max_guards: GUARD_MAX_PER_DISTRICT,
-                guard_wage_cents: GUARD_WAGE_CENTS_PER_DAY,
-                guard_wage_display: format!("{}/day", format_cents(GUARD_WAGE_CENTS_PER_DAY)),
+                guard_wage_cents: roster_wage_cents,
+                guard_wage_display: format!("{}/day", format_cents(roster_wage_cents)),
                 can_guard: guard_block_reason.is_none(),
                 guard_block_reason,
                 defense_score: defense.score,
@@ -3352,6 +3519,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 risk_label: risk.label.to_owned(),
                 risk_detail: risk.detail,
                 top_threat_rival_name: risk.top_rival_name,
+                guard_options: crate::rivals::guard_option_views(),
             }
         })
         .collect();
@@ -3385,6 +3553,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
             .then_with(|| a.district_id.cmp(&b.district_id))
     });
     let rivals = crate::rivals::rival_views(save, &pack);
+    let war_log = crate::rivals::war_record_views(save);
     let territory = TerritoryView {
         share_bps,
         share_display: {
@@ -3399,6 +3568,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
         districts,
         rivals,
         exposure,
+        war_log,
     };
 
     // Events and activity, driven by the world clock.

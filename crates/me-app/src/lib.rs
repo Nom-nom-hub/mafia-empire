@@ -41,8 +41,13 @@ pub use properties::{
     end_property_lease, get_properties_screen, lease_property, sell_property,
 };
 pub use rivals::{
-    GuardDistrictNotice, GuardDistrictRequest, GuardDistrictResult, PressRivalNotice,
-    PressRivalRequest, PressRivalResult, guard_district, press_rival,
+    AttackDistrictNotice, AttackDistrictRequest, AttackDistrictResult, DeclareWarNotice,
+    DeclareWarRequest, DeclareWarResult, DemandTributeNotice, DemandTributeRequest,
+    DemandTributeResult, DismissGuardNotice, DismissGuardRequest, DismissGuardResult,
+    GuardDistrictNotice, GuardDistrictRequest, GuardDistrictResult, HireGuardRequest,
+    OfferTruceNotice, OfferTruceRequest, OfferTruceResult, PressRivalNotice, PressRivalRequest,
+    PressRivalResult, attack_district, declare_war, demand_tribute, dismiss_guard, guard_district,
+    hire_guard, offer_truce, press_rival,
 };
 pub use territory::{
     ClaimDistrictNotice, ClaimDistrictRequest, ClaimDistrictResult, DistrictBusinessView,
@@ -52,8 +57,10 @@ pub use territory::{
 pub use tick::{AdvanceInfo, OFFLINE_CAP_TICKS, advance_and_persist, advance_world};
 pub use world::{
     AttributeOption, AttributeValue, BackgroundOption, ChatView, CreateWorldRequest,
-    CreationOptions, DashboardState, DashboardView, DistrictHistorySave, ExposureView, HelperSave,
-    JobLogSave, LoadInfo, LoadedWorld, RaidHistorySave, RivalStateSave, RivalView,
-    WORLD_PAYLOAD_VERSION, WorldError, WorldSave, backup_dir, create_solo_world, creation_options,
-    format_cents, get_dashboard, load_and_advance, load_world, set_engine_clock_ms, world_path,
+    CreationOptions, DashboardState, DashboardView, DistrictHistorySave, ExposureView,
+    GuardOfficerSave, GuardOfficerView, GuardOptionView, HelperSave, JobLogSave, LoadInfo,
+    LoadedWorld, RaidHistorySave, RivalStateSave, RivalView, RivalWarSave, WORLD_PAYLOAD_VERSION,
+    WarRecordSave, WarRecordView, WorldError, WorldSave, backup_dir, create_solo_world,
+    creation_options, format_cents, get_dashboard, load_and_advance, load_world,
+    set_engine_clock_ms, world_path,
 };

@@ -468,6 +468,108 @@ async fn press_rival(
         .map_err(|error| error.to_string())
 }
 
+/// Hire one named guard officer in a player-controlled district.
+#[tauri::command]
+async fn hire_guard(
+    app: tauri::AppHandle,
+    request: me_app::HireGuardRequest,
+) -> Result<me_app::GuardDistrictResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::hire_guard(&data_dir, &request))
+        .await
+        .map_err(|error| format!("hire guard task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Dismiss one named guard officer.
+#[tauri::command]
+async fn dismiss_guard(
+    app: tauri::AppHandle,
+    request: me_app::DismissGuardRequest,
+) -> Result<me_app::DismissGuardResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::dismiss_guard(&data_dir, &request))
+        .await
+        .map_err(|error| format!("dismiss guard task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Declare war on one rival crew.
+#[tauri::command]
+async fn declare_war(
+    app: tauri::AppHandle,
+    request: me_app::DeclareWarRequest,
+) -> Result<me_app::DeclareWarResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::declare_war(&data_dir, &request))
+        .await
+        .map_err(|error| format!("declare war task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Attack one rival-held district.
+#[tauri::command]
+async fn attack_district(
+    app: tauri::AppHandle,
+    request: me_app::AttackDistrictRequest,
+) -> Result<me_app::AttackDistrictResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::attack_district(&data_dir, &request))
+        .await
+        .map_err(|error| format!("attack district task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Offer a truce gift to a hostile rival.
+#[tauri::command]
+async fn offer_truce(
+    app: tauri::AppHandle,
+    request: me_app::OfferTruceRequest,
+) -> Result<me_app::OfferTruceResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::offer_truce(&data_dir, &request))
+        .await
+        .map_err(|error| format!("offer truce task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Demand tribute from a rival.
+#[tauri::command]
+async fn demand_tribute(
+    app: tauri::AppHandle,
+    request: me_app::DemandTributeRequest,
+) -> Result<me_app::DemandTributeResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::demand_tribute(&data_dir, &request))
+        .await
+        .map_err(|error| format!("demand tribute task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -499,7 +601,13 @@ fn main() {
             claim_district,
             district_detail,
             guard_district,
-            press_rival
+            press_rival,
+            hire_guard,
+            dismiss_guard,
+            declare_war,
+            attack_district,
+            offer_truce,
+            demand_tribute
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mafia Empire");

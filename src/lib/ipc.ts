@@ -260,6 +260,79 @@ export interface RivalView {
   lastRaidOutcomeLabel: string | null;
   lastRaidDistrictName: string | null;
   lastRaidReason: string | null;
+  atWar: boolean;
+  warState: "peace" | "war" | "truce" | string;
+  warStateLabel: string;
+  warDeclaredAtTick: number | null;
+  warDeclaredTimeLabel: string | null;
+  truceDaysLeft: number;
+  truceUntilTick: number | null;
+  truceCooldownDaysLeft: number;
+  tributeCooldownDaysLeft: number;
+  incomePenaltyLabel: string | null;
+  nextAction: string;
+  canDeclareWar: boolean;
+  declareWarBlockReason: string | null;
+  declareWarCostCents: number;
+  declareWarCostDisplay: string;
+  canOfferTruce: boolean;
+  offerTruceBlockReason: string | null;
+  truceGiftCents: number;
+  truceGiftDisplay: string;
+  truceDays: number;
+  canDemandTribute: boolean;
+  demandTributeBlockReason: string | null;
+  tributeAmountCents: number;
+  tributeAmountDisplay: string;
+  lastAttackTick: number | null;
+  lastAttackTimeLabel: string | null;
+  lastAttackOutcome: string | null;
+  lastAttackOutcomeLabel: string | null;
+  lastAttackDistrictName: string | null;
+  lastAttackReason: string | null;
+  lastAttackCostDisplay: string | null;
+}
+
+export interface GuardOptionView {
+  tier: number;
+  tierLabel: string;
+  defenseBonus: number;
+  wageCents: number;
+  wageDisplay: string;
+  hireCostCents: number;
+  hireCostDisplay: string;
+}
+
+export interface GuardOfficerView {
+  id: string;
+  name: string;
+  tier: number;
+  tierLabel: string;
+  defenseBonus: number;
+  wageCents: number;
+  wageDisplay: string;
+  hiredAtTick: number;
+  hiredTimeLabel: string;
+}
+
+export interface WarRecordView {
+  rivalId: string;
+  rivalName: string;
+  districtId: string;
+  districtName: string;
+  atTick: number;
+  timeLabel: string;
+  attacker: "player" | "rival" | "none" | string;
+  attackerLabel: string;
+  kind: string;
+  kindLabel: string;
+  outcome: string;
+  outcomeLabel: string;
+  attackScore: number;
+  defenseScore: number;
+  costCents: number;
+  costDisplay: string;
+  reason: string;
 }
 
 export interface ExposureView {
@@ -319,9 +392,11 @@ export interface TerritoryView {
     riskLabel: string;
     riskDetail: string;
     topThreatRivalName: string | null;
+    guardOptions: GuardOptionView[];
   }[];
   rivals: RivalView[];
   exposure: ExposureView[];
+  warLog: WarRecordView[];
 }
 
 export interface ClaimDistrictRequest {
@@ -384,6 +459,8 @@ export interface DistrictDetailView {
   historySummary: string;
   rivals: RivalView[];
   controllingRival: RivalView | null;
+  guardOfficers: GuardOfficerView[];
+  guardRosterSummary: string;
 }
 
 export interface GuardDistrictRequest {
@@ -401,11 +478,140 @@ export interface GuardDistrictNotice {
   defenseScore: number;
   guardWageCents: number;
   guardWageDisplay: string;
+  guardId: string;
+  guardName: string;
+  tier: number;
+  tierLabel: string;
+  hireCostCents: number;
+  hireCostDisplay: string;
   stateHash: string;
 }
 
 export interface GuardDistrictResult {
   notice: GuardDistrictNotice;
+  dashboard: DashboardView;
+}
+
+export interface HireGuardRequest {
+  districtId: string;
+  tier?: number | null;
+}
+
+export interface DismissGuardRequest {
+  guardId: string;
+}
+
+export interface DismissGuardNotice {
+  action: string;
+  guardId: string;
+  guardName: string;
+  districtId: string;
+  districtName: string;
+  title: string;
+  message: string;
+  guards: number;
+  maxGuards: number;
+  defenseScore: number;
+  stateHash: string;
+}
+
+export interface DismissGuardResult {
+  notice: DismissGuardNotice;
+  dashboard: DashboardView;
+}
+
+export interface DeclareWarRequest {
+  rivalId: string;
+}
+
+export interface DeclareWarNotice {
+  action: string;
+  rivalId: string;
+  rivalName: string;
+  title: string;
+  message: string;
+  costCents: number;
+  costDisplay: string;
+  stateHash: string;
+}
+
+export interface DeclareWarResult {
+  notice: DeclareWarNotice;
+  dashboard: DashboardView;
+}
+
+export interface AttackDistrictRequest {
+  districtId: string;
+}
+
+export interface AttackDistrictNotice {
+  action: string;
+  districtId: string;
+  districtName: string;
+  rivalId: string;
+  rivalName: string;
+  outcome: "repelled" | "softened" | "taken" | string;
+  outcomeLabel: string;
+  title: string;
+  message: string;
+  reason: string;
+  attackScore: number;
+  defenseScore: number;
+  costCents: number;
+  costDisplay: string;
+  stateHash: string;
+}
+
+export interface AttackDistrictResult {
+  notice: AttackDistrictNotice;
+  dashboard: DashboardView;
+}
+
+export interface OfferTruceRequest {
+  rivalId: string;
+}
+
+export interface OfferTruceNotice {
+  action: string;
+  rivalId: string;
+  rivalName: string;
+  accepted: boolean;
+  title: string;
+  message: string;
+  reason: string;
+  giftCents: number;
+  giftDisplay: string;
+  truceDaysLeft: number;
+  truceUntilTick: number | null;
+  cooldownDaysLeft: number;
+  stateHash: string;
+}
+
+export interface OfferTruceResult {
+  notice: OfferTruceNotice;
+  dashboard: DashboardView;
+}
+
+export interface DemandTributeRequest {
+  rivalId: string;
+}
+
+export interface DemandTributeNotice {
+  action: string;
+  rivalId: string;
+  rivalName: string;
+  accepted: boolean;
+  title: string;
+  message: string;
+  reason: string;
+  amountCents: number;
+  amountDisplay: string;
+  cooldownDaysLeft: number;
+  stateHash: string;
+}
+
+export interface DemandTributeResult {
+  notice: DemandTributeNotice;
   dashboard: DashboardView;
 }
 
@@ -1052,7 +1258,13 @@ type EngineCommand =
   | "claim_district"
   | "district_detail"
   | "guard_district"
-  | "press_rival";
+  | "press_rival"
+  | "hire_guard"
+  | "dismiss_guard"
+  | "declare_war"
+  | "attack_district"
+  | "offer_truce"
+  | "demand_tribute";
 
 interface EngineBridgePayload {
   command: EngineCommand;
@@ -1074,7 +1286,13 @@ interface EngineBridgePayload {
     | ClaimDistrictRequest
     | DistrictDetailRequest
     | GuardDistrictRequest
-    | PressRivalRequest;
+    | PressRivalRequest
+    | HireGuardRequest
+    | DismissGuardRequest
+    | DeclareWarRequest
+    | AttackDistrictRequest
+    | OfferTruceRequest
+    | DemandTributeRequest;
 }
 
 async function bridge<T>(payload: EngineBridgePayload): Promise<T> {
@@ -1302,6 +1520,48 @@ export function pressRival(request: PressRivalRequest): Promise<PressRivalResult
     return invoke<PressRivalResult>("press_rival", { request });
   }
   return bridge<PressRivalResult>({ command: "press_rival", request });
+}
+
+export function hireGuard(request: HireGuardRequest): Promise<GuardDistrictResult> {
+  if (isTauriRuntime()) {
+    return invoke<GuardDistrictResult>("hire_guard", { request });
+  }
+  return bridge<GuardDistrictResult>({ command: "hire_guard", request });
+}
+
+export function dismissGuard(request: DismissGuardRequest): Promise<DismissGuardResult> {
+  if (isTauriRuntime()) {
+    return invoke<DismissGuardResult>("dismiss_guard", { request });
+  }
+  return bridge<DismissGuardResult>({ command: "dismiss_guard", request });
+}
+
+export function declareWar(request: DeclareWarRequest): Promise<DeclareWarResult> {
+  if (isTauriRuntime()) {
+    return invoke<DeclareWarResult>("declare_war", { request });
+  }
+  return bridge<DeclareWarResult>({ command: "declare_war", request });
+}
+
+export function attackDistrict(request: AttackDistrictRequest): Promise<AttackDistrictResult> {
+  if (isTauriRuntime()) {
+    return invoke<AttackDistrictResult>("attack_district", { request });
+  }
+  return bridge<AttackDistrictResult>({ command: "attack_district", request });
+}
+
+export function offerTruce(request: OfferTruceRequest): Promise<OfferTruceResult> {
+  if (isTauriRuntime()) {
+    return invoke<OfferTruceResult>("offer_truce", { request });
+  }
+  return bridge<OfferTruceResult>({ command: "offer_truce", request });
+}
+
+export function demandTribute(request: DemandTributeRequest): Promise<DemandTributeResult> {
+  if (isTauriRuntime()) {
+    return invoke<DemandTributeResult>("demand_tribute", { request });
+  }
+  return bridge<DemandTributeResult>({ command: "demand_tribute", request });
 }
 
 /** Version and contract numbers of the running build. */
