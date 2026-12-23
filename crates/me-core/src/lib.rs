@@ -17,6 +17,7 @@ pub mod police;
 pub mod politics;
 pub mod property;
 pub mod ranks;
+pub mod rivals;
 pub mod rng;
 pub mod territory;
 pub mod time;
@@ -94,6 +95,12 @@ pub use property::{
 pub use ranks::{
     ALL_PERMISSIONS, ALL_RANKS, CriminalRank, Permission, has_permission, permissions_for,
     permissions_unlocked_at,
+};
+pub use rivals::{
+    CLAIM_SCORE_BORDERS_OWN, CLAIM_SCORE_MAX_EXTRA_BORDERS, CLAIM_SCORE_PER_EXTRA_BORDER,
+    CLAIM_SCORE_PLAYER_TARGET, CLAIM_SCORE_PREFERRED_TYPE, CLAIM_SCORE_PRESSED_PLAYER_TARGET,
+    RIVAL_PRESS_DAYS, RIVAL_STANCE_WINDOW_DAYS, RIVAL_STANCE_WINDOW_TICKS, RivalStance,
+    RivalTemperament, claim_cadence_days, days_until, recent_claim_count, stance_for,
 };
 pub use rng::{RngDomain, RngStream};
 pub use territory::{

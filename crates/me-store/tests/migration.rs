@@ -50,14 +50,14 @@ fn envelope() -> SaveEnvelope {
 }
 
 #[test]
-fn v1_database_migrates_to_v2_and_keeps_its_data() {
+fn v1_database_migrates_to_v3_and_keeps_its_data() {
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("world.db");
     let original = envelope();
     build_v1_database(&path, &original);
 
     let store = WorldStore::open(&path).expect("open migrates");
-    assert_eq!(store.schema_version().expect("version"), 2);
+    assert_eq!(store.schema_version().expect("version"), 3);
     assert_eq!(
         store.get_meta("world_id").expect("meta"),
         Some("world-v1".to_owned())
@@ -90,12 +90,12 @@ fn v1_database_migrates_to_v2_and_keeps_its_data() {
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM _migrations", [], |row| row.get(0))
         .expect("audit count");
-    assert_eq!(count, 2);
+    assert_eq!(count, 3);
     drop(store);
 
     // Opening again is a no-op migration and the new data persists.
     let reopened = WorldStore::open(&path).expect("reopen");
-    assert_eq!(reopened.schema_version().expect("version"), 2);
+    assert_eq!(reopened.schema_version().expect("version"), 3);
     assert_eq!(reopened.load("save-v1").expect("load"), original);
     assert_eq!(
         players::get_player(reopened.connection().expect("conn"), "p1")

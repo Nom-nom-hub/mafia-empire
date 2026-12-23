@@ -9,7 +9,6 @@ import {
   MapPin,
   RefreshCw,
   Shield,
-  Swords,
   TrendingUp,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -24,6 +23,7 @@ import {
 } from "../../lib/ipc";
 import { ClaimConfirmDialog } from "./ClaimConfirmDialog";
 import { DashboardTopNav } from "./DashboardTopNav";
+import { RivalCrest, RivalsPanel } from "./RivalsPanel";
 import { formatBpsPercent } from "./TerritoryPage";
 import { ResourceStrip } from "./ResourceStrip";
 import { useNotice } from "./useNotice";
@@ -270,7 +270,10 @@ export function DistrictDetailPage() {
                     {district.controlledByPlayer ? (
                       <Crown size={13} strokeWidth={2} className="text-gold" aria-hidden />
                     ) : rival ? (
-                      <Swords size={13} strokeWidth={2} className="text-crimson-bright" aria-hidden />
+                      <RivalCrest
+                        color={district.controllerCrestColor ?? detail.controllingRival?.crestColor ?? "#b22234"}
+                        size={13}
+                      />
                     ) : (
                       <Flag size={13} strokeWidth={2} className="text-ink-3" aria-hidden />
                     )}
@@ -297,6 +300,14 @@ export function DistrictDetailPage() {
                     style={{ width: `${Math.min(100, Math.max(0, controlPct))}%` }}
                   />
                 </div>
+                {detail.controllingRival ? (
+                  <p className="mt-2 text-[10.5px] leading-[14px] text-ink-3">
+                    <span className="font-semibold text-ink">{detail.controllingRival.name}</span> ·{" "}
+                    {detail.controllingRival.temperamentLabel} · prefers{" "}
+                    {detail.controllingRival.preferredDistrictTypeLabel} · {detail.controllingRival.stanceLabel} stance
+                    {detail.controllingRival.pressed ? " · pressed" : ""}. {detail.controllingRival.stanceDetail}
+                  </p>
+                ) : null}
               </div>
 
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-6">
@@ -510,6 +521,15 @@ export function DistrictDetailPage() {
                     {district.controllerName}
                   </dd>
                 </div>
+                {detail.controllingRival ? (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-ink-3">Rival stance</dt>
+                    <dd className="text-right font-semibold text-ink">
+                      {detail.controllingRival.stanceLabel}
+                      {detail.controllingRival.pressed ? " · pressed" : ""}
+                    </dd>
+                  </div>
+                ) : null}
                 <div className="flex justify-between gap-2">
                   <dt className="text-ink-3">Control share</dt>
                   <dd className="tabular font-semibold text-ink">{controlPct}%</dd>
@@ -537,6 +557,12 @@ export function DistrictDetailPage() {
                 </p>
               )}
             </section>
+
+            <RivalsPanel
+              rivals={detail.rivals}
+              highlightRivalId={detail.controllingRival?.id ?? null}
+              onOpenWars={() => navigate("/wars")}
+            />
 
             <section className="panel p-3.5" aria-label="District claim rules">
               <h2 className="flex items-center gap-1.5 text-[13px] font-bold text-gold">

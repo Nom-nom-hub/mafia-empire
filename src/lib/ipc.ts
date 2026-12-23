@@ -230,6 +230,29 @@ export interface PropertyView {
   purchaseDisplay: string;
 }
 
+export interface RivalView {
+  id: string;
+  templateId: string;
+  name: string;
+  crestColor: string;
+  temperament: string;
+  temperamentLabel: string;
+  preferredDistrictTypeLabel: string;
+  treasuryCents: number;
+  treasuryDisplay: string;
+  ownedDistrictIds: string[];
+  ownedDistrictNames: string[];
+  districtsHeld: number;
+  stance: string;
+  stanceLabel: string;
+  stanceDetail: string;
+  pressed: boolean;
+  pressedDaysLeft: number;
+  claimCadenceLabel: string;
+  canPress: boolean;
+  pressBlockReason: string | null;
+}
+
 export interface TerritoryView {
   shareBps: number;
   shareDisplay: string;
@@ -244,6 +267,8 @@ export interface TerritoryView {
     controlBps: number;
     controllerName: string;
     controlledByPlayer: boolean;
+    controllerRivalId: string | null;
+    controllerCrestColor: string | null;
     claimCostCents: number;
     claimCostDisplay: string;
     cityShareBps: number;
@@ -258,6 +283,7 @@ export interface TerritoryView {
     canClaim: boolean;
     claimBlockReason: string | null;
   }[];
+  rivals: RivalView[];
 }
 
 export interface ClaimDistrictRequest {
@@ -318,6 +344,28 @@ export interface DistrictDetailView {
   properties: DistrictPropertyView[];
   history: DistrictHistoryView[];
   historySummary: string;
+  rivals: RivalView[];
+  controllingRival: RivalView | null;
+}
+
+export interface PressRivalRequest {
+  rivalId: string;
+}
+
+export interface PressRivalNotice {
+  action: string;
+  rivalId: string;
+  rivalName: string;
+  title: string;
+  message: string;
+  pressedUntilTick: number;
+  pressedDays: number;
+  stateHash: string;
+}
+
+export interface PressRivalResult {
+  notice: PressRivalNotice;
+  dashboard: DashboardView;
 }
 
 export interface EventView {
@@ -941,7 +989,8 @@ type EngineCommand =
   | "lease_property"
   | "end_property_lease"
   | "claim_district"
-  | "district_detail";
+  | "district_detail"
+  | "press_rival";
 
 interface EngineBridgePayload {
   command: EngineCommand;
@@ -961,7 +1010,8 @@ interface EngineBridgePayload {
     | BuyPropertyRequest
     | PropertyActionRequest
     | ClaimDistrictRequest
-    | DistrictDetailRequest;
+    | DistrictDetailRequest
+    | PressRivalRequest;
 }
 
 async function bridge<T>(payload: EngineBridgePayload): Promise<T> {
@@ -1174,6 +1224,14 @@ export function districtDetail(request: DistrictDetailRequest): Promise<District
     return invoke<DistrictDetailView>("district_detail", { request });
   }
   return bridge<DistrictDetailView>({ command: "district_detail", request });
+}
+
+/** Press one rival crew: raises hostility and claim priority for a few days. */
+export function pressRival(request: PressRivalRequest): Promise<PressRivalResult> {
+  if (isTauriRuntime()) {
+    return invoke<PressRivalResult>("press_rival", { request });
+  }
+  return bridge<PressRivalResult>({ command: "press_rival", request });
 }
 
 /** Version and contract numbers of the running build. */

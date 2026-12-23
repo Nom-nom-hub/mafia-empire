@@ -208,7 +208,7 @@ fn fresh_database_has_every_table_and_no_foreign_key_violations() {
 }
 
 #[test]
-fn migration_audit_table_lists_both_migrations() {
+fn migration_audit_table_lists_all_migrations() {
     let dir = tempdir().expect("tempdir");
     let store = WorldStore::open(&dir.path().join("audit.db")).expect("open");
     let conn = store.connection().expect("conn");
@@ -219,5 +219,5 @@ fn migration_audit_table_lists_both_migrations() {
         let rows = stmt.query_map([], |row| row.get(0)).expect("query");
         rows.collect::<Result<Vec<_>, _>>().expect("collect")
     };
-    assert_eq!(versions, vec![1, 2]);
+    assert_eq!(versions, vec![1, 2, 3]);
 }

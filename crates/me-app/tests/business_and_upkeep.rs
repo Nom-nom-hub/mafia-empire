@@ -89,7 +89,7 @@ fn fresh_world_market_opens_property_and_business_choices() {
     let dir = tempfile::tempdir().expect("temp dir");
     new_world(dir.path());
 
-    // Twelve districts: home, rival and ten unclaimed districts cover every type.
+    // Twelve districts: home, five rival starters and six unclaimed districts cover every type.
     let DashboardState::Ready { dashboard, .. } = get_dashboard(dir.path()).expect("dashboard")
     else {
         panic!("expected ready dashboard");
@@ -109,7 +109,7 @@ fn fresh_world_market_opens_property_and_business_choices() {
         .iter()
         .filter(|d| d.controller_name == "Unclaimed")
         .count();
-    assert_eq!(unclaimed, 10);
+    assert_eq!(unclaimed, 6);
 
     // Property market: 5 of 12 open in a fresh world; the cheapest costs $9,000.
     let PropertiesScreen::Ready { market, owned, .. } =
@@ -738,14 +738,14 @@ fn helper_leaves_when_the_daily_wage_cannot_be_paid() {
 }
 
 #[test]
-fn payload_v7_upgrades_v2_to_v6_saves_and_keeps_their_legacy_hash() {
+fn payload_v8_upgrades_v2_to_v7_saves_and_keeps_their_legacy_hash() {
     let reference = tempfile::tempdir().expect("temp dir");
     new_world(reference.path());
     let reference_save = load_world(reference.path())
         .expect("load")
         .expect("world")
         .save;
-    assert_eq!(reference_save.payload_version, 7);
+    assert_eq!(reference_save.payload_version, 8);
     assert_eq!(
         reference_save.business_staff.get("biz-corner-bar"),
         Some(&4)
@@ -759,6 +759,7 @@ fn payload_v7_upgrades_v2_to_v6_saves_and_keeps_their_legacy_hash() {
         (4, ",\"businessStaff\":"),
         (5, ",\"businessRoleStaff\":"),
         (6, ",\"districtHistory\":"),
+        (7, ",\"rivalStates\":"),
     ];
     for (version, marker) in markers {
         let mut legacy = reference_save.clone();
@@ -798,7 +799,7 @@ fn payload_v7_upgrades_v2_to_v6_saves_and_keeps_their_legacy_hash() {
         let loaded = load_world(dir.path())
             .unwrap_or_else(|error| panic!("v{version} should load: {error}"))
             .expect("world exists");
-        assert_eq!(loaded.save.payload_version, 7, "v{version} upgraded");
+        assert_eq!(loaded.save.payload_version, 8, "v{version} upgraded");
         assert_eq!(
             loaded.save.business_staff.get("biz-corner-bar"),
             Some(&4),
@@ -823,7 +824,7 @@ fn payload_v7_upgrades_v2_to_v6_saves_and_keeps_their_legacy_hash() {
         assert_eq!(shop_roles.get("driver"), Some(&2));
         assert_eq!(
             loaded.load.state_hash, fresh_hash,
-            "v{version} upgrades to the same v7 state"
+            "v{version} upgrades to the same v8 state"
         );
         // With the legacy fields cut, no skills or helpers exist in v2/v3.
         if version <= 3 {

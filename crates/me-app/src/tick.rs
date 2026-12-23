@@ -260,6 +260,9 @@ fn apply_tick(conn: &Connection, save: &mut WorldSave, tick: u64) -> Result<Tick
         save.character.heat = decay_heat(save.character.heat, TICKS_PER_DAY, 0)
             .map_err(|error| WorldError::Content(format!("heat decay: {error}")))?;
         delta.heat_decayed = before_heat.saturating_sub(save.character.heat);
+        // Rival crews decide one claim for the new day. This runs inside the
+        // day boundary so offline catch-up and live ticks reach one state.
+        crate::rivals::run_rival_day(conn, save, tick)?;
     }
 
     // 4. World events end at their end tick.

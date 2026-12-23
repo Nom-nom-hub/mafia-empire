@@ -12,8 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use me_content::catalogue::{ADJACENCY_OPPORTUNITY_BONUS_BPS, ADJACENCY_OPPORTUNITY_BONUS_CAP_BPS};
 use me_content::kinds::{
-    AiOrgTemplateDef, AiPersonality, BusinessDef, BusinessRoleEffect, DistrictDef, EventDef,
-    OrgRankTemplateDef,
+    AiOrgTemplateDef, BusinessDef, BusinessRoleEffect, DistrictDef, DistrictType, EventDef,
+    OrgRankTemplateDef, RivalTemperament,
 };
 use me_content::seed_pack;
 use me_core::business::{BusinessIncomeInput, BusinessStatus, compute_business_income};
@@ -57,7 +57,7 @@ use crate::tick::{AdvanceInfo, advance_with_conn};
 /// Save id of the live world state inside the world database.
 pub const WORLD_SAVE_ID: &str = "current";
 /// Payload shape version of `WorldSave`.
-pub const WORLD_PAYLOAD_VERSION: u32 = 7;
+pub const WORLD_PAYLOAD_VERSION: u32 = 8;
 /// Oldest payload shape this build can still open (upgraded on load).
 pub const MIN_WORLD_PAYLOAD_VERSION: u32 = 2;
 /// Starting wallet stake, in cents ($75,000.00). The starter front is bought
@@ -255,6 +255,31 @@ pub struct WorldSave {
     /// Tick of the most recent district claim; one claim per tick.
     #[serde(default)]
     pub last_claim_tick: Option<u64>,
+    /// Dynamic rival state, one entry per AI organization, in template order.
+    #[serde(default)]
+    pub rival_states: Vec<RivalStateSave>,
+    /// Tick of the most recent rival claim; at most one rival claim per day.
+    #[serde(default)]
+    pub last_rival_claim_tick: Option<u64>,
+}
+
+/// One rival's saved colour, preferred type, holdings and short stance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RivalStateSave {
+    /// Matches `AiOrganizationSave.id`.
+    pub rival_id: String,
+    pub crest_color: String,
+    /// `DistrictType` as snake_case text.
+    pub preferred_district_type: String,
+    /// Districts this rival holds, in map order.
+    pub owned_district_ids: Vec<String>,
+    /// Ticks of recent claims by the player against or beside this rival.
+    pub player_claim_ticks: Vec<u64>,
+    /// Tick when an active press ends, if any.
+    pub pressed_until_tick: Option<u64>,
+    /// `neutral`, `wary` or `hostile`; derived from claims and press.
+    pub stance: String,
 }
 
 /// One recorded district control change.
@@ -748,6 +773,35 @@ pub struct TerritoryView {
     pub total_districts: u32,
     pub summary: String,
     pub districts: Vec<DistrictView>,
+    pub rivals: Vec<RivalView>,
+}
+
+/// One rival crew with colour, temperament, holdings, cash and stance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RivalView {
+    pub id: String,
+    pub template_id: String,
+    pub name: String,
+    pub crest_color: String,
+    /// `aggressive`, `cautious`, `commercial` or `territorial`.
+    pub temperament: String,
+    pub temperament_label: String,
+    pub preferred_district_type_label: String,
+    pub treasury_cents: i64,
+    pub treasury_display: String,
+    pub owned_district_ids: Vec<String>,
+    pub owned_district_names: Vec<String>,
+    pub districts_held: u32,
+    /// `neutral`, `wary` or `hostile`.
+    pub stance: String,
+    pub stance_label: String,
+    pub stance_detail: String,
+    pub pressed: bool,
+    pub pressed_days_left: u32,
+    pub claim_cadence_label: String,
+    pub can_press: bool,
+    pub press_block_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -760,6 +814,10 @@ pub struct DistrictView {
     pub control_bps: i32,
     pub controller_name: String,
     pub controlled_by_player: bool,
+    /// Rival organization id when a rival crew controls the district.
+    pub controller_rival_id: Option<String>,
+    /// Crest colour of the rival that controls the district, when any.
+    pub controller_crest_color: Option<String>,
     pub claim_cost_cents: i64,
     pub claim_cost_display: String,
     pub city_share_bps: i32,
@@ -921,12 +979,41 @@ fn scope_label(scope: me_content::kinds::EventScope) -> &'static str {
     }
 }
 
-fn personality_id(personality: AiPersonality) -> &'static str {
-    match personality {
-        AiPersonality::Aggressive => "aggressive",
-        AiPersonality::Cautious => "cautious",
-        AiPersonality::Greedy => "greedy",
-        AiPersonality::Political => "political",
+fn personality_id(temperament: RivalTemperament) -> &'static str {
+    temperament.id()
+}
+
+fn district_type_id(district_type: DistrictType) -> &'static str {
+    match district_type {
+        DistrictType::Docks => "docks",
+        DistrictType::Downtown => "downtown",
+        DistrictType::Industrial => "industrial",
+        DistrictType::Suburb => "suburb",
+        DistrictType::OldTown => "old_town",
+        DistrictType::Financial => "financial",
+        DistrictType::Nightlife => "nightlife",
+        DistrictType::Residential => "residential",
+        DistrictType::Campus => "campus",
+        DistrictType::Airport => "airport",
+        DistrictType::Parklands => "parklands",
+        DistrictType::Undercity => "undercity",
+    }
+}
+
+pub(crate) fn district_type_label(district_type: DistrictType) -> &'static str {
+    match district_type {
+        DistrictType::Docks => "Docks",
+        DistrictType::Downtown => "Downtown",
+        DistrictType::Industrial => "Industrial",
+        DistrictType::Suburb => "Suburb",
+        DistrictType::OldTown => "Old Town",
+        DistrictType::Financial => "Financial",
+        DistrictType::Nightlife => "Nightlife",
+        DistrictType::Residential => "Residential",
+        DistrictType::Campus => "Campus",
+        DistrictType::Airport => "Airport",
+        DistrictType::Parklands => "Parklands",
+        DistrictType::Undercity => "Undercity",
     }
 }
 
@@ -1812,13 +1899,41 @@ fn create_solo_world_inner(
             },
         )?;
 
-        // Districts from the content pack: the home district, the rival district
-        // and every other district of the city as unclaimed ground.
+        // Each rival template starts in a district of its preferred type.
+        let mut used_starter_districts: Vec<String> = vec![home.id.clone()];
+        let mut rival_starter_ids: Vec<String> = Vec::new();
+        for template in &pack.ai_org_templates {
+            let starter = pack
+                .districts
+                .iter()
+                .find(|def| {
+                    def.city_id == CITY_ID
+                        && def.district_type == template.preferred_district_type
+                        && !used_starter_districts.contains(&def.id)
+                })
+                .or_else(|| {
+                    pack.districts.iter().find(|def| {
+                        def.city_id == CITY_ID && !used_starter_districts.contains(&def.id)
+                    })
+                })
+                .map(|def| def.id.clone())
+                .unwrap_or_default();
+            if !starter.is_empty() {
+                used_starter_districts.push(starter.clone());
+            }
+            rival_starter_ids.push(starter);
+        }
+
+        // Districts from the content pack: the home district, one starting
+        // district per rival crew and every other district as unclaimed ground.
         let mut districts: Vec<DistrictSave> = Vec::new();
         for def in &pack.districts {
             if def.city_id != CITY_ID {
                 continue;
             }
+            let rival_index = rival_starter_ids
+                .iter()
+                .position(|starter| !starter.is_empty() && starter == &def.id);
             let (controller_type, controller_org_id, controller_name, control_bps) =
                 if def.id == home.id {
                     (
@@ -1827,8 +1942,17 @@ fn create_solo_world_inner(
                         org_name.clone(),
                         5_000,
                     )
-                } else if def.id == rival_district.id {
-                    ("ai".to_owned(), None, String::new(), 6_500)
+                } else if let Some(index) = rival_index {
+                    let template = pack
+                        .ai_org_templates
+                        .get(index)
+                        .ok_or_else(|| WorldError::Content("rival template missing".to_owned()))?;
+                    (
+                        "ai".to_owned(),
+                        Some(format!("ai-org-{}", index + 1)),
+                        template.name.clone(),
+                        6_500,
+                    )
                 } else {
                     ("none".to_owned(), None, "Unclaimed".to_owned(), 0)
                 };
@@ -1952,24 +2076,49 @@ fn create_solo_world_inner(
             acquired_tick: tick,
         });
 
-        // AI organizations from the content pack.
+        // AI organizations from the content pack, each in its starter district.
         for (index, template) in pack.ai_org_templates.iter().enumerate() {
-            let ai = seed_ai_org(conn, &mut tx, template, index, tick, &pack, &rival_district)?;
+            let starter_id = rival_starter_ids
+                .get(index)
+                .map(String::as_str)
+                .unwrap_or("");
+            let starter = pack
+                .districts
+                .iter()
+                .find(|def| def.id == starter_id)
+                .unwrap_or(&rival_district);
+            let ai = seed_ai_org(conn, &mut tx, template, index, tick, &pack, starter)?;
             if let Some(save) = ai {
                 ai_organizations.push(save);
             }
         }
 
+        // Rival state: colour, preferred type, holdings and stance.
+        let mut rival_states: Vec<RivalStateSave> = Vec::new();
+        for (index, template) in pack.ai_org_templates.iter().enumerate() {
+            let rival_id = format!("ai-org-{}", index + 1);
+            let owned_district_ids: Vec<String> = districts
+                .iter()
+                .filter(|district| {
+                    district.controller_type == "ai"
+                        && district.controller_org_id.as_deref() == Some(rival_id.as_str())
+                })
+                .map(|district| district.district_id.clone())
+                .collect();
+            rival_states.push(RivalStateSave {
+                rival_id,
+                crest_color: template.crest_color.clone(),
+                preferred_district_type: district_type_id(template.preferred_district_type)
+                    .to_owned(),
+                owned_district_ids,
+                player_claim_ticks: Vec::new(),
+                pressed_until_tick: None,
+                stance: "neutral".to_owned(),
+            });
+        }
+
         // Districts rows.
-        let rival_name = ai_organizations
-            .first()
-            .map(|ai| ai.name.clone())
-            .unwrap_or_else(|| "Rival crew".to_owned());
-        for district in &mut districts {
-            if district.controller_type == "ai" {
-                district.controller_name = rival_name.clone();
-                district.controller_org_id = ai_organizations.first().map(|ai| ai.id.clone());
-            }
+        for district in &districts {
             upsert_district(
                 conn,
                 &DistrictRow {
@@ -2054,7 +2203,12 @@ fn create_solo_world_inner(
             "Crew front opened",
             &format!("{} now runs from {}.", shop_def.name, rival_district.name),
         ));
-        if let Some(ai) = ai_organizations.first() {
+        for ai in &ai_organizations {
+            let held = districts
+                .iter()
+                .find(|d| d.controller_org_id.as_deref() == Some(ai.id.as_str()))
+                .map(|d| d.name.clone())
+                .unwrap_or_else(|| "the city".to_owned());
             activity_feed.push(activity(
                 &mut next_activity_number,
                 tick_for_activity,
@@ -2062,10 +2216,7 @@ fn create_solo_world_inner(
                 "swords",
                 "purple",
                 "Rival crew spotted",
-                &format!(
-                    "{} holds {} and watches every crate.",
-                    ai.name, rival_district.name
-                ),
+                &format!("{} holds {} and watches every move.", ai.name, held),
             ));
         }
         for event in &events {
@@ -2170,6 +2321,8 @@ fn create_solo_world_inner(
             property_leases: BTreeMap::new(),
             district_history: Vec::new(),
             last_claim_tick: None,
+            rival_states,
+            last_rival_claim_tick: None,
         };
 
         let _hash = write_world(&store, &save, conn)?;
@@ -2240,7 +2393,7 @@ fn seed_ai_org(
     index: usize,
     tick: u64,
     pack: &me_content::kinds::ContentPack,
-    rival_district: &DistrictDef,
+    home_district: &DistrictDef,
 ) -> Result<Option<AiOrganizationSave>, AppError> {
     let Some(rank_template) = pack.org_rank_templates.first() else {
         return Ok(None);
@@ -2286,11 +2439,11 @@ fn seed_ai_org(
         ],
     )
     .map_err(me_store::StoreError::from)?;
-    let (aggression, caution, greed, political_bias) = match template.personality {
-        AiPersonality::Aggressive => (85, 25, 55, 30),
-        AiPersonality::Cautious => (30, 80, 50, 40),
-        AiPersonality::Greedy => (55, 45, 85, 30),
-        AiPersonality::Political => (35, 55, 45, 85),
+    let (aggression, caution, greed, political_bias) = match template.temperament {
+        RivalTemperament::Aggressive => (85, 25, 55, 30),
+        RivalTemperament::Cautious => (30, 80, 50, 40),
+        RivalTemperament::Commercial => (55, 45, 85, 30),
+        RivalTemperament::Territorial => (35, 55, 45, 85),
     };
     conn.execute(
         "INSERT INTO ai_orgs (
@@ -2298,7 +2451,7 @@ fn seed_ai_org(
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         rusqlite::params![
             org_id,
-            personality_id(template.personality),
+            personality_id(template.temperament),
             template.home_city,
             aggression,
             caution,
@@ -2356,7 +2509,7 @@ fn seed_ai_org(
                     owner_type: "org".to_owned(),
                     owner_id: org_id.clone(),
                     city_id: template.home_city.clone(),
-                    district_id: rival_district.id.clone(),
+                    district_id: home_district.id.clone(),
                     name: def.name.clone(),
                     purchase_cents: cost,
                     created_tick: i64::try_from(tick).unwrap_or(i64::MAX),
@@ -2374,7 +2527,7 @@ fn seed_ai_org(
                     owner_type: "org".to_owned(),
                     owner_id: org_id.clone(),
                     city_id: template.home_city.clone(),
-                    district_id: rival_district.id.clone(),
+                    district_id: home_district.id.clone(),
                     name: "Dock Office".to_owned(),
                     purchase_cents: 0,
                     created_tick: i64::try_from(tick).unwrap_or(i64::MAX),
@@ -2393,7 +2546,7 @@ fn seed_ai_org(
         id: org_id,
         template_id: template.id.clone(),
         name: template.name.clone(),
-        personality: personality_id(template.personality).to_owned(),
+        personality: personality_id(template.temperament).to_owned(),
         home_city_id: template.home_city.clone(),
         leader_name,
         treasury_cents,
@@ -2491,6 +2644,7 @@ pub(crate) fn legacy_strip_marker(payload_version: u32) -> Option<&'static str> 
         4 => Some(",\"businessStaff\":"),
         5 => Some(",\"businessRoleStaff\":"),
         6 => Some(",\"districtHistory\":"),
+        7 => Some(",\"rivalStates\":"),
         _ => None,
     }
 }
@@ -2535,6 +2689,7 @@ fn parse_saved_world(
     }
     save.payload_version = WORLD_PAYLOAD_VERSION;
     upgrade_business_staff(&mut save)?;
+    crate::rivals::upgrade_rivals(&mut save);
     let upgraded_hash = hash_canonical(&save)
         .map_err(|error| WorldError::Content(error.to_string()))?
         .to_hex();
@@ -3015,6 +3170,12 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 control_bps: d.control_bps,
                 controller_name: d.controller_name.clone(),
                 controlled_by_player: d.controller_type == "org",
+                controller_rival_id: if d.controller_type == "ai" {
+                    d.controller_org_id.clone()
+                } else {
+                    None
+                },
+                controller_crest_color: crate::rivals::controller_crest_color(save, &pack, d),
                 claim_cost_cents: def.map(|def| def.claim_cost_cents).unwrap_or(0),
                 claim_cost_display: format_cents(def.map(|def| def.claim_cost_cents).unwrap_or(0)),
                 city_share_bps: share,
@@ -3036,6 +3197,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
             }
         })
         .collect();
+    let rivals = crate::rivals::rival_views(save, &pack);
     let territory = TerritoryView {
         share_bps,
         share_display: {
@@ -3048,6 +3210,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
             "Your crew controls {controlled} of {total_districts} districts in {info_city}. The rest are held by rivals or unclaimed."
         ),
         districts,
+        rivals,
     };
 
     // Events and activity, driven by the world clock.

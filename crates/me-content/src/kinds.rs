@@ -556,27 +556,26 @@ pub struct OrgRankTemplateDef {
     pub ranks: Vec<OrgRankDef>,
 }
 
-/// Personality of an AI organization.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AiPersonality {
-    Aggressive,
-    Cautious,
-    Greedy,
-    Political,
-}
+pub use me_core::rivals::RivalTemperament;
 
-/// A pre-built AI organization template. Full pack: 8 templates.
+/// A pre-built AI organization template. Full pack: 8 templates; the seed
+/// pack authors 5 rival organizations for Vesper Bay.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AiOrgTemplateDef {
     pub id: String,
     pub name: String,
     pub description: String,
-    pub personality: AiPersonality,
+    /// Aggressive, cautious, commercial or territorial.
+    pub temperament: RivalTemperament,
+    /// Crest colour as `#rrggbb`, shown on the map and rival panels.
+    pub crest_color: String,
     /// Home city id.
     pub home_city: String,
+    /// Starting cash pool, in cents, held in the crew treasury.
     pub starting_cash_cents: i64,
+    /// District type the rival prefers to claim.
+    pub preferred_district_type: DistrictType,
     /// Industries it prefers to buy into (at least one, no duplicates).
     pub preferred_industries: Vec<Industry>,
 }

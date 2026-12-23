@@ -434,6 +434,23 @@ async fn district_detail(
         .map_err(|error| error.to_string())
 }
 
+/// Press one rival crew for a few days.
+#[tauri::command]
+async fn press_rival(
+    app: tauri::AppHandle,
+    request: me_app::PressRivalRequest,
+) -> Result<me_app::PressRivalResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::press_rival(&data_dir, &request))
+        .await
+        .map_err(|error| format!("press rival task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -463,7 +480,8 @@ fn main() {
             lease_property,
             end_property_lease,
             claim_district,
-            district_detail
+            district_detail,
+            press_rival
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mafia Empire");

@@ -1105,6 +1105,16 @@ fn validate_ai_org_template(
             format!("unknown city '{}'", template.home_city),
         ));
     }
+    let color = &template.crest_color;
+    if color.len() != 7
+        || !color.starts_with('#')
+        || !color[1..].chars().all(|c| c.is_ascii_hexdigit())
+    {
+        issues.push(ContentIssue::new(
+            format!("{base}.crest_color"),
+            "crest colour must be a hex colour like #b22234",
+        ));
+    }
     check_range(
         format!("{base}.starting_cash_cents"),
         template.starting_cash_cents,

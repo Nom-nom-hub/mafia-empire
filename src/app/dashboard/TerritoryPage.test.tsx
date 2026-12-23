@@ -37,11 +37,25 @@ function claimedHarborDashboard(): DashboardView {
               ...district,
               controllerName: "Vito Moretti Family",
               controlledByPlayer: true,
+              controllerRivalId: null,
+              controllerCrestColor: null,
               controlBps: 10_000,
               canClaim: false,
               claimBlockReason: "Your crew already controls Harbor Row.",
             }
           : district,
+      ),
+      rivals: base.territory.rivals.map((rival) =>
+        rival.id === "ai-org-1"
+          ? {
+              ...rival,
+              ownedDistrictIds: [],
+              ownedDistrictNames: [],
+              districtsHeld: 0,
+              treasuryCents: rival.treasuryCents - 4_500_000,
+              treasuryDisplay: "$117,000.00",
+            }
+          : rival,
       ),
     },
   });
@@ -85,6 +99,17 @@ describe("TerritoryPage city map", () => {
     expect(within(harbor).getByText("11.0%")).toBeInTheDocument();
     expect(within(harbor).getByText("+2.5%")).toBeInTheDocument();
     expect(within(harbor).getByRole("button", { name: "Claim · $45,000.00" })).toBeEnabled();
+    expect(within(harbor).getByText("Cautious")).toBeInTheDocument();
+    expect(within(harbor).getByText("Neutral stance")).toBeInTheDocument();
+
+    const rivals = screen.getByRole("region", { name: "Rivals" });
+    expect(within(rivals).getByRole("listitem", { name: "Rival: Vesper Dockers" })).toBeInTheDocument();
+    expect(within(rivals).getByRole("listitem", { name: "Rival: Crimson Court" })).toBeInTheDocument();
+    expect(within(rivals).getByRole("listitem", { name: "Rival: Greenbelt Ring" })).toBeInTheDocument();
+    expect(within(rivals).getAllByText("Cautious").length).toBeGreaterThan(0);
+    expect(within(rivals).getByText("Aggressive")).toBeInTheDocument();
+    expect(within(rivals).getByRole("button", { name: "Open Wars" })).toBeInTheDocument();
+    expect(within(rivals).getAllByRole("listitem")).toHaveLength(5);
   });
 
   it("claims a district after a confirm dialog that states the cost", async () => {

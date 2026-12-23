@@ -18,8 +18,10 @@ import {
   type ClaimDistrictResult,
   type DashboardState,
   type DashboardView,
+  type RivalView,
 } from "../../lib/ipc";
 import { ClaimConfirmDialog } from "./ClaimConfirmDialog";
+import { RivalCrest, RivalsPanel } from "./RivalsPanel";
 import { DashboardTopNav } from "./DashboardTopNav";
 import { ResourceStrip } from "./ResourceStrip";
 import { useNotice } from "./useNotice";
@@ -46,10 +48,12 @@ function StatTile({ label, value, valueClass, hint }: { label: string; value: st
 
 function DistrictTile({
   district,
+  controllingRival,
   onDetails,
   onClaim,
 }: {
   district: District;
+  controllingRival?: RivalView;
   onDetails: () => void;
   onClaim: () => void;
 }) {
@@ -103,7 +107,12 @@ function DistrictTile({
           {district.controlledByPlayer ? (
             <Crown size={17} strokeWidth={1.75} aria-hidden />
           ) : rival ? (
-            <Swords size={17} strokeWidth={1.75} aria-hidden />
+            <Swords
+              size={18}
+              strokeWidth={1.75}
+              style={{ color: district.controllerCrestColor ?? controllingRival?.crestColor ?? "#b22234" }}
+              aria-hidden
+            />
           ) : (
             <Flag size={17} strokeWidth={1.75} aria-hidden />
           )}
@@ -113,11 +122,37 @@ function DistrictTile({
       <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[16px] text-ink-2">{district.description}</p>
 
       <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px]">
-        <span className="min-w-0 truncate font-semibold text-ink">
-          {district.controllerName}
+        <span className="flex min-w-0 items-center gap-1.5 font-semibold text-ink">
+          {rival ? (
+            <RivalCrest color={district.controllerCrestColor ?? controllingRival?.crestColor ?? "#b22234"} size={11} />
+          ) : null}
+          <span className="truncate">{district.controllerName}</span>
         </span>
         <span className="tabular shrink-0 font-bold text-gold">{controlPct}%</span>
       </div>
+      {rival && controllingRival ? (
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] leading-[13px] text-ink-3">
+          <span>{controllingRival.temperamentLabel}</span>
+          <span aria-hidden>·</span>
+          <span
+            className={
+              controllingRival.stance === "hostile"
+                ? "font-semibold text-crimson-text"
+                : controllingRival.stance === "wary"
+                  ? "font-semibold text-gold"
+                  : ""
+            }
+          >
+            {controllingRival.stanceLabel} stance
+          </span>
+          {controllingRival.pressed ? (
+            <>
+              <span aria-hidden>·</span>
+              <span className="font-semibold text-crimson-text">Pressed</span>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       <div
         className="mt-1 h-[7px] overflow-hidden rounded-full border border-line-subtle bg-inset"
         aria-label={`${district.name} control share`}
@@ -312,6 +347,7 @@ export function TerritoryPage() {
   const { dashboard: view } = state;
   const { territory } = view;
   const districts = territory.districts;
+  const rivals = territory.rivals;
   const playerDistricts = districts.filter((district) => district.controlledByPlayer);
   const unclaimed = districts.filter((district) => district.controllerName === "Unclaimed").length;
   const rivalDistricts = districts.length - playerDistricts.length - unclaimed;
@@ -388,6 +424,11 @@ export function TerritoryPage() {
                   <DistrictTile
                     key={district.id}
                     district={district}
+                    controllingRival={
+                      district.controllerRivalId
+                        ? rivals.find((rival) => rival.id === district.controllerRivalId)
+                        : undefined
+                    }
                     onDetails={() => navigate(`/territory/${district.id}`)}
                     onClaim={() => openClaim(district)}
                   />
@@ -429,6 +470,8 @@ export function TerritoryPage() {
               </div>
             </section>
 
+            <RivalsPanel rivals={rivals} onOpenWars={() => navigate("/wars")} />
+
             <section className="panel p-3.5" aria-label="Map legend">
               <h2 className="text-[13px] font-bold text-gold">Legend</h2>
               <div className="mt-2 space-y-1.5">
@@ -438,6 +481,9 @@ export function TerritoryPage() {
                 <LegendRow swatch="border-gold-line bg-[rgba(210,165,72,0.10)]" label="Gold frame: claim cost and city share" />
                 <LegendRow swatch="border-cash bg-[rgba(80,190,120,0.22)]" label="Cash: claim cost and income" />
               </div>
+              <p className="mt-1.5 text-[10.5px] leading-[14px] text-ink-3">
+                Each rival has its own crest colour on the tiles and in the Rivals panel.
+              </p>
             </section>
 
             <section className="panel p-3.5" aria-label="Districts held">

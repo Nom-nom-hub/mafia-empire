@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as ipc from "../../lib/ipc";
 import type { ClaimDistrictResult, DashboardView, DistrictDetailView } from "../../lib/ipc";
 import { DistrictDetailPage } from "./DistrictDetailPage";
-import { dashboardView, readyState } from "./testFixtures";
+import { dashboardView, readyState, rivalsFixture } from "./testFixtures";
 
 vi.mock("../../lib/ipc", () => ({
   dashboard: vi.fn(),
@@ -74,6 +74,8 @@ function initialDetail(): DistrictDetailView {
       },
     ],
     historySummary: "1 control change recorded.",
+    rivals: rivalsFixture(),
+    controllingRival: rivalsFixture()[0] ?? null,
   };
 }
 
@@ -91,11 +93,18 @@ function claimedHarborDashboard(): DashboardView {
               ...district,
               controllerName: "Vito Moretti Family",
               controlledByPlayer: true,
+              controllerRivalId: null,
+              controllerCrestColor: null,
               controlBps: 10_000,
               canClaim: false,
               claimBlockReason: "Your crew already controls Harbor Row.",
             }
           : district,
+      ),
+      rivals: base.territory.rivals.map((rival) =>
+        rival.id === "ai-org-1"
+          ? { ...rival, ownedDistrictIds: [], ownedDistrictNames: [], districtsHeld: 0 }
+          : rival,
       ),
     },
     counts: { ...base.counts },
@@ -112,10 +121,16 @@ function claimedDetail(): DistrictDetailView {
       ...harborDistrict(),
       controllerName: "Vito Moretti Family",
       controlledByPlayer: true,
+      controllerRivalId: null,
+      controllerCrestColor: null,
       controlBps: 10_000,
       canClaim: false,
       claimBlockReason: "Your crew already controls Harbor Row.",
     },
+    rivals: detail.rivals.map((rival) =>
+      rival.id === "ai-org-1" ? { ...rival, ownedDistrictIds: [], ownedDistrictNames: [], districtsHeld: 0 } : rival,
+    ),
+    controllingRival: null,
     history: [
       {
         atTick: 28_080_001,
@@ -166,6 +181,16 @@ describe("DistrictDetailPage", () => {
     expect(within(history).getByText("Vesper Dockers → Vito Moretti Family")).toBeInTheDocument();
     expect(within(history).getByText("Claim paid $45,000.00 · tick 28080000")).toBeInTheDocument();
     expect(within(history).getByText("1 control change recorded.")).toBeInTheDocument();
+
+    // Rival ownership, stance and compact Rivals panel.
+    expect(screen.getByText(/Cautious · prefers Docks · Neutral stance/)).toBeInTheDocument();
+    expect(screen.getByText("Rival stance")).toBeInTheDocument();
+    const rivals = screen.getByRole("region", { name: "Rivals" });
+    expect(within(rivals).getAllByRole("listitem")).toHaveLength(5);
+    const dockers = within(rivals).getByRole("listitem", { name: "Rival: Vesper Dockers" });
+    expect(within(dockers).getByText("Cautious")).toBeInTheDocument();
+    expect(within(dockers).getByText("Neutral")).toBeInTheDocument();
+    expect(within(rivals).getByRole("button", { name: "Open Wars" })).toBeInTheDocument();
   });
 
   it("claims from the detail screen after a confirm dialog and refreshes history", async () => {

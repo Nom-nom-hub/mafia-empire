@@ -20,8 +20,8 @@ use crate::ledger_ops::{
 };
 use crate::proof::AppError;
 use crate::world::{
-    CITY_ACCOUNT, DashboardView, DistrictHistorySave, DistrictView, LoadedWorld, WorldError,
-    WorldSave, build_dashboard, business_net_with_roles, claim_block_reason,
+    CITY_ACCOUNT, DashboardView, DistrictHistorySave, DistrictView, LoadedWorld, RivalView,
+    WorldError, WorldSave, build_dashboard, business_net_with_roles, claim_block_reason,
     district_opportunity_with_adjacency, format_ago, format_cents, load_and_advance, rank_display,
     role_counts_for,
 };
@@ -119,6 +119,10 @@ pub struct DistrictDetailView {
     pub properties: Vec<DistrictPropertyView>,
     pub history: Vec<DistrictHistoryView>,
     pub history_summary: String,
+    /// All rival crews with colour, holdings and stance.
+    pub rivals: Vec<RivalView>,
+    /// The rival crew that holds this district, when a rival holds it.
+    pub controlling_rival: Option<RivalView>,
 }
 
 // ---------------------------------------------------------------------------
@@ -263,12 +267,24 @@ pub(crate) fn detail_from_loaded(
         )
     };
 
+    let rivals = dashboard.territory.rivals.clone();
+    let controlling_rival = if saved.controller_type == "ai" {
+        saved
+            .controller_org_id
+            .as_deref()
+            .and_then(|id| rivals.iter().find(|rival| rival.id == id).cloned())
+    } else {
+        None
+    };
+
     Ok(DistrictDetailView {
         district,
         businesses,
         properties,
         history,
         history_summary,
+        rivals,
+        controlling_rival,
     })
 }
 
@@ -360,11 +376,18 @@ fn claim_inner(
         None => (save.character.id.clone(), save.character.name.clone()),
     };
     let from_controller = save.districts[index].controller_name.clone();
+    let previous_rival_id = if save.districts[index].controller_type == "ai" {
+        save.districts[index].controller_org_id.clone()
+    } else {
+        None
+    };
     save.districts[index].controller_type = "org".to_owned();
     save.districts[index].controller_org_id = Some(org_id.clone());
     save.districts[index].controller_name = org_name.clone();
     save.districts[index].control_bps = me_core::territory::CONTROL_FULL_BPS;
     save.last_claim_tick = Some(tick);
+    crate::rivals::record_player_claim(save, tick, previous_rival_id.as_deref(), &def.adjacent);
+    crate::rivals::sync_rival_holdings(save);
 
     // Refresh stored daily income so businesses in newly adjacent districts
     // show and earn the live opportunity bonus.

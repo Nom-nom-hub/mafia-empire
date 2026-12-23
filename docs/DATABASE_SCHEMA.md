@@ -1,6 +1,6 @@
 # Database Schema (SQLite)
 
-Status: Implemented in `crates/me-store` as schema v2 (`migrations/world/0002_game.sql`) from Phase 2.
+Status: Implemented in `crates/me-store` as schema v3 (`migrations/world/0001_init.sql`, `0002_game.sql`, `0003_rival_temperament.sql`) from Phase 10.
 Column lists are the contract; exact SQL types are in that migration. The profile
 database (section 3) is not implemented yet.
 
@@ -160,7 +160,7 @@ Conventions:
 
 | Table | Columns | Notes |
 | --- | --- | --- |
-| `ai_orgs` | `org_id TEXT PK FK organizations, personality TEXT, goal_json TEXT, memory_json TEXT, home_city_id TEXT, aggression INTEGER, caution INTEGER, greed INTEGER, political_bias INTEGER, next_action_tick INTEGER` | Real state for AI organizations; shared tables (org_members, businesses, battles) hold their assets |
+| `ai_orgs` | `org_id TEXT PK FK organizations, personality TEXT CHECK IN (aggressive, cautious, commercial, territorial), goal_json TEXT, memory_json TEXT, home_city_id TEXT, aggression INTEGER, caution INTEGER, greed INTEGER, political_bias INTEGER, next_action_tick INTEGER` | Real state for AI organizations; shared tables (org_members, businesses, battles) hold their assets. Schema v3 maps legacy `greedy` to `commercial` and `political` to `territorial` |
 | `ai_characters` | `id TEXT PK, org_id TEXT, name TEXT, attributes_json TEXT, rank_id TEXT, city_id TEXT, health INTEGER, status TEXT` | Leaders and officers of AI orgs can be targets |
 | `world_events` | `id INTEGER PK AUTOINCREMENT, event_def_id TEXT, scope TEXT (world/city/district/org/character), scope_id TEXT NULL, started_tick INTEGER, ends_tick INTEGER NULL, status TEXT (active/ended), effects_json TEXT, choice_json TEXT NULL, source TEXT (sim/player/admin)` | Instance of a content event |
 | `event_modifiers` | `id INTEGER PK AUTOINCREMENT, world_event_id INTEGER, target_type TEXT, target_id TEXT, modifier_key TEXT, value_bps INTEGER, starts_tick INTEGER, ends_tick INTEGER` | Lasting effects on prices, crime chance, security, etc. |

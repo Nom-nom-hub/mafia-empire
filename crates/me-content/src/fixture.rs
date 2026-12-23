@@ -244,16 +244,68 @@ pub fn seed_pack() -> ContentPack {
             description: "Ten ranks from Associate to a fixed Leader.".to_owned(),
             ranks: seed_org_ranks(),
         }],
-        ai_org_templates: vec![AiOrgTemplateDef {
-            id: "vesper_dockers".to_owned(),
-            name: "Vesper Dockers".to_owned(),
-            description: "Old dock hands who protect their waterfront and count every crate."
-                .to_owned(),
-            personality: AiPersonality::Cautious,
-            home_city: "vesper_bay".to_owned(),
-            starting_cash_cents: 15_000_000,
-            preferred_industries: vec![Industry::Logistics, Industry::Contraband],
-        }],
+        ai_org_templates: vec![
+            AiOrgTemplateDef {
+                id: "vesper_dockers".to_owned(),
+                name: "Vesper Dockers".to_owned(),
+                description: "Old dock hands who protect their waterfront and count every crate."
+                    .to_owned(),
+                temperament: RivalTemperament::Cautious,
+                crest_color: "#b22234".to_owned(),
+                home_city: "vesper_bay".to_owned(),
+                starting_cash_cents: 18_000_000,
+                preferred_district_type: DistrictType::Docks,
+                preferred_industries: vec![Industry::Logistics, Industry::Contraband],
+            },
+            AiOrgTemplateDef {
+                id: "crimson_court".to_owned(),
+                name: "Crimson Court".to_owned(),
+                description: "Loud, fast and always ready to take the next block before dawn."
+                    .to_owned(),
+                temperament: RivalTemperament::Aggressive,
+                crest_color: "#d2a548".to_owned(),
+                home_city: "vesper_bay".to_owned(),
+                starting_cash_cents: 20_000_000,
+                preferred_district_type: DistrictType::OldTown,
+                preferred_industries: vec![Industry::Nightlife, Industry::Gambling],
+            },
+            AiOrgTemplateDef {
+                id: "ironworks_combine".to_owned(),
+                name: "Ironworks Combine".to_owned(),
+                description: "Mill owners who count every wagon, wage and contract in the city."
+                    .to_owned(),
+                temperament: RivalTemperament::Commercial,
+                crest_color: "#c26a3a".to_owned(),
+                home_city: "vesper_bay".to_owned(),
+                starting_cash_cents: 22_000_000,
+                preferred_district_type: DistrictType::Industrial,
+                preferred_industries: vec![Industry::Construction, Industry::Logistics],
+            },
+            AiOrgTemplateDef {
+                id: "civic_charter".to_owned(),
+                name: "Civic Charter Group".to_owned(),
+                description: "Old-money families who treat the financial district as their own."
+                    .to_owned(),
+                temperament: RivalTemperament::Territorial,
+                crest_color: "#4a78b8".to_owned(),
+                home_city: "vesper_bay".to_owned(),
+                starting_cash_cents: 24_000_000,
+                preferred_district_type: DistrictType::Financial,
+                preferred_industries: vec![Industry::Retail, Industry::Gambling],
+            },
+            AiOrgTemplateDef {
+                id: "greenbelt_ring".to_owned(),
+                name: "Greenbelt Ring".to_owned(),
+                description: "Quiet operators who hold the parks and the roads around them."
+                    .to_owned(),
+                temperament: RivalTemperament::Cautious,
+                crest_color: "#3f8f5f".to_owned(),
+                home_city: "vesper_bay".to_owned(),
+                starting_cash_cents: 16_000_000,
+                preferred_district_type: DistrictType::Parklands,
+                preferred_industries: vec![Industry::Hospitality, Industry::Retail],
+            },
+        ],
     };
     pack.manifest.counts = ContentCounts::of(&pack);
     pack

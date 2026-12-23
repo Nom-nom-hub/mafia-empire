@@ -206,14 +206,28 @@ fn created_world_is_alive_with_real_ledger_state_and_ai_orgs() {
             .iter()
             .filter(|d| d.controller_name == "Unclaimed")
             .count(),
-        10
+        6
     );
-    assert!(
-        view.territory
-            .districts
+    assert_eq!(view.territory.rivals.len(), pack.ai_org_templates.len());
+    assert_eq!(view.territory.rivals.len(), 5);
+    for template in &pack.ai_org_templates {
+        let rival = view
+            .territory
+            .rivals
             .iter()
-            .any(|d| d.controller_name == pack.ai_org_templates[0].name && !d.controlled_by_player)
-    );
+            .find(|rival| rival.name == template.name)
+            .unwrap_or_else(|| panic!("rival {}", template.name));
+        assert_eq!(rival.temperament, template.temperament.id());
+        assert_eq!(rival.crest_color, template.crest_color);
+        assert_eq!(rival.districts_held, 1);
+        assert_eq!(rival.stance, "neutral");
+        assert!(
+            view.territory
+                .districts
+                .iter()
+                .any(|d| d.controller_name == template.name && !d.controlled_by_player)
+        );
+    }
 
     // Events and activity exist and come from the saved world.
     assert_eq!(view.events.len(), pack.events.len());

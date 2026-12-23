@@ -10,6 +10,7 @@ pub mod jobs;
 pub mod ledger_ops;
 pub mod proof;
 pub mod properties;
+pub mod rivals;
 pub mod territory;
 pub mod tick;
 pub mod wording;
@@ -39,6 +40,7 @@ pub use properties::{
     PropertyActionRequest, PropertyActionResult, PropertyPurchaseNotice, buy_property,
     end_property_lease, get_properties_screen, lease_property, sell_property,
 };
+pub use rivals::{PressRivalNotice, PressRivalRequest, PressRivalResult, press_rival};
 pub use territory::{
     ClaimDistrictNotice, ClaimDistrictRequest, ClaimDistrictResult, DistrictBusinessView,
     DistrictDetailRequest, DistrictDetailView, DistrictHistoryView, DistrictPropertyView,
@@ -48,7 +50,7 @@ pub use tick::{AdvanceInfo, OFFLINE_CAP_TICKS, advance_and_persist, advance_worl
 pub use world::{
     AttributeOption, AttributeValue, BackgroundOption, ChatView, CreateWorldRequest,
     CreationOptions, DashboardState, DashboardView, DistrictHistorySave, HelperSave, JobLogSave,
-    LoadInfo, LoadedWorld, WORLD_PAYLOAD_VERSION, WorldError, WorldSave, backup_dir,
-    create_solo_world, creation_options, format_cents, get_dashboard, load_and_advance, load_world,
-    set_engine_clock_ms, world_path,
+    LoadInfo, LoadedWorld, RivalStateSave, RivalView, WORLD_PAYLOAD_VERSION, WorldError, WorldSave,
+    backup_dir, create_solo_world, creation_options, format_cents, get_dashboard, load_and_advance,
+    load_world, set_engine_clock_ms, world_path,
 };

@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use crate::StoreError;
 
 /// The schema version this build understands. Must match the last migration.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// One migration: version number, name and embedded SQL.
 struct Migration {
@@ -24,6 +24,11 @@ const MIGRATIONS: &[Migration] = &[
         version: 2,
         name: "0002_game",
         sql: include_str!("../migrations/world/0002_game.sql"),
+    },
+    Migration {
+        version: 3,
+        name: "0003_rival_temperament",
+        sql: include_str!("../migrations/world/0003_rival_temperament.sql"),
     },
 ];
 

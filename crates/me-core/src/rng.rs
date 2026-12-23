@@ -26,6 +26,8 @@ pub enum RngDomain {
     Market = 5,
     /// Loot and discovery rolls.
     Loot = 6,
+    /// Rival daily claim decisions.
+    Rival = 7,
 }
 
 impl RngDomain {

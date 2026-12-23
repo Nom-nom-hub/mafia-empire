@@ -8,6 +8,7 @@ import { PropertiesPage } from "./dashboard/PropertiesPage";
 import { SystemPage } from "./SystemPage";
 import { DistrictDetailPage } from "./dashboard/DistrictDetailPage";
 import { TerritoryPage } from "./dashboard/TerritoryPage";
+import { WarsPage } from "./dashboard/WarsPage";
 
 /** Routes: Home, Start a Job, Manage Business, Crew, Properties, Districts and the `/system` check. */
 export function App() {
@@ -21,6 +22,7 @@ export function App() {
         <Route path="/properties" element={<PropertiesPage />} />
         <Route path="/territory" element={<TerritoryPage />} />
         <Route path="/territory/:districtId" element={<DistrictDetailPage />} />
+        <Route path="/wars" element={<WarsPage />} />
         <Route path="/system" element={<SystemPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

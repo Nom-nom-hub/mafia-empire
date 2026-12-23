@@ -737,6 +737,8 @@ fn job_cooldown_blocks_repeat_and_expires_with_the_tick_pipeline() {
     // A fixed future tick keeps the outcome deterministic on every machine.
     let tick = 100_000_000;
     pin_clock(dir.path(), tick, |save| {
+        // A fixed seed makes the job outcome (and any arrest roll) stable.
+        save.seed = 1;
         save.skills.insert("intimidation".to_owned(), 1);
         save.helpers.push(me_app::HelperSave {
             id: "helper-1".to_owned(),
@@ -796,7 +798,7 @@ fn job_cooldown_blocks_repeat_and_expires_with_the_tick_pipeline() {
         },
     )
     .expect_err("cooldown blocks a repeat");
-    assert!(blocked.to_string().contains("on cooldown"));
+    assert!(blocked.to_string().contains("on cooldown"), "{blocked}");
 
     // The tick pipeline clears the cooldown when the ready tick arrives.
     let mut loaded = load_world(dir.path()).expect("load").expect("world");
