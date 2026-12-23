@@ -4,7 +4,7 @@
 //!   me-simctl version
 //!   me-simctl prove [--data-dir <dir>]
 //!   me-simctl run-script [--seed N] [--days N] [--script <file>]
-//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property> --data-dir <dir> [--request <json>]
+//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease> --data-dir <dir> [--request <json>]
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -272,6 +272,32 @@ fn run_ipc(args: &mut impl Iterator<Item = String>) -> ExitCode {
                 }
             }
         }
+        "sell-business" => {
+            let Some(text) = request else {
+                eprintln!("sell-business needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::BusinessIdRequest>(&text) {
+                Ok(body) => json_of(me_app::sell_business(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "close-business" => {
+            let Some(text) = request else {
+                eprintln!("close-business needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::BusinessIdRequest>(&text) {
+                Ok(body) => json_of(me_app::close_business(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         "crew" => json_of(me_app::get_crew_screen(&dir)),
         "dismiss-helper" => {
             let Some(text) = request else {
@@ -346,6 +372,45 @@ fn run_ipc(args: &mut impl Iterator<Item = String>) -> ExitCode {
             };
             match serde_json::from_str::<me_app::BuyPropertyRequest>(&text) {
                 Ok(body) => json_of(me_app::buy_property(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "sell-property" => {
+            let Some(text) = request else {
+                eprintln!("sell-property needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::PropertyActionRequest>(&text) {
+                Ok(body) => json_of(me_app::sell_property(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "lease-property" => {
+            let Some(text) = request else {
+                eprintln!("lease-property needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::PropertyActionRequest>(&text) {
+                Ok(body) => json_of(me_app::lease_property(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "end-property-lease" => {
+            let Some(text) = request else {
+                eprintln!("end-property-lease needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::PropertyActionRequest>(&text) {
+                Ok(body) => json_of(me_app::end_property_lease(&dir, &body)),
                 Err(error) => {
                     eprintln!("The request could not be read: {error}");
                     return ExitCode::FAILURE;

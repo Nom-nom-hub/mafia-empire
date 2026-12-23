@@ -4,11 +4,13 @@ import {
   Building2,
   CheckCircle2,
   CircleAlert,
+  HandCoins,
   Home,
   RefreshCw,
   TrendingUp,
   UserPlus,
   Wallet,
+  XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
@@ -16,7 +18,9 @@ import { Navigate, useNavigate } from "react-router-dom";
 import {
   businesses as fetchBusinesses,
   buyBusiness,
+  closeBusiness,
   collectIncome,
+  sellBusiness,
   staffBusiness,
   upgradeBusiness,
   type BusinessActionResult,
@@ -97,18 +101,23 @@ function BusinessCard({
   business,
   busyKey,
   onCollect,
-  onHireStaff,
+  onHireRole,
   onUpgrade,
+  onSell,
+  onClose,
 }: {
   business: BusinessManageView;
   busyKey: string | null;
   onCollect: () => void;
-  onHireStaff: () => void;
+  onHireRole: (roleId: string) => void;
   onUpgrade: () => void;
+  onSell: () => void;
+  onClose: () => void;
 }) {
+  const [confirming, setConfirming] = useState<"sell" | "close" | null>(null);
   const collecting = busyKey === `collect-${business.id}`;
-  const staffing = busyKey === `staff-${business.id}`;
   const upgrading = busyKey === `upgrade-${business.id}`;
+  const busy = busyKey !== null;
   return (
     <section className="panel shrink-0 p-3.5" aria-label={`Business: ${business.name}`}>
       <div className="flex items-start gap-3">
@@ -173,39 +182,75 @@ function BusinessCard({
         </div>
       </div>
 
-      <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <div className="rounded-[5px] border border-line-subtle bg-inset/70 px-3 py-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="label-caps text-[9.5px] text-ink-3">Staff</div>
-              <div className="text-[11.5px] leading-[16px] text-ink-2">
-                {business.staffDisplay} · {business.payrollDisplay}
-              </div>
-            </div>
-            <button
-              type="button"
-              className={business.canHireStaff ? "btn btn-gold h-[30px] shrink-0 px-3 text-[11.5px] font-bold" : "btn btn-secondary h-[30px] shrink-0 px-3 text-[11.5px]"}
-              disabled={!business.canHireStaff || staffing}
-              title={business.canHireStaff ? `${business.hireStaffLabel} (${business.hireStaffCostDisplay})` : (business.hireStaffBlockedReason ?? business.hireStaffLabel)}
-              onClick={onHireStaff}
-            >
-              {staffing ? (
-                <>
-                  <RefreshCw size={12} className="animate-spin" aria-hidden />
-                  Hiring…
-                </>
-              ) : (
-                <>
-                  <UserPlus size={13} strokeWidth={2} aria-hidden />
-                  {business.hireStaffLabel}
-                </>
-              )}
-            </button>
-          </div>
-          <div className="mt-1 text-[10.5px] leading-[14px] text-ink-3">
-            {business.canHireStaff ? business.hireStaffCostDisplay : (business.hireStaffBlockedReason ?? business.hireStaffCostDisplay)}
+      <div className="mt-2.5 rounded-[5px] border border-line-subtle bg-inset/70 px-3 py-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="label-caps text-[9.5px] text-ink-3">Staff roles</div>
+          <div className="tabular text-[11px] text-ink-2">
+            {business.staffDisplay} · {business.payrollDisplay}
           </div>
         </div>
+        <div className="mt-1.5 space-y-1.5">
+          {business.roles.map((role) => {
+            const hiring = busyKey === `role-${business.id}-${role.roleId}`;
+            return (
+              <div
+                key={role.roleId}
+                className="flex items-center justify-between gap-2 rounded-[5px] border border-line-subtle bg-panel/60 px-2.5 py-1.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="text-[12px] font-bold text-ink">{role.name}</span>
+                    <span className="tabular text-[11px] font-semibold text-gold">{role.wageDisplay}</span>
+                    <span className="pill pill-neutral">
+                      {role.staff} of {role.maxStaff}
+                    </span>
+                    <span className="text-[10.5px] text-ink-3">{role.effectDisplay}</span>
+                  </div>
+                  <div className="mt-0.5 text-[10.5px] leading-[14px] text-ink-3">{role.description}</div>
+                  {role.canHire ? (
+                    <div className="mt-0.5 text-[10.5px] leading-[14px] text-ink-3">{role.signingFeeDisplay}</div>
+                  ) : role.blockedReason ? (
+                    <div className="mt-0.5 text-[10.5px] leading-[14px] text-crimson-text">{role.blockedReason}</div>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  className={
+                    role.canHire
+                      ? "btn btn-gold h-[30px] shrink-0 px-3 text-[11.5px] font-bold"
+                      : "btn btn-secondary h-[30px] shrink-0 px-3 text-[11.5px]"
+                  }
+                  disabled={!role.canHire || busy}
+                  title={
+                    role.canHire
+                      ? `${role.hireLabel} for ${role.signingFeeDisplay} (${role.wageDisplay})`
+                      : (role.blockedReason ?? role.hireLabel)
+                  }
+                  onClick={() => onHireRole(role.roleId)}
+                >
+                  {hiring ? (
+                    <>
+                      <RefreshCw size={12} className="animate-spin" aria-hidden />
+                      Hiring…
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus size={13} strokeWidth={2} aria-hidden />
+                      {role.hireLabel}
+                    </>
+                  )}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-1.5 text-[10.5px] leading-[14px] text-ink-3">
+          Payroll leaves your {business.destinationLabel.toLowerCase()} at the day boundary. A role that cannot be
+          paid leaves the business.
+        </div>
+      </div>
+
+      <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div className="rounded-[5px] border border-line-subtle bg-inset/70 px-3 py-2">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -215,7 +260,7 @@ function BusinessCard({
             <button
               type="button"
               className={business.canUpgrade ? "btn btn-gold h-[30px] shrink-0 px-3 text-[11.5px] font-bold" : "btn btn-secondary h-[30px] shrink-0 px-3 text-[11.5px]"}
-              disabled={!business.canUpgrade || upgrading}
+              disabled={!business.canUpgrade || busy}
               title={business.canUpgrade ? `${business.upgradeLabel}${business.upgradeCostDisplay ? ` for ${business.upgradeCostDisplay}` : ""}` : (business.upgradeBlockedReason ?? business.upgradeLabel)}
               onClick={onUpgrade}
             >
@@ -237,6 +282,86 @@ function BusinessCard({
               ? `${business.upgradeCostDisplay ?? ""} paid from your ${business.destinationLabel.toLowerCase() === "wallet" ? "wallet" : "crew treasury"}`
               : (business.upgradeBlockedReason ?? business.upgradeLabel)}
           </div>
+        </div>
+
+        <div className="rounded-[5px] border border-line-subtle bg-inset/70 px-3 py-2">
+          <div className="min-w-0">
+            <div className="label-caps text-[9.5px] text-ink-3">Sell or close</div>
+            <div className="tabular text-[11.5px] leading-[16px] text-ink-2">
+              Fair value {business.saleValueDisplay}
+            </div>
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              className={(business.canSell ? "btn btn-gold h-[30px] flex-1 justify-center px-2.5 text-[11.5px] font-bold" : "btn btn-secondary h-[30px] flex-1 justify-center px-2.5 text-[11.5px]")}
+              disabled={!business.canSell || busy}
+              title={business.canSell ? `${business.sellLabel} for ${business.saleValueDisplay}` : (business.sellBlockedReason ?? business.sellLabel)}
+              onClick={() => setConfirming("sell")}
+            >
+              <HandCoins size={13} strokeWidth={2} aria-hidden />
+              {business.sellLabel}
+            </button>
+            <button
+              type="button"
+              className={(business.canClose ? "btn btn-secondary h-[30px] flex-1 justify-center px-2.5 text-[11.5px] text-crimson-text" : "btn btn-secondary h-[30px] flex-1 justify-center px-2.5 text-[11.5px]")}
+              disabled={!business.canClose || busy}
+              title={business.canClose ? business.closeLabel : (business.closeBlockedReason ?? business.closeLabel)}
+              onClick={() => setConfirming("close")}
+            >
+              <XCircle size={13} strokeWidth={2} aria-hidden />
+              {business.closeLabel}
+            </button>
+          </div>
+          <div className="mt-1 text-[10.5px] leading-[14px] text-ink-3">
+            {business.canSell
+              ? "Sell pays fair value from the city account through the ledger and sweeps waiting income to you."
+              : (business.sellBlockedReason ?? business.sellLabel)}
+          </div>
+          {confirming ? (
+            <div
+              className="mt-2 rounded-[5px] border border-gold-line bg-[rgba(210,165,72,0.10)] px-2.5 py-2"
+              role="alertdialog"
+              aria-label={confirming === "sell" ? "Confirm sale" : "Confirm close"}
+            >
+              <div className="text-[11.5px] font-bold text-gold-bright">
+                {confirming === "sell"
+                  ? `Sell ${business.name} for ${business.saleValueDisplay}?`
+                  : `Close ${business.name} permanently?`}
+              </div>
+              <p className="mt-0.5 text-[10.5px] leading-[14px] text-ink-2">
+                {confirming === "sell"
+                  ? `You receive ${business.saleValueDisplay} plus ${business.pendingDisplay} waiting income in your ${business.destinationLabel.toLowerCase()}. The business is removed.`
+                  : `The business is removed and waiting income (${business.pendingDisplay}) is paid out first. There is no sale payout.`}
+              </p>
+              <div className="mt-1.5 flex gap-1.5">
+                <button
+                  type="button"
+                  className={confirming === "sell" ? "btn btn-gold h-[28px] px-2.5 text-[11px] font-bold" : "btn btn-secondary h-[28px] px-2.5 text-[11px] text-crimson-text"}
+                  disabled={busy}
+                  onClick={() => {
+                    const action = confirming;
+                    setConfirming(null);
+                    if (action === "sell") {
+                      onSell();
+                    } else {
+                      onClose();
+                    }
+                  }}
+                >
+                  {confirming === "sell" ? `Confirm sell · ${business.saleValueDisplay}` : "Confirm close · no payout"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary h-[28px] px-2.5 text-[11px]"
+                  disabled={busy}
+                  onClick={() => setConfirming(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </section>
@@ -343,15 +468,16 @@ function PropertyCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 className="text-[15px] font-bold leading-[20px] text-ink">{property.name}</h3>
-            <span className="pill pill-active">{property.statusLabel}</span>
+            <span className={property.leased ? "pill pill-gold" : "pill pill-active"}>{property.statusLabel}</span>
             <span className="pill pill-neutral">{property.ownerLabel}</span>
-            {!paysIncome ? <span className="pill pill-neutral">No income</span> : null}
+            {!paysIncome && !property.leased ? <span className="pill pill-neutral">No income</span> : null}
           </div>
           <p className="mt-0.5 line-clamp-2 text-[12px] leading-[17px] text-ink-2">{property.description}</p>
           <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className={`tabular text-[14px] font-bold ${paysIncome ? "text-gold" : "text-ink-3"}`}>
-              {property.incomePerDayDisplay}
+            <span className={`tabular text-[14px] font-bold ${paysIncome || property.leased ? "text-gold" : "text-ink-3"}`}>
+              {property.leased ? property.leaseRentDisplay : property.incomePerDayDisplay}
             </span>
+            {property.leased ? <span className="pill pill-gold">Leased</span> : null}
             <span className="text-[11px] text-ink-3">
               {property.districtName} · bought for {property.purchaseDisplay}
             </span>
@@ -367,9 +493,11 @@ function PropertyCard({
             </span>
           </div>
           <div className="mt-1 text-[10.5px] leading-[14px] text-ink-3">
-            {paysIncome
-              ? `Pays ${property.incomePerDayDisplay} at each day boundary. Collect moves it to your ${property.destinationLabel.toLowerCase()}.`
-              : "This property does not pay income. It still counts as an owned asset."}
+            {property.leased
+              ? `${property.leaseDetail} Collect moves rent to your ${property.destinationLabel.toLowerCase()}.`
+              : paysIncome
+                ? `Pays ${property.incomePerDayDisplay} at each day boundary. Collect moves it to your ${property.destinationLabel.toLowerCase()}.`
+                : "This property does not pay income. It still counts as an owned asset."}
           </div>
         </div>
         <div className="flex w-[196px] shrink-0 flex-col justify-center gap-1">
@@ -487,9 +615,25 @@ export function BusinessesPage() {
     [runBusinessAction],
   );
 
-  const hireStaff = useCallback(
+  const hireRole = useCallback(
+    (business: BusinessManageView, roleId: string) => {
+      runBusinessAction(`role-${business.id}-${roleId}`, () =>
+        staffBusiness({ businessId: business.id, roleId }),
+      );
+    },
+    [runBusinessAction],
+  );
+
+  const sell = useCallback(
     (business: BusinessManageView) => {
-      runBusinessAction(`staff-${business.id}`, () => staffBusiness({ businessId: business.id }));
+      runBusinessAction(`sell-${business.id}`, () => sellBusiness({ businessId: business.id }));
+    },
+    [runBusinessAction],
+  );
+
+  const close = useCallback(
+    (business: BusinessManageView) => {
+      runBusinessAction(`close-${business.id}`, () => closeBusiness({ businessId: business.id }));
     },
     [runBusinessAction],
   );
@@ -674,8 +818,10 @@ export function BusinessesPage() {
                 business={business}
                 busyKey={busyKey}
                 onCollect={() => collect("business", business.id)}
-                onHireStaff={() => hireStaff(business)}
+                onHireRole={(roleId) => hireRole(business, roleId)}
                 onUpgrade={() => upgrade(business)}
+                onSell={() => sell(business)}
+                onClose={() => close(business)}
               />
             ))
           )}
@@ -730,8 +876,9 @@ export function BusinessesPage() {
             <ul className="space-y-1.5 text-[11.5px] leading-[16px] text-ink-2">
               <li>
                 <span className="font-semibold text-ink">Daily posting.</span> At every day boundary (00:00
-                UTC) the tick pipeline posts each business&rsquo;s net income through the ledger into a
-                holding account. Nothing is added to your wallet until you collect it.
+                UTC) the tick pipeline posts each business&rsquo;s income through the ledger into a holding
+                account, then takes role payroll from your wallet or crew treasury. Nothing is added to your
+                wallet until you collect it.
               </li>
               <li>
                 <span className="font-semibold text-ink">Collect.</span> The Collect button moves the full
@@ -744,14 +891,19 @@ export function BusinessesPage() {
                 postings can accrue per absence.
               </li>
               <li>
-                <span className="font-semibold text-ink">Staff and tiers.</span> A new business opens with 0
-                staff and pays nothing until you hire staff. A one-time signing fee leaves the wallet (or crew
-                treasury) through the ledger; daily wages are deducted from income. Upgrades raise output:
-                x1.00, x1.25, x1.55, x1.90, x2.30.
+                <span className="font-semibold text-ink">Roles and tiers.</span> A new business opens with 0
+                staff. Each role has its own cap, signing fee, daily wage and effect. The business max staff
+                caps all hiring. A role that cannot be paid leaves the business. Upgrades raise output: x1.00,
+                x1.25, x1.55, x1.90, x2.30 and raise the sale value.
+              </li>
+              <li>
+                <span className="font-semibold text-ink">Sell or close.</span> Sell pays 75% of the purchase
+                price times the tier multiplier from the city account through the ledger, and sweeps waiting
+                income to you. Close removes the business with no sale payout and sweeps waiting income first.
               </li>
               <li>
                 <span className="font-semibold text-ink">Status.</span> Understaffed businesses post their
-                scaled net income. A business with 0 staff, or with net at or below zero, posts nothing.
+                scaled income. A business with 0 staff, or with net at or below zero, posts nothing.
               </li>
             </ul>
           </section>
@@ -768,8 +920,10 @@ export function BusinessesPage() {
               Daily income → holding account → your wallet
               <div className="mt-1.5 font-semibold text-ink">Crew business</div>
               Daily income → holding account → crew treasury
-              <div className="mt-1.5 font-semibold text-ink">Buy · staff · upgrade</div>
-              Wallet or crew treasury → city account (buy) or sink (staff and upgrades)
+              <div className="mt-1.5 font-semibold text-ink">Buy · upgrades</div>
+              Wallet or crew treasury → city account (buy) or sink (upgrades)
+              <div className="mt-1.5 font-semibold text-ink">Roles · sell · close</div>
+              Signing fees → sink; payroll → sink; sale value ← city account; pending income → owner
             </div>
           </section>
 

@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use me_content::kinds::{
-    AiOrgTemplateDef, AiPersonality, BusinessDef, DistrictDef, EventDef, OrgRankTemplateDef,
+    AiOrgTemplateDef, AiPersonality, BusinessDef, BusinessRoleEffect, DistrictDef, EventDef,
+    OrgRankTemplateDef,
 };
 use me_content::seed_pack;
 use me_core::business::{BusinessIncomeInput, BusinessStatus, compute_business_income};
@@ -55,7 +56,7 @@ use crate::tick::{AdvanceInfo, advance_with_conn};
 /// Save id of the live world state inside the world database.
 pub const WORLD_SAVE_ID: &str = "current";
 /// Payload shape version of `WorldSave`.
-pub const WORLD_PAYLOAD_VERSION: u32 = 5;
+pub const WORLD_PAYLOAD_VERSION: u32 = 6;
 /// Oldest payload shape this build can still open (upgraded on load).
 pub const MIN_WORLD_PAYLOAD_VERSION: u32 = 2;
 /// Starting wallet stake, in cents ($75,000.00). The starter front is bought
@@ -232,12 +233,32 @@ pub struct WorldSave {
     /// Counter for bought property ids.
     #[serde(default)]
     pub property_counter: u64,
-    /// Business id -> staff currently hired (0..=required staff).
+    /// Business id -> total staff currently hired (mirrors the role map).
     #[serde(default)]
     pub business_staff: BTreeMap<String, u32>,
     /// Counter for bought business ids.
     #[serde(default)]
     pub business_counter: u64,
+    /// Business id -> role id -> staff currently hired in that role.
+    #[serde(default)]
+    pub business_role_staff: BTreeMap<String, BTreeMap<String, u32>>,
+    /// Counter for staff hires; keys unique hire ledger entries.
+    #[serde(default)]
+    pub business_hire_counter: u64,
+    /// Property id -> active lease contract.
+    #[serde(default)]
+    pub property_leases: BTreeMap<String, PropertyLeaseSave>,
+}
+
+/// One active property lease. Rent posts to the property holding account at
+/// each day boundary until `ends_tick`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PropertyLeaseSave {
+    pub property_id: String,
+    pub rent_cents_per_day: i64,
+    pub started_tick: u64,
+    pub ends_tick: u64,
 }
 
 /// One hired crew helper. Skill rank trains over time (tick pipeline) or with
@@ -952,11 +973,29 @@ fn valid_name(name: &str, what: &'static str) -> Result<(), WorldError> {
     Ok(())
 }
 
-fn now_utc_ms() -> u64 {
+thread_local! {
+    static FIXED_CLOCK_MS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Fix the engine clock for deterministic tests on this thread. Pass `None`
+/// to return to the real wall clock.
+pub fn set_engine_clock_ms(ms: Option<u64>) {
+    FIXED_CLOCK_MS.with(|clock| clock.set(ms));
+}
+
+/// Current UTC time in milliseconds, or the fixed test clock when set.
+pub fn engine_now_ms() -> u64 {
+    if let Some(ms) = FIXED_CLOCK_MS.with(|clock| clock.get()) {
+        return ms;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
         .unwrap_or(0)
+}
+
+fn now_utc_ms() -> u64 {
+    engine_now_ms()
 }
 
 fn weather_for(seed: u64, day: u64) -> WeatherSave {
@@ -1110,29 +1149,143 @@ pub(crate) fn business_demand_bps(def: &BusinessDef, opportunity_bps: i32) -> i3
     }
 }
 
-/// Daily net income for a business at a tier and staff count, via the rules.
-pub(crate) fn business_net_with_staff(
+/// Daily income breakdown for a business with named roles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RoleIncome {
+    pub total_staff: u32,
+    /// Gross minus upkeep; this is what the tick pipeline posts to holding.
+    pub income_posted_cents: i64,
+    /// Payroll for all filled roles; charged from the payer at the day boundary.
+    pub wages_cents: i64,
+    /// Income posted minus payroll.
+    pub net_cents: i64,
+    pub gross_cents: i64,
+    pub upkeep_cents: i64,
+}
+
+/// Spread `total` staff across a business's roles in content order, respecting
+/// each role cap. Used for legacy saves and seeded starter businesses.
+pub(crate) fn starter_role_counts(def: &BusinessDef, total: u32) -> BTreeMap<String, u32> {
+    let mut remaining = total;
+    let mut counts = BTreeMap::new();
+    for role in &def.roles {
+        if remaining == 0 {
+            break;
+        }
+        let count = remaining.min(role.max_staff);
+        if count > 0 {
+            counts.insert(role.id.clone(), count);
+            remaining -= count;
+        }
+    }
+    counts
+}
+
+/// Total staff across all roles.
+pub(crate) fn role_total(counts: &BTreeMap<String, u32>) -> u32 {
+    counts.values().copied().sum()
+}
+
+/// Role staff map for one business; a missing entry falls back to legacy totals.
+pub(crate) fn role_counts_for(
+    save: &WorldSave,
+    business: &BusinessSave,
+    def: &BusinessDef,
+) -> BTreeMap<String, u32> {
+    if let Some(counts) = save.business_role_staff.get(&business.id) {
+        return counts.clone();
+    }
+    let total = save
+        .business_staff
+        .get(&business.id)
+        .copied()
+        .unwrap_or(def.required_staff)
+        .min(def.max_staff);
+    starter_role_counts(def, total)
+}
+
+/// Daily payroll for a set of role counts.
+pub(crate) fn business_wages_for_roles(def: &BusinessDef, counts: &BTreeMap<String, u32>) -> i64 {
+    let mut wages = 0i64;
+    for role in &def.roles {
+        let count = i64::from(counts.get(&role.id).copied().unwrap_or(0));
+        wages = wages.saturating_add(count.saturating_mul(role.wage_cents_per_day));
+    }
+    wages
+}
+
+/// Compute daily income with named roles. Base revenue and upkeep follow the
+/// rules engine at the total staff count; role effects adjust revenue and
+/// upkeep, and payroll is summed per role wage. Payroll is charged separately
+/// at the day boundary, so `income_posted_cents` excludes wages.
+pub(crate) fn business_role_income(
     def: &BusinessDef,
     tier: u8,
-    staff: u32,
+    counts: &BTreeMap<String, u32>,
     opportunity_bps: i32,
-) -> Result<i64, AppError> {
-    let income = compute_business_income(&BusinessIncomeInput {
+) -> Result<RoleIncome, AppError> {
+    let total_staff = role_total(counts);
+    let base = compute_business_income(&BusinessIncomeInput {
         base_revenue_cents: def.base_revenue_cents,
         tier,
-        staff,
+        staff: total_staff,
         required_staff: def.required_staff,
         demand_bps: business_demand_bps(def, opportunity_bps),
         status: BusinessStatus::Operating,
         upkeep_cents: def.base_upkeep_cents,
-        wage_cents_per_staff: def.wage_cents_per_staff,
+        wage_cents_per_staff: 0,
     })
     .map_err(|error| WorldError::Content(error.to_string()))?;
-    Ok(income.net_cents)
+    let mut revenue_bps = 0i64;
+    let mut upkeep_bps = 0i64;
+    if !base.status.earns_nothing() {
+        for role in &def.roles {
+            let count = i64::from(counts.get(&role.id).copied().unwrap_or(0));
+            match role.effect {
+                BusinessRoleEffect::Revenue => {
+                    revenue_bps += count.saturating_mul(i64::from(role.effect_bps));
+                }
+                BusinessRoleEffect::Upkeep => {
+                    upkeep_bps += count.saturating_mul(i64::from(role.effect_bps));
+                }
+            }
+        }
+    }
+    let gross_scaled =
+        i128::from(base.gross_cents) * i128::from(10_000 + revenue_bps.clamp(0, 20_000));
+    let gross = i64::try_from((gross_scaled + 5_000) / 10_000)
+        .map_err(|_| WorldError::Content("business revenue overflow".to_owned()))?;
+    let discount_bps = upkeep_bps.clamp(0, 7_000);
+    let upkeep_scaled = i128::from(base.upkeep_cents) * i128::from(10_000 - discount_bps);
+    let upkeep = i64::try_from((upkeep_scaled + 5_000) / 10_000)
+        .map_err(|_| WorldError::Content("business upkeep overflow".to_owned()))?;
+    let posted = gross - upkeep;
+    let wages = business_wages_for_roles(def, counts);
+    let net = posted - wages;
+    Ok(RoleIncome {
+        total_staff,
+        income_posted_cents: posted,
+        wages_cents: wages,
+        net_cents: net,
+        gross_cents: gross,
+        upkeep_cents: upkeep,
+    })
 }
 
+/// Daily net income for a business with role counts (after payroll).
+pub(crate) fn business_net_with_roles(
+    def: &BusinessDef,
+    tier: u8,
+    counts: &BTreeMap<String, u32>,
+    opportunity_bps: i32,
+) -> Result<i64, AppError> {
+    Ok(business_role_income(def, tier, counts, opportunity_bps)?.net_cents)
+}
+
+/// Initial net income for a business at full required staff.
 fn business_income(def: &BusinessDef, tier: u8, opportunity_bps: i32) -> Result<i64, AppError> {
-    business_net_with_staff(def, tier, def.required_staff, opportunity_bps)
+    let counts = starter_role_counts(def, def.required_staff);
+    business_net_with_roles(def, tier, &counts, opportunity_bps)
 }
 
 /// Opportunity rating of a district from the content pack (100% when unknown).
@@ -1555,7 +1708,12 @@ fn create_solo_world_inner(
         let bar_def = business_def(&pack, "corner_bar")?;
         let bar_cost = STARTER_FRONT_COST_CENTS;
         let mut starter_staff: BTreeMap<String, u32> = BTreeMap::new();
+        let mut starter_role_staff: BTreeMap<String, BTreeMap<String, u32>> = BTreeMap::new();
         starter_staff.insert("biz-corner-bar".to_owned(), bar_def.required_staff);
+        starter_role_staff.insert(
+            "biz-corner-bar".to_owned(),
+            starter_role_counts(&bar_def, bar_def.required_staff),
+        );
         tx.transfer(
             WALLET_SOURCE,
             "wallet:char-1",
@@ -1603,6 +1761,10 @@ fn create_solo_world_inner(
         let shop_def = business_def(&pack, "chop_shop")?;
         let shop_cost = CREW_FRONT_COST_CENTS;
         starter_staff.insert("biz-chop-shop".to_owned(), shop_def.required_staff);
+        starter_role_staff.insert(
+            "biz-chop-shop".to_owned(),
+            starter_role_counts(&shop_def, shop_def.required_staff),
+        );
         tx.transfer(
             WALLET_SOURCE,
             &player_org.treasury_account,
@@ -1859,6 +2021,9 @@ fn create_solo_world_inner(
             property_counter: 0,
             business_staff: starter_staff.clone(),
             business_counter: 0,
+            business_role_staff: starter_role_staff.clone(),
+            business_hire_counter: 0,
+            property_leases: BTreeMap::new(),
         };
 
         let _hash = write_world(&store, &save, conn)?;
@@ -2178,6 +2343,7 @@ pub(crate) fn legacy_strip_marker(payload_version: u32) -> Option<&'static str> 
         2 => Some(",\"jobCounter\":"),
         3 => Some(",\"skills\":"),
         4 => Some(",\"businessStaff\":"),
+        5 => Some(",\"businessRoleStaff\":"),
         _ => None,
     }
 }
@@ -2228,8 +2394,8 @@ fn parse_saved_world(
     Ok((save, upgraded_hash))
 }
 
-/// Fill staff for older saves and keep each business's stored net in line
-/// with its definition, tier, staff and district demand.
+/// Fill role staff for older saves and keep each business's stored net in
+/// line with its definition, roles, tier and district demand.
 fn upgrade_business_staff(save: &mut WorldSave) -> Result<(), AppError> {
     let pack = seed_pack();
     for index in 0..save.businesses.len() {
@@ -2242,16 +2408,24 @@ fn upgrade_business_staff(save: &mut WorldSave) -> Result<(), AppError> {
             continue;
         };
         let id = save.businesses[index].id.clone();
-        let staff = if let Some(staff) = save.business_staff.get(&id) {
-            *staff
+        let counts = if let Some(existing) = save.business_role_staff.get(&id) {
+            existing.clone()
         } else {
-            def.required_staff
+            let legacy_total = save
+                .business_staff
+                .get(&id)
+                .copied()
+                .unwrap_or(def.required_staff)
+                .min(def.max_staff);
+            starter_role_counts(&def, legacy_total)
         };
-        save.business_staff.insert(id, staff);
+        let total = role_total(&counts);
+        save.business_role_staff.insert(id.clone(), counts.clone());
+        save.business_staff.insert(id, total);
         let opportunity = district_opportunity_bps(&pack, &save.businesses[index].district_id);
         let tier = save.businesses[index].tier;
         save.businesses[index].net_cents_per_day =
-            business_net_with_staff(&def, tier, staff, opportunity)?;
+            business_net_with_roles(&def, tier, &counts, opportunity)?;
     }
     Ok(())
 }
@@ -2541,11 +2715,14 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 .iter()
                 .find(|def| def.id == b.def_id);
             let required_staff = def.map(|def| def.required_staff).unwrap_or(0);
-            let staff = save
-                .business_staff
-                .get(&b.id)
-                .copied()
-                .unwrap_or(required_staff);
+            let staff = match def {
+                Some(def) => role_total(&role_counts_for(save, b, def)),
+                None => save
+                    .business_staff
+                    .get(&b.id)
+                    .copied()
+                    .unwrap_or(required_staff),
+            };
             let status = effective_business_status(&b.status, staff, required_staff);
             let active = !status.earns_nothing();
             let status_label = match status {

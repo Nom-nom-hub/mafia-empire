@@ -249,6 +249,32 @@ impl Industry {
     ];
 }
 
+/// What a business role does per staff member hired in that role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BusinessRoleEffect {
+    /// Adds revenue basis points per filled role slot.
+    Revenue,
+    /// Cuts upkeep basis points per filled role slot (capped at 70%).
+    Upkeep,
+}
+
+/// One named staff role at a business.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BusinessRoleDef {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// Daily wage for one staff member in this role, in cents.
+    pub wage_cents_per_day: i64,
+    pub effect: BusinessRoleEffect,
+    /// Effect per filled slot in basis points.
+    pub effect_bps: i32,
+    /// Highest number of staff in this role.
+    pub max_staff: u32,
+}
+
 /// One business type. Revenue rules live in `me-core::business`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -267,6 +293,8 @@ pub struct BusinessDef {
     pub wage_cents_per_staff: i64,
     pub required_staff: u32,
     pub max_staff: u32,
+    /// Named staff roles. The sum of role caps must cover `max_staff`.
+    pub roles: Vec<BusinessRoleDef>,
     /// District types where it may be bought. Empty means any.
     pub district_types: Vec<DistrictType>,
     /// True when district demand scales its revenue.

@@ -7,7 +7,7 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
-## Current status: Phases 0-5 done, plus Phase 6 content pack, business ownership and helper wages
+## Current status: Phases 0-6 done, plus Phase 7 sell/close, business roles and property leases
 
 Phase 0 delivered the documents, the six-crate workspace, the SQLite storage
 proof, the Tauri 2 shell and the React front end (commit `8050077`).
@@ -261,18 +261,91 @@ Phase 6 opens more of the market and gives crew and businesses a running cost:
   `properties-1440-owned.png`, `crew-1440-empty.png`,
   `crew-1440-hired.png`, `crew-1440-confirm.png`, `crew-1280.png`.
 
+Phase 7 finishes the business and property loop with named staff roles, selling, closing and leases:
+
+- Business roles (`crates/me-content/src/kinds.rs`, `crates/me-app/src/businesses.rs`,
+  `crates/me-app/src/tick.rs`): staff are named roles instead of one pooled
+  count. Each `BusinessRoleDef` has an id, name, description, daily wage, effect
+  (Revenue or Upkeep, 1 to 2,500 bps per hire), and its own `max_staff` cap.
+  The validator requires at least one role, unique role ids, valid ranges and
+  role caps that add up to at least the business `max_staff`. Seed roles:
+  Corner Bar Front of House ($18/day, +5% revenue, max 4), Muscle ($22/day, -6%
+  upkeep, max 5), Driver ($20/day, +3% revenue, max 2); Chop Shop Driver
+  ($30/day, +4% revenue, max 4), Muscle ($32/day, -8% upkeep, max 2); Sunset
+  Laundromat Front of House ($5/day, +5% revenue, max 4), Driver ($6/day, -8%
+  upkeep, max 2). Hiring posts a signing fee of 5 x daily wage from the wallet
+  or crew treasury to the sink. `max_staff` caps all hiring before role caps;
+  Corner Bar opens with 4 Front of House, so five Muscle plus one Driver reach
+  10 of 10 and the second Driver is refused with "Corner Bar is at max staff
+  (10 of 10)." even though the Driver role is 1 of 2.
+- Income and payroll: at each day boundary the tick pipeline posts gross minus
+  upkeep to the business holding account first, then takes role payroll from
+  the wallet (personal) or crew treasury (crew) to the sink, before helper
+  wages. Revenue roles raise gross; Upkeep roles cut upkeep, capped at 70%.
+  The stored net is posted income minus wages. If the payer cannot cover a
+  wage, the member is paid what is left and leaves the business; the role map
+  and staff count update and an activity entry records it. Example: Corner Bar
+  with 4 Front of House and 1 Muscle posts $898.80, pays $94.00 payroll and
+  nets $804.80/day; with $0.50 in the wallet at midnight it pays $0.50, all
+  five role members leave, and the bar shows 0 of 10 staff with no income.
+- Business sell and close (`/businesses`): selling pays a fair value of 75% of
+  the purchase price times the tier multiplier from the city account through
+  the ledger to the owner, and first sweeps waiting income from the holding
+  account to the owner (Corner Bar Tier 0: $37,500.00; Chop Shop: $22,500.00).
+  Closing removes the business, sweeps waiting income to the owner first, and
+  pays no sale value. Both use a two-step confirm that states the amount and
+  whether there is a payout. The screen shows role rows with wage, cap, effect,
+  signing fee and blocked reason, plus fair value and Sell/Close.
+- Property sell and lease (`crates/me-app/src/properties.rs`, `/properties`):
+  selling pays 75% of the purchase price from the city account through the
+  ledger and sweeps waiting income first (Old Town Lock-up: $6,750.00). A
+  lease runs 7 days; at each day boundary the tick pipeline posts rent to the
+  property holding account instead of normal income, where rent is the larger
+  of daily income or 1% of the purchase price (Old Town Lock-up: $90.00/day).
+  Expired leases end at the day boundary. End lease stops rent early. Selling
+  is refused while leased ("This property is leased. End the lease before you
+  sell it."). Owned property cards show the lease, rent, waiting income,
+  lease/sell controls and a confirm for sale.
+- Shared wording (`crates/me-app/src/wording.rs`): new blocked actions use the
+  same module as Phase 6. Role cap, role full, role slots, property leased for
+  sale, property already leased and cost shortfall messages all come from
+  `wording.rs`.
+- Deterministic test clock: `me_app::set_engine_clock_ms` pins the engine clock,
+  and `tests/crew_and_properties.rs` uses one fixed midday tick (day 20,000,
+  tick 360) instead of the real clock. The previously flaky test
+  `train_skill_hire_helper_and_assign_open_dock_shakedown` passed 25 runs in a
+  loop.
+- Save payload is now version 6: role staff map, business hire counter and
+  property leases are appended after the business counter. Version 2 to 5
+  saves still load, upgrade and keep their verified legacy hash; the test
+  covers all four legacy markers, checks the legacy hash, rejects a wrong hash
+  and rebuilds role maps and net income on load.
+- Honest limits: the seed pack still has three businesses and four districts;
+  role effects are flat bps per hire and staff beyond the required count add
+  only role effects and wages; leases are always 7 days with no negotiation;
+  sale value is a fixed 75% of purchase (times tier), not a player market.
+  The Tauri shell was not compiled on this Linux VM; screens were checked in
+  the browser preview only.
+  Phase 7 screenshots (not committed, under `out/`): `p7-businesses-1440.png`,
+  `p7-businesses-sell-1440.png`, `p7-businesses-payroll-1440.png`,
+  `p7-businesses-unpaid-left-1440.png`, `p7-businesses-unpaid-left-1280.png`,
+  `p7-businesses-sell-confirm-1440.png`, `p7-business-close-confirm-1440.png`,
+  `p7-properties-leased-1440.png`, `p7-properties-leased-1280.png`,
+  `p7-properties-sell-confirm-1440.png`, `p7-crew-1440.png`,
+  `p7-crew-1280.png`.
+
 | Check | Result on 2026-12-23 (Linux cloud workspace) |
 | --- | --- |
 | `cargo fmt --all --check` | Pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| `cargo test --workspace` | Pass: 274 tests (me-core 154, me-content 40, me-store 31, me-net 9, me-sim 9, me-app 31, incl. 6 new business/upkeep tests) |
+| `cargo test --workspace` | Pass: 280 tests (me-core 154, me-content 41, me-store 31, me-net 9, me-sim 9, me-app 36, incl. 11 business/upkeep tests, 5 crew/property tests, new role validator test and 25-run loop of the fixed-clock test) |
 | `me-simctl prove` | Pass: schema version 2, save round-trip and integrity OK |
 | `me-simctl run-script --seed 7` | Pass: 43,200 ticks, hash `d4ab7a23...c88f2`, ledger total 0, stable on rerun |
 | `npm run typecheck` (tsc strict) | Pass |
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
-| `npm run test` (Vitest) | Pass: 45 tests in 8 files (dashboard 13, jobs 5, businesses 6, crew 6, properties 5, system 3, format 5, ipc 2) |
+| `npm run test` (Vitest) | Pass: 47 tests in 8 files (dashboard 13, jobs 5, businesses 7, crew 6, properties 6, system 3, format 5, ipc 2) |
 | `npm run build` (Vite production) | Pass |
-| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). Phase 5 run 51245226745 on `main` at `0d0751b` passed. Phase 6 run 51252073942 on `main` at `d9288dc` passed all steps: fmt, clippy, the 274 Rust tests, front-end typecheck, lint, 45 tests and build, the Tauri 2 Windows bundle and artifact upload. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check |
+| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). Phase 5 run 51245226745 on `main` at `0d0751b` passed. Phase 6 run 51252073942 on `main` at `d9288dc` passed all steps: fmt, clippy, the 274 Rust tests, front-end typecheck, lint, 45 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 7 CI run: RUN_ID_PLACEHOLDER. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check |
 
 ## Commands
 
@@ -339,7 +412,7 @@ npm run package:win
 
 `crates/me-core` holds the pure rules core and `crates/me-content` the content
 schemas, validator and seed pack. The full content catalogue lives in
-`me-content` from Phase 6.
+`me-content` from Phase 6, extended with business roles in Phase 7.
 
 ## Read these first
 

@@ -1,15 +1,18 @@
-//! Integration tests for Phase 6: the expanded content pack, business buying,
-//! staffing and upgrading through the ledger, helper daily wages, helper
-//! dismiss, and payload version 5 upgrading v2, v3 and v4 saves.
+//! Integration tests for the content pack, business ownership (buy, role
+//! staffing, upgrade, sell, close), property buy/sell/lease, daily helper
+//! wages and business payroll, helper and role dismiss/leaving, and payload
+//! version 6 upgrading v2 to v5 saves.
 
 use std::path::Path;
 
 use me_app::{
-    BusinessesScreen, BuyBusinessRequest, CollectIncomeRequest, CreateWorldRequest, DashboardState,
-    DismissHelperRequest, HireHelperRequest, PropertiesScreen, StaffBusinessRequest,
-    UpgradeBusinessRequest, WorldSave, advance_world, buy_business, buy_property, collect_income,
-    create_solo_world, dismiss_helper, get_businesses_screen, get_dashboard, get_properties_screen,
-    hire_helper, load_world, persist_world, staff_business, upgrade_business, world_path,
+    BusinessIdRequest, BusinessesScreen, BuyBusinessRequest, CollectIncomeRequest,
+    CreateWorldRequest, DashboardState, DismissHelperRequest, HireHelperRequest, PropertiesScreen,
+    PropertyActionRequest, StaffBusinessRequest, UpgradeBusinessRequest, WorldSave, advance_world,
+    buy_business, buy_property, close_business, collect_income, create_solo_world, dismiss_helper,
+    end_property_lease, get_businesses_screen, get_dashboard, get_properties_screen, hire_helper,
+    lease_property, load_world, persist_world, sell_business, sell_property, staff_business,
+    upgrade_business, world_path,
 };
 use me_content::seed_pack;
 use me_core::time::{TICK_MS, TICKS_PER_DAY};
@@ -163,13 +166,17 @@ fn fresh_world_market_opens_property_and_business_choices() {
         .expect("laundromat");
     assert!(laundromat.available, "{:?}", laundromat.unavailable_reason);
     assert_eq!(laundromat.price_cents, 800_000);
-    // Lantern Quarter demand 8,200 bps, 2 staff: gross 24,600 - wages 1,000 - upkeep 5,000.
-    assert_eq!(laundromat.income_per_day_cents, 18_600);
+    // Lantern Quarter demand 8,200 bps, 2 Front of House (+10% revenue):
+    // gross 24,600 * 1.10 = 27,060 - upkeep 5,000 - wages 1,000 = 21,060.
+    assert_eq!(laundromat.income_per_day_cents, 21_060);
     assert_eq!(
         laundromat.income_per_day_display,
-        "$186.00/day at full staff"
+        "$210.60/day at full staff"
     );
-    assert_eq!(laundromat.staff_note, "Needs 2 staff · opens with 0 staff");
+    assert_eq!(
+        laundromat.staff_note,
+        "Needs 2 staff · max 6 · opens with 0 staff"
+    );
 
     let bar = businesses
         .iter()
@@ -258,49 +265,76 @@ fn buy_business_staff_and_upgrade_post_through_ledger_and_pay_daily_income() {
     assert_eq!(shop.name, "Sunset Laundromat");
     assert_eq!(shop.staff, 0);
     assert_eq!(shop.required_staff, 2);
-    assert_eq!(shop.staff_display, "0 of 2 staff");
+    assert_eq!(shop.max_staff, 6);
+    assert_eq!(shop.staff_display, "0 of 6 staff");
     assert!(shop.understaffed);
     assert_eq!(shop.status_label, "Understaffed");
     assert_eq!(shop.income_per_day_display, "No income");
     assert!(shop.status_detail.contains("No staff hired yet"));
-    assert!(shop.can_hire_staff);
-    assert_eq!(shop.hire_staff_label, "Hire staff");
-    assert_eq!(shop.hire_staff_cost_cents, 2_500);
-    assert_eq!(shop.hire_staff_blocked_reason, None);
+    assert_eq!(shop.roles.len(), 2);
+    assert_eq!(shop.roles[0].name, "Front of House");
+    assert_eq!(shop.roles[0].staff, 0);
+    assert_eq!(shop.roles[0].max_staff, 4);
+    assert_eq!(shop.roles[0].wage_cents_per_day, 500);
+    assert_eq!(shop.roles[0].effect_display, "+5% revenue per hire");
+    assert_eq!(shop.roles[0].signing_fee_cents, 2_500);
+    assert_eq!(shop.roles[0].hire_label, "Hire Front of House");
+    assert!(shop.roles[0].can_hire);
+    assert_eq!(shop.roles[0].blocked_reason, None);
+    assert_eq!(shop.roles[1].name, "Driver");
+    assert_eq!(shop.roles[1].wage_cents_per_day, 600);
+    assert_eq!(shop.roles[1].effect_display, "-8% upkeep per hire");
+    assert_eq!(shop.roles[1].max_staff, 2);
     assert_eq!(shop.next_tier, Some(1));
     assert_eq!(shop.upgrade_cost_cents, Some(200_000));
     assert_eq!(shop.upgrade_label, "Upgrade to Tier 1");
     assert_eq!(shop.upgrade_blocked_reason, None);
     assert_eq!(shop.tier_multiplier_display, "Tier 0 · x1.00 output");
+    assert_eq!(shop.sale_value_cents, 600_000);
+    assert_eq!(shop.sale_value_display, "$6,000.00");
+    assert!(shop.can_sell);
+    assert!(shop.can_close);
 
-    // The two starter businesses are fully staffed and say so.
+    // The two starter businesses show named roles and role caps.
     let bar = businesses
         .iter()
         .find(|business| business.id == "biz-corner-bar")
         .expect("bar");
-    assert_eq!(bar.staff_display, "4 of 4 staff");
-    assert!(!bar.can_hire_staff);
+    assert_eq!(bar.staff_display, "4 of 10 staff");
+    assert_eq!(bar.staff, 4);
+    assert_eq!(bar.roles.len(), 3);
+    assert_eq!(bar.roles[0].name, "Front of House");
+    assert_eq!(bar.roles[0].staff, 4);
+    assert!(!bar.roles[0].can_hire);
     assert_eq!(
-        bar.hire_staff_blocked_reason.as_deref(),
-        Some("Fully staffed (4 of 4).")
+        bar.roles[0].blocked_reason.as_deref(),
+        Some("This role is full (4 of 4).")
     );
+    assert!(bar.roles[1].can_hire, "Muscle role is open");
+    assert_eq!(bar.roles[1].signing_fee_cents, 11_000);
+    assert!(bar.roles[2].can_hire, "Driver role is open");
     assert_eq!(bar.upgrade_cost_cents, Some(1_250_000));
     assert_eq!(bar.upgrade_blocked_reason, None);
-    assert_eq!(bar.income_per_day_cents, 60_400);
+    // Corner Bar: 120,000 * 0.82 = 98,400 base; 4 Front of House +20% revenue =
+    // 118,080; minus upkeep 30,000 and wages 7,200 = 80,880.
+    assert_eq!(bar.income_per_day_cents, 80_880);
+    assert_eq!(bar.income_per_day_display, "$808.80/day");
+    assert_eq!(bar.payroll_display, "$72.00/day wages");
     assert_eq!(bar.status_label, "Active");
 
-    // Hire one staff: $25 signing fee (5 x $5 wage) leaves the wallet.
+    // Hire one Front of House: $25 signing fee (5 x $5 wage) leaves the wallet.
     let staffed = staff_business(
         dir.path(),
         &StaffBusinessRequest {
             business_id: "biz-1".to_owned(),
+            role_id: "front_of_house".to_owned(),
         },
     )
     .expect("hire first staff");
     assert_eq!(staffed.notice.action, "staff");
     assert_eq!(
         staffed.notice.ledger_tx_id.as_deref(),
-        Some("business-biz-1-staff-1")
+        Some("business-biz-1-staff-front_of_house-1")
     );
     assert_eq!(staffed.notice.amount_display.as_deref(), Some("$25.00"));
     assert_eq!(wallet(dir.path()), 1_700_000 - 2_500);
@@ -312,29 +346,33 @@ fn buy_business_staff_and_upgrade_post_through_ledger_and_pay_daily_income() {
         .iter()
         .find(|business| business.id == "biz-1")
         .expect("new business");
-    assert_eq!(shop.staff_display, "1 of 2 staff");
+    assert_eq!(shop.staff_display, "1 of 6 staff");
     assert!(shop.understaffed);
-    // Half staff in Lantern Quarter: 30,000 * 0.82 * 0.5 = 12,300; minus 500 wages and 5,000 upkeep.
-    assert_eq!(shop.income_per_day_cents, 6_800);
-    assert_eq!(shop.income_per_day_display, "$68.00/day");
+    // Half staff: 30,000 * 0.82 * 0.5 = 12,300 base; +5% revenue = 12,915;
+    // minus upkeep 5,000 and wages 500 = 7,415.
+    assert_eq!(shop.income_per_day_cents, 7_415);
+    assert_eq!(shop.income_per_day_display, "$74.15/day");
     assert_eq!(shop.payroll_display, "$5.00/day wages");
+    assert_eq!(shop.roles[0].staff, 1);
     assert!(
         shop.status_detail.contains("50% of full"),
         "{}",
         shop.status_detail
     );
 
-    // Hire the second staff: the business is full and starts earning fully.
+    // Hire a second Front of House: the business meets required staff and
+    // starts earning full output with the role revenue bonus.
     let staffed = staff_business(
         dir.path(),
         &StaffBusinessRequest {
             business_id: "biz-1".to_owned(),
+            role_id: "front_of_house".to_owned(),
         },
     )
     .expect("hire second staff");
     assert_eq!(
         staffed.notice.ledger_tx_id.as_deref(),
-        Some("business-biz-1-staff-2")
+        Some("business-biz-1-staff-front_of_house-2")
     );
     assert_eq!(wallet(dir.path()), 1_700_000 - 5_000);
     let BusinessesScreen::Ready { businesses, .. } = &staffed.screen else {
@@ -344,31 +382,71 @@ fn buy_business_staff_and_upgrade_post_through_ledger_and_pay_daily_income() {
         .iter()
         .find(|business| business.id == "biz-1")
         .expect("new business");
-    assert_eq!(shop.staff_display, "2 of 2 staff");
+    assert_eq!(shop.staff_display, "2 of 6 staff");
     assert!(!shop.understaffed);
     assert_eq!(shop.status_label, "Active");
-    assert_eq!(shop.income_per_day_cents, 18_600);
-    assert_eq!(shop.income_per_day_display, "$186.00/day");
+    // Full: 30,000 * 0.82 = 24,600 base; +10% revenue = 27,060;
+    // minus upkeep 5,000 and wages 1,000 = 21,060.
+    assert_eq!(shop.income_per_day_cents, 21_060);
+    assert_eq!(shop.income_per_day_display, "$210.60/day");
     assert_eq!(shop.payroll_display, "$10.00/day wages");
-    assert!(!shop.can_hire_staff);
-    assert_eq!(
-        shop.hire_staff_blocked_reason.as_deref(),
-        Some("Fully staffed (2 of 2).")
-    );
+    assert!(shop.roles[0].can_hire, "Front of House still has 2 slots");
+    assert!(shop.roles[1].can_hire, "Driver has 2 slots");
 
-    // A third staff member is refused with plain words and no ledger move.
+    // Hire to max_staff: 2 more Front of House and 2 Drivers. The total cap
+    // (6) is enforced, not just required staff (2).
+    for role in ["front_of_house", "front_of_house", "driver", "driver"] {
+        staff_business(
+            dir.path(),
+            &StaffBusinessRequest {
+                business_id: "biz-1".to_owned(),
+                role_id: role.to_owned(),
+            },
+        )
+        .unwrap_or_else(|error| panic!("hire {role}: {error}"));
+    }
+    // Fees: 2 Front ($25 each) + 2 Driver ($30 each) = $110 on top of $50.
+    assert_eq!(wallet(dir.path()), 1_700_000 - 16_000);
+    let BusinessesScreen::Ready { businesses, .. } =
+        get_businesses_screen(dir.path()).expect("businesses screen")
+    else {
+        panic!("expected ready businesses");
+    };
+    let shop = businesses
+        .iter()
+        .find(|business| business.id == "biz-1")
+        .expect("new business");
+    assert_eq!(shop.staff_display, "6 of 6 staff");
+    assert!(shop.can_upgrade);
+    assert!(shop.roles.iter().all(|role| !role.can_hire));
+    assert!(
+        shop.roles
+            .iter()
+            .all(|role| role.blocked_reason.as_deref() == Some("At max staff (6 of 6).")),
+        "{:?}",
+        shop.roles
+    );
+    // 4 Front (+20% revenue) + 2 Driver (-16% upkeep, floor at 70%):
+    // 24,600 * 1.20 = 29,520; upkeep 5,000 * 0.84 = 4,200; posted 25,320;
+    // wages 4*500 + 2*600 = 3,200; net 22,120.
+    assert_eq!(shop.income_per_day_cents, 22_120);
+    assert_eq!(shop.income_per_day_display, "$221.20/day");
+    assert_eq!(shop.payroll_display, "$32.00/day wages");
+
+    // A seventh staff member is refused at max_staff with plain words and no ledger move.
     let refused = staff_business(
         dir.path(),
         &StaffBusinessRequest {
             business_id: "biz-1".to_owned(),
+            role_id: "front_of_house".to_owned(),
         },
     )
-    .expect_err("already full");
+    .expect_err("already at max staff");
     assert!(
-        refused.to_string().contains("already fully staffed"),
+        refused.to_string().contains("at max staff (6 of 6)"),
         "{refused}"
     );
-    assert_eq!(wallet(dir.path()), 1_700_000 - 5_000);
+    assert_eq!(wallet(dir.path()), 1_700_000 - 16_000);
 
     // Upgrade to Tier 1 for $2,000: work goes from x1.00 to x1.25.
     let upgraded = upgrade_business(
@@ -384,7 +462,7 @@ fn buy_business_staff_and_upgrade_post_through_ledger_and_pay_daily_income() {
         Some("business-biz-1-upgrade-1")
     );
     assert_eq!(upgraded.notice.amount_display.as_deref(), Some("$2,000.00"));
-    assert_eq!(wallet(dir.path()), 1_700_000 - 5_000 - 200_000);
+    assert_eq!(wallet(dir.path()), 1_700_000 - 16_000 - 200_000);
     assert_ledger_balanced(dir.path());
     let BusinessesScreen::Ready {
         businesses,
@@ -399,29 +477,37 @@ fn buy_business_staff_and_upgrade_post_through_ledger_and_pay_daily_income() {
         .find(|business| business.id == "biz-1")
         .expect("new business");
     assert_eq!(shop.tier, 1);
-    // Full staff at tier 1: 30,000 * 0.82 * 1.25 = 30,750; minus 1,000 wages and 5,000 upkeep.
-    assert_eq!(shop.income_per_day_cents, 24_750);
-    assert_eq!(shop.income_per_day_display, "$247.50/day");
+    // Tier 1: 30,000 * 0.82 * 1.25 = 30,750 base; +20% revenue = 36,900;
+    // upkeep 4,200; posted 32,700; wages 3,200; net 29,500.
+    assert_eq!(shop.income_per_day_cents, 29_500);
+    assert_eq!(shop.income_per_day_display, "$295.00/day");
     assert_eq!(shop.tier_multiplier_display, "Tier 1 · x1.25 output");
     assert_eq!(shop.next_tier, Some(2));
     assert_eq!(shop.upgrade_cost_cents, Some(400_000));
+    assert_eq!(shop.sale_value_cents, 750_000);
+    assert_eq!(shop.sale_value_display, "$7,500.00");
     let dash_biz = dashboard
         .businesses
         .iter()
         .find(|business| business.id == "biz-1")
         .expect("dashboard business");
-    assert_eq!(dash_biz.income_per_day_cents, 24_750);
+    assert_eq!(dash_biz.income_per_day_cents, 29_500);
     assert!(dash_biz.active);
 
-    // Midnight: the tick pipeline posts the new business's net income, and
-    // Collect moves it to the wallet through the ledger.
+    // Midnight: income goes to holding before payroll; payroll leaves the
+    // wallet (personal businesses) and treasury (crew business) through the ledger.
     let mut loaded = load_world(dir.path()).expect("load").expect("world");
     let midnight = t0 + 2;
     let info = advance_world(&loaded.store, &mut loaded.save, midnight * TICK_MS)
         .expect("advance past midnight");
-    assert!(info.income_posted_cents >= 24_750);
+    // Posted: laundromat 32,700 + bar 88,080 + chop shop 196,000 = 316,780.
+    assert_eq!(info.income_posted_cents, 316_780);
+    // Payroll: bar 7,200 + laundromat 3,200 from wallet; chop shop 6,000 from treasury.
+    assert_eq!(info.payroll_paid_cents, 16_400);
+    assert_eq!(info.roles_departed, 0);
     assert_eq!(info.wages_paid_cents, 0, "no helpers hired yet");
     persist_world(&mut loaded.store, &mut loaded.save, dir.path()).expect("persist");
+    assert_eq!(wallet(dir.path()), 1_484_000 - 10_400);
     assert_eq!(
         loaded
             .save
@@ -429,7 +515,7 @@ fn buy_business_staff_and_upgrade_post_through_ledger_and_pay_daily_income() {
             .balance(&AccountId::from("biz-1:pending"))
             .expect("pending")
             .cents(),
-        24_750
+        32_700
     );
     let before = wallet(dir.path());
     let collected = collect_income(
@@ -440,22 +526,33 @@ fn buy_business_staff_and_upgrade_post_through_ledger_and_pay_daily_income() {
         },
     )
     .expect("collect");
-    assert_eq!(collected.notice.collected_cents, 24_750);
-    assert_eq!(collected.notice.title, "Collected $247.50");
-    assert_eq!(wallet(dir.path()), before + 24_750);
+    assert_eq!(collected.notice.collected_cents, 32_700);
+    assert_eq!(collected.notice.title, "Collected $327.00");
+    assert_eq!(wallet(dir.path()), before + 32_700);
     assert_ledger_balanced(dir.path());
 
-    // Spend the cash on a property so the wallet is short for the bar upgrade.
-    buy_property(
-        dir.path(),
-        &me_app::BuyPropertyRequest {
-            property_def_id: "lantern_rentals".to_owned(),
-            district_id: Some("lantern_quarter".to_owned()),
-        },
-    )
-    .expect("buy lantern rentals");
+    // Drain the wallet to $5,000 so it is short for both the $12,500 bar
+    // upgrade and a second $8,000 laundromat.
+    let tick_now = load_world(dir.path())
+        .expect("load")
+        .expect("world")
+        .save
+        .tick;
+    pin_clock(dir.path(), tick_now, |save| {
+        let wallet = AccountId::from("wallet:char-1");
+        let have = save.ledger.balance(&wallet).expect("wallet").cents();
+        save.ledger
+            .transfer(
+                "drain-phase7",
+                "drain-phase7-key",
+                "wallet:char-1",
+                "source:sink",
+                MoneyCents::from_cents(have - 500_000),
+            )
+            .expect("drain");
+    });
     let cash_now = wallet(dir.path());
-    assert!(cash_now < 1_250_000, "wallet is short: {cash_now}");
+    assert_eq!(cash_now, 500_000, "wallet is short: {cash_now}");
 
     // A short wallet blocks with the shared cost wording, not a silent failure.
     let poor = upgrade_business(
@@ -520,8 +617,10 @@ fn helper_wages_are_charged_daily_and_dismiss_stops_them() {
         .expect("advance past midnight");
     assert_eq!(info.wages_paid_cents, 4_500);
     assert_eq!(info.helpers_departed, 0);
+    // Business payroll also leaves the wallet at midnight: Corner Bar 4 Front of House = $72.
+    assert_eq!(info.payroll_paid_cents, 7_200 + 6_000);
     persist_world(&mut loaded.store, &mut loaded.save, dir.path()).expect("persist");
-    assert_eq!(wallet(dir.path()), before - 4_500);
+    assert_eq!(wallet(dir.path()), before - 4_500 - 7_200);
     assert_eq!(loaded.save.helpers.len(), 1);
     assert!(
         loaded
@@ -574,7 +673,8 @@ fn helper_wages_are_charged_daily_and_dismiss_stops_them() {
     assert_eq!(info.wages_paid_cents, 0, "no helper, no wage");
     assert_eq!(info.helpers_departed, 0);
     persist_world(&mut loaded.store, &mut loaded.save, dir.path()).expect("persist");
-    assert_eq!(wallet(dir.path()), wallet_before_next_day);
+    // Only the Corner Bar payroll leaves the wallet now.
+    assert_eq!(wallet(dir.path()), wallet_before_next_day - 7_200);
     assert_ledger_balanced(dir.path());
 }
 
@@ -609,7 +709,15 @@ fn helper_leaves_when_the_daily_wage_cannot_be_paid() {
     let mut loaded = load_world(dir.path()).expect("load").expect("world");
     let info = advance_world(&loaded.store, &mut loaded.save, (t0 + 2) * TICK_MS)
         .expect("advance past midnight");
-    assert_eq!(info.wages_paid_cents, 50, "only the available cash is paid");
+    // Business payroll runs first: 50 cents goes to the Corner Bar role and the
+    // Chop Shop crew treasury pays its $60 payroll.
+    assert_eq!(
+        info.payroll_paid_cents,
+        50 + 6_000,
+        "only the available cash is paid"
+    );
+    assert_eq!(info.roles_departed, 4);
+    assert_eq!(info.wages_paid_cents, 0, "nothing left for the helper wage");
     assert_eq!(info.helpers_departed, 1);
     assert!(loaded.save.helpers.is_empty());
     assert_eq!(loaded.save.organization.as_ref().unwrap().members.len(), 1);
@@ -626,14 +734,14 @@ fn helper_leaves_when_the_daily_wage_cannot_be_paid() {
 }
 
 #[test]
-fn payload_v5_upgrades_v2_v3_and_v4_saves_and_keeps_their_legacy_hash() {
+fn payload_v6_upgrades_v2_to_v5_saves_and_keeps_their_legacy_hash() {
     let reference = tempfile::tempdir().expect("temp dir");
     new_world(reference.path());
     let reference_save = load_world(reference.path())
         .expect("load")
         .expect("world")
         .save;
-    assert_eq!(reference_save.payload_version, 5);
+    assert_eq!(reference_save.payload_version, 6);
     assert_eq!(
         reference_save.business_staff.get("biz-corner-bar"),
         Some(&4)
@@ -645,6 +753,7 @@ fn payload_v5_upgrades_v2_v3_and_v4_saves_and_keeps_their_legacy_hash() {
         (2u32, ",\"jobCounter\":"),
         (3, ",\"skills\":"),
         (4, ",\"businessStaff\":"),
+        (5, ",\"businessRoleStaff\":"),
     ];
     for (version, marker) in markers {
         let mut legacy = reference_save.clone();
@@ -684,7 +793,7 @@ fn payload_v5_upgrades_v2_v3_and_v4_saves_and_keeps_their_legacy_hash() {
         let loaded = load_world(dir.path())
             .unwrap_or_else(|error| panic!("v{version} should load: {error}"))
             .expect("world exists");
-        assert_eq!(loaded.save.payload_version, 5, "v{version} upgraded");
+        assert_eq!(loaded.save.payload_version, 6, "v{version} upgraded");
         assert_eq!(
             loaded.save.business_staff.get("biz-corner-bar"),
             Some(&4),
@@ -695,9 +804,21 @@ fn payload_v5_upgrades_v2_v3_and_v4_saves_and_keeps_their_legacy_hash() {
             Some(&2),
             "v{version} staff filled"
         );
+        let bar_roles = loaded
+            .save
+            .business_role_staff
+            .get("biz-corner-bar")
+            .expect("bar roles");
+        assert_eq!(bar_roles.get("front_of_house"), Some(&4));
+        let shop_roles = loaded
+            .save
+            .business_role_staff
+            .get("biz-chop-shop")
+            .expect("shop roles");
+        assert_eq!(shop_roles.get("driver"), Some(&2));
         assert_eq!(
             loaded.load.state_hash, fresh_hash,
-            "v{version} upgrades to the same v5 state"
+            "v{version} upgrades to the same v6 state"
         );
         // With the legacy fields cut, no skills or helpers exist in v2/v3.
         if version <= 3 {
@@ -767,6 +888,407 @@ fn property_buy_still_works_for_the_new_income_property() {
     )
     .expect("collect duplex");
     assert_eq!(collected.notice.collected_cents, 9_000);
-    assert_eq!(wallet(dir.path()), 2_500_000 - 1_800_000 + 9_000);
+    // Midnight payroll for the Corner Bar ($72) also left the wallet.
+    assert_eq!(wallet(dir.path()), 2_500_000 - 1_800_000 - 7_200 + 9_000);
     assert_ledger_balanced(dir.path());
+}
+
+#[test]
+fn business_sell_pays_fair_value_and_sweeps_pending_income() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    new_world(dir.path());
+    let t0 = near_midnight(dir.path());
+    pin_clock(dir.path(), t0, |_| {});
+    buy_business(
+        dir.path(),
+        &BuyBusinessRequest {
+            business_def_id: "sunset_laundromat".to_owned(),
+            district_id: Some("lantern_quarter".to_owned()),
+        },
+    )
+    .expect("buy laundromat");
+    for _ in 0..2 {
+        staff_business(
+            dir.path(),
+            &StaffBusinessRequest {
+                business_id: "biz-1".to_owned(),
+                role_id: "front_of_house".to_owned(),
+            },
+        )
+        .expect("hire front of house");
+    }
+    let mut loaded = load_world(dir.path()).expect("load").expect("world");
+    let midnight = t0 + 2;
+    advance_world(&loaded.store, &mut loaded.save, midnight * TICK_MS).expect("advance");
+    persist_world(&mut loaded.store, &mut loaded.save, dir.path()).expect("persist");
+    // Midnight: income 22,060 waits in holding; laundromat payroll $10 and
+    // Corner Bar payroll $72 left the wallet.
+    assert_eq!(wallet(dir.path()), 1_700_000 - 5_000 - 1_000 - 7_200);
+    let city_before = balance(dir.path(), "city:vesper_bay");
+    let wallet_before = wallet(dir.path());
+    let sold = sell_business(
+        dir.path(),
+        &BusinessIdRequest {
+            business_id: "biz-1".to_owned(),
+        },
+    )
+    .expect("sell business");
+    assert_eq!(sold.notice.action, "sell");
+    assert_eq!(sold.notice.amount_display.as_deref(), Some("$6,000.00"));
+    assert_eq!(
+        sold.notice.ledger_tx_id.as_deref(),
+        Some("business-biz-1-sell")
+    );
+    assert!(
+        sold.notice.message.contains("$6,000.00"),
+        "{}",
+        sold.notice.message
+    );
+    assert!(
+        sold.notice.message.contains("$220.60"),
+        "pending income swept: {}",
+        sold.notice.message
+    );
+    // Sale value 75% of $8,000 = $6,000 plus pending $220.60 to the wallet.
+    assert_eq!(wallet(dir.path()), wallet_before + 600_000 + 22_060);
+    assert_eq!(
+        balance(dir.path(), "city:vesper_bay"),
+        city_before - 600_000
+    );
+    assert_ledger_balanced(dir.path());
+    let BusinessesScreen::Ready {
+        dashboard,
+        businesses,
+        ..
+    } = get_businesses_screen(dir.path()).expect("screen")
+    else {
+        panic!("expected ready screen");
+    };
+    assert_eq!(dashboard.counts.businesses, 2);
+    assert!(businesses.iter().all(|business| business.id != "biz-1"));
+    let save = load_world(dir.path()).expect("load").expect("world").save;
+    assert!(!save.business_role_staff.contains_key("biz-1"));
+    assert!(!save.business_staff.contains_key("biz-1"));
+}
+
+#[test]
+fn business_close_removes_it_and_sweeps_pending_without_sale_payout() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    new_world(dir.path());
+    let t0 = near_midnight(dir.path());
+    pin_clock(dir.path(), t0, |_| {});
+    buy_business(
+        dir.path(),
+        &BuyBusinessRequest {
+            business_def_id: "sunset_laundromat".to_owned(),
+            district_id: Some("lantern_quarter".to_owned()),
+        },
+    )
+    .expect("buy laundromat");
+    for _ in 0..2 {
+        staff_business(
+            dir.path(),
+            &StaffBusinessRequest {
+                business_id: "biz-1".to_owned(),
+                role_id: "front_of_house".to_owned(),
+            },
+        )
+        .expect("hire front of house");
+    }
+    let mut loaded = load_world(dir.path()).expect("load").expect("world");
+    advance_world(&loaded.store, &mut loaded.save, (t0 + 2) * TICK_MS).expect("advance");
+    persist_world(&mut loaded.store, &mut loaded.save, dir.path()).expect("persist");
+    let wallet_before = wallet(dir.path());
+    let city_before = balance(dir.path(), "city:vesper_bay");
+    let closed = close_business(
+        dir.path(),
+        &BusinessIdRequest {
+            business_id: "biz-1".to_owned(),
+        },
+    )
+    .expect("close business");
+    assert_eq!(closed.notice.action, "close");
+    assert_eq!(closed.notice.amount_display, None);
+    assert!(closed.notice.title.contains("Closed Sunset Laundromat"));
+    assert!(
+        closed.notice.message.contains("No sale payout"),
+        "{}",
+        closed.notice.message
+    );
+    // Only the pending $220.60 moves; the city account does not pay a sale value.
+    assert_eq!(wallet(dir.path()), wallet_before + 22_060);
+    assert_eq!(balance(dir.path(), "city:vesper_bay"), city_before);
+    assert_ledger_balanced(dir.path());
+    let save = load_world(dir.path()).expect("load").expect("world").save;
+    assert!(save.businesses.iter().all(|b| b.id != "biz-1"));
+    assert!(!save.business_role_staff.contains_key("biz-1"));
+    assert!(
+        save.activity
+            .iter()
+            .any(|activity| activity.title == "Business closed")
+    );
+}
+
+#[test]
+fn property_lease_posts_rent_at_day_boundary_and_blocks_sale_until_ended() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    new_world(dir.path());
+    let t0 = near_midnight(dir.path());
+    pin_clock(dir.path(), t0, |_| {});
+    buy_property(
+        dir.path(),
+        &me_app::BuyPropertyRequest {
+            property_def_id: "old_town_lockup".to_owned(),
+            district_id: None,
+        },
+    )
+    .expect("buy lock-up");
+    let wallet_after_buy = wallet(dir.path());
+    assert_eq!(wallet_after_buy, 2_500_000 - 900_000);
+
+    let leased = lease_property(
+        dir.path(),
+        &PropertyActionRequest {
+            property_id: "prop-1".to_owned(),
+        },
+    )
+    .expect("lease");
+    assert_eq!(leased.notice.action, "lease");
+    assert_eq!(leased.notice.ledger_tx_id, None);
+    assert_eq!(leased.notice.amount_display.as_deref(), Some("$90.00/day"));
+    let PropertiesScreen::Ready { owned, .. } = &leased.screen else {
+        panic!("expected ready properties");
+    };
+    let property = owned.iter().find(|p| p.id == "prop-1").expect("owned");
+    assert!(property.leased);
+    assert_eq!(property.status_label, "Leased");
+    assert_eq!(property.lease_rent_cents_per_day, 9_000);
+    assert_eq!(property.lease_rent_display, "$90.00/day");
+    assert!(!property.can_sell);
+    assert!(property.can_end_lease);
+    assert_eq!(
+        property.sell_blocked_reason.as_deref(),
+        Some("This property is leased. End the lease before you sell it.")
+    );
+    assert_eq!(property.sale_value_cents, 675_000);
+    assert_ledger_balanced(dir.path());
+
+    // Selling while leased is refused in plain words and moves no money.
+    let refused = sell_property(
+        dir.path(),
+        &PropertyActionRequest {
+            property_id: "prop-1".to_owned(),
+        },
+    )
+    .expect_err("leased property can not be sold");
+    assert!(refused.to_string().contains("End the lease"), "{refused}");
+    assert_eq!(wallet(dir.path()), wallet_after_buy);
+
+    // Midnight: rent posts to the property holding account through the tick pipeline.
+    let mut loaded = load_world(dir.path()).expect("load").expect("world");
+    let midnight = t0 + 2;
+    let info = advance_world(&loaded.store, &mut loaded.save, midnight * TICK_MS).expect("advance");
+    assert_eq!(info.income_posted_cents, 9_000 + 88_080 + 196_000);
+    persist_world(&mut loaded.store, &mut loaded.save, dir.path()).expect("persist");
+    assert_eq!(
+        loaded
+            .save
+            .ledger
+            .balance(&AccountId::from("prop-1:pending"))
+            .expect("pending")
+            .cents(),
+        9_000
+    );
+    let collected = collect_income(
+        dir.path(),
+        &CollectIncomeRequest {
+            target_kind: "property".to_owned(),
+            target_id: "prop-1".to_owned(),
+        },
+    )
+    .expect("collect rent");
+    assert_eq!(collected.notice.collected_cents, 9_000);
+    assert_eq!(wallet(dir.path()), wallet_after_buy - 7_200 + 9_000);
+    assert_ledger_balanced(dir.path());
+
+    // End the lease, then sell for 75% of the purchase price ($6,750).
+    let ended = end_property_lease(
+        dir.path(),
+        &PropertyActionRequest {
+            property_id: "prop-1".to_owned(),
+        },
+    )
+    .expect("end lease");
+    assert_eq!(ended.notice.action, "end_lease");
+    let wallet_before_sale = wallet(dir.path());
+    let city_before = balance(dir.path(), "city:vesper_bay");
+    let sold = sell_property(
+        dir.path(),
+        &PropertyActionRequest {
+            property_id: "prop-1".to_owned(),
+        },
+    )
+    .expect("sell property");
+    assert_eq!(sold.notice.action, "sell");
+    assert_eq!(sold.notice.amount_display.as_deref(), Some("$6,750.00"));
+    assert_eq!(
+        sold.notice.ledger_tx_id.as_deref(),
+        Some("property-prop-1-sell")
+    );
+    assert_eq!(wallet(dir.path()), wallet_before_sale + 675_000);
+    assert_eq!(
+        balance(dir.path(), "city:vesper_bay"),
+        city_before - 675_000
+    );
+    assert_ledger_balanced(dir.path());
+    let PropertiesScreen::Ready { owned, .. } = get_properties_screen(dir.path()).expect("screen")
+    else {
+        panic!("expected ready properties");
+    };
+    assert!(owned.is_empty());
+    let save = load_world(dir.path()).expect("load").expect("world").save;
+    assert!(save.properties.is_empty());
+    assert!(save.property_leases.is_empty());
+}
+
+#[test]
+fn unpaid_business_role_leaves_and_payroll_is_partial() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    new_world(dir.path());
+    let t0 = near_midnight(dir.path());
+    pin_clock(dir.path(), t0, |save| {
+        // Leave $50.00 in the wallet: enough for two Front of House wages,
+        // then a partial third wage and the last two leave.
+        let wallet = AccountId::from("wallet:char-1");
+        let have = save.ledger.balance(&wallet).expect("wallet").cents();
+        save.ledger
+            .transfer(
+                "drain-payroll",
+                "drain-payroll-key",
+                "wallet:char-1",
+                "source:sink",
+                MoneyCents::from_cents(have - 5_000),
+            )
+            .expect("drain");
+    });
+    assert_eq!(wallet(dir.path()), 5_000);
+    let mut loaded = load_world(dir.path()).expect("load").expect("world");
+    let midnight = t0 + 2;
+    let info = advance_world(&loaded.store, &mut loaded.save, midnight * TICK_MS)
+        .expect("advance past midnight");
+    // Corner Bar: $18 wage #1, $18 wage #2, then $14 partial (#3 leaves), $0 (#4 leaves).
+    // Chop Shop crew treasury pays 2 Drivers $30 each = $60.
+    assert_eq!(info.payroll_paid_cents, 5_000 + 6_000);
+    assert_eq!(info.roles_departed, 2);
+    persist_world(&mut loaded.store, &mut loaded.save, dir.path()).expect("persist");
+    assert_eq!(wallet(dir.path()), 0);
+    let bar = loaded
+        .save
+        .businesses
+        .iter()
+        .find(|b| b.id == "biz-corner-bar")
+        .expect("bar");
+    assert_eq!(loaded.save.business_staff.get("biz-corner-bar"), Some(&2));
+    let bar_roles = loaded
+        .save
+        .business_role_staff
+        .get("biz-corner-bar")
+        .expect("bar roles");
+    assert_eq!(bar_roles.get("front_of_house"), Some(&2));
+    // Two Front of House at half required staff: 98,400 * 0.5 = 49,200 base;
+    // +10% revenue = 54,120; upkeep 30,000; wages 3,600; net 20,520.
+    assert_eq!(bar.net_cents_per_day, 20_520);
+    assert!(
+        loaded
+            .save
+            .activity
+            .iter()
+            .any(|a| a.title == "Role left the business"
+                && a.detail.contains("Corner Bar")
+                && a.detail.contains("Front of House"))
+    );
+    assert_eq!(loaded.save.ledger.total_balance_cents(), 0);
+    let BusinessesScreen::Ready { businesses, .. } =
+        get_businesses_screen(dir.path()).expect("screen")
+    else {
+        panic!("expected ready screen");
+    };
+    let bar = businesses
+        .iter()
+        .find(|business| business.id == "biz-corner-bar")
+        .expect("bar view");
+    assert_eq!(bar.staff, 2);
+    assert_eq!(bar.roles[0].staff, 2);
+    assert!(bar.understaffed);
+    assert_eq!(bar.payroll_display, "$36.00/day wages");
+}
+
+#[test]
+fn max_staff_caps_hiring_before_role_caps_are_full() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    new_world(dir.path());
+    // Corner Bar: 4 Front of House + max 5 Muscle + max 2 Driver, but max_staff is 10.
+    for _ in 0..5 {
+        staff_business(
+            dir.path(),
+            &StaffBusinessRequest {
+                business_id: "biz-corner-bar".to_owned(),
+                role_id: "muscle".to_owned(),
+            },
+        )
+        .expect("hire muscle up to 5");
+    }
+    staff_business(
+        dir.path(),
+        &StaffBusinessRequest {
+            business_id: "biz-corner-bar".to_owned(),
+            role_id: "driver".to_owned(),
+        },
+    )
+    .expect("hire first driver to reach max staff");
+    assert_eq!(wallet(dir.path()), 2_500_000 - 5 * 11_000 - 10_000);
+    // The second Driver would fit the role (1 of 2) but max_staff (10 of 10) stops it.
+    let refused = staff_business(
+        dir.path(),
+        &StaffBusinessRequest {
+            business_id: "biz-corner-bar".to_owned(),
+            role_id: "driver".to_owned(),
+        },
+    )
+    .expect_err("max staff caps hiring");
+    assert!(
+        refused
+            .to_string()
+            .contains("Corner Bar is at max staff (10 of 10)."),
+        "{refused}"
+    );
+    assert_eq!(wallet(dir.path()), 2_500_000 - 5 * 11_000 - 10_000);
+    let BusinessesScreen::Ready { businesses, .. } =
+        get_businesses_screen(dir.path()).expect("screen")
+    else {
+        panic!("expected ready screen");
+    };
+    let bar = &businesses[0];
+    assert_eq!(bar.staff, 10);
+    assert_eq!(bar.max_staff, 10);
+    let driver = bar
+        .roles
+        .iter()
+        .find(|role| role.role_id == "driver")
+        .expect("driver role");
+    assert_eq!(driver.staff, 1);
+    assert_eq!(driver.max_staff, 2);
+    assert!(!driver.can_hire);
+    assert_eq!(
+        driver.blocked_reason.as_deref(),
+        Some("At max staff (10 of 10).")
+    );
+    let save = load_world(dir.path()).expect("load").expect("world").save;
+    assert_eq!(
+        save.business_role_staff
+            .get("biz-corner-bar")
+            .and_then(|roles| roles.get("driver")),
+        Some(&1)
+    );
+    assert_eq!(save.ledger.total_balance_cents(), 0);
 }

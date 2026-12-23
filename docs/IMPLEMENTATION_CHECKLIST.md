@@ -34,7 +34,7 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 - [x] B6 XP curve, levels, skill points. 2026-12-23, Linux VM (`character::tests`, levels 1..=100)
 - [x] B7 11 criminal ranks, thresholds and full permission matrix. 2026-12-23, Linux VM (`ranks::tests`)
 - [ ] B8 Crime resolution: chance formula, modifiers, success, failure consequences, cooldowns, discoveries, group/crew contribution — done: tier rank gates, chance formula, seeded roll, reward range, input validation (`crime::tests`), cooldowns (`cooldowns::tests`); open: discoveries, crew contribution
-- [x] B9 Business rules: tiers, staff roles, capacity, revenue interval, upkeep, wages, understaffing, status changes. 2026-12-23, Linux VM (`business::tests`; staff roles are a single staff count for now)
+- [x] B9 Business rules: tiers, staff roles, capacity, revenue interval, upkeep, wages, understaffing, status changes. 2026-12-23, Linux VM (`business::tests`; Phase 7 makes staff named roles with per-role wage, effect and cap, `max_staff` caps hiring, payroll leaves the wallet or crew treasury and unpaid role members leave)
 - [x] B10 Property rules: ownership, lease, upgrades, upkeep, capacity, valuation. 2026-12-23, Linux VM (`property::tests`; upgrade tiers are content-defined, valuation keeps 70% of upgrades)
 - [ ] B11 Vehicle and equipment rules: condition, slots, role bonuses, upkeep
 - [x] B12 Organization rules: ranks, permission checks, treasury limits, succession, invitations. 2026-12-23, Linux VM (`org::tests`: 9 tests; permissions shared with `me-content` via `me_core::org::OrgPermission`)
@@ -92,7 +92,7 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 - [ ] F1 Session actor and command/query dispatch
 - [ ] F2 Solo world create/load/delete, character creation
 - [ ] F3 Crimes: catalogue query, preview, start, cancel, resolve, active ops — done: solo catalogue with rank/cooldown gates, preview data, start and immediate rules-engine resolve with ledger, heat, XP, jail and notification (`me-app::jobs`, `tests/tick_and_actions.rs`); open: cancel, timed active ops, discoveries, crew helpers
-- [ ] F4 Businesses and properties: buy, staff, upgrade, collect, sell, lease — done: daily income to holding accounts, status pill, Collect via ledger (`me-app::businesses`); Business Market with real requirements, buy through the ledger to the city account, staff signing fee and upgrade cost through the sink, staffed net income (0 staff or net <= 0 posts nothing), all shown on Manage Business; property market with five listings and buying through the ledger (`me-app::properties`); open: sell/close businesses, sell and lease properties, staff roles beyond one pooled count
+- [x] F4 Businesses and properties: buy, staff, upgrade, collect, sell, lease — done: daily income to holding accounts, status pill, Collect via ledger (`me-app::businesses`); Business Market with real requirements, buy through the ledger to the city account, role signing fees and upgrade cost through the sink, role income and payroll at the day boundary (unpaid role members leave), `max_staff` caps hiring, sell at 75% of purchase times tier through the city account with pending income swept, close with a confirm and no payout, all shown on Manage Business; property market with five listings and buying through the ledger (`me-app::properties`); property sell at 75% of purchase and 7-day leases with rent at the day boundary, sale blocked while leased (`tests/business_and_upkeep.rs`, `tests/crew_and_properties.rs`)
 - [ ] F5 Territory: map read model, invest, contest, defend, ally, negotiate, tax, policy
 - [ ] F6 Organizations: create, roster, ranks, treasury, upgrades, announcements, succession, recruitment
 - [ ] F7 Crew: hire pool, hire, train, dismiss, assign — done: two helper types, hire through the ledger, train over time (tick pipeline) or with pay, assign/unassign to jobs, daily wages charged at the day boundary from the wallet to the sink (partial pay then the helper leaves), two-step dismiss on the Crew screen (`me-app::crew`, `tests/crew_and_properties.rs`, `tests/business_and_upkeep.rs`); open: larger hire pool, helper-specific wage scaling
@@ -189,8 +189,8 @@ desktop check on Windows `[Win]`.
 - [ ] J13 Financial History
 
 ### Empire and world
-- [x] J14 Businesses. 2026-12-23, Linux VM + browser preview (`BusinessesPage` at `/businesses`, `me-app::businesses`: real income, status pill, Collect via ledger; Phase 6 adds staff/tier pills, status detail, payroll, Hire staff and Upgrade with prices and shared blocked wording, and a Business Market with five-listing rules; open: sell/close)
-- [x] J15 Properties. 2026-12-23, Linux VM + browser preview (`PropertiesPage` at `/properties`, `me-app::properties`: market with price, income, districts and requirements, buy through the ledger, owned list, daily income via tick pipeline and Collect; Phase 6 adds Residential/Suburb districts so Walk-up and Maple Heights Duplex are reachable, plus Old Town Lock-up and a five-listing fresh market aligned with Manage Business; `tests/crew_and_properties.rs`)
+- [x] J14 Businesses. 2026-12-23, Linux VM + browser preview (`BusinessesPage` at `/businesses`, `me-app::businesses`: real income, status pill, Collect via ledger; Phase 6 adds staff/tier pills, status detail, payroll and blocked wording and a Business Market with five-listing rules; Phase 7 adds named role rows with Hire, signing fees, caps and effects, per-role payroll, Sell with a two-step confirm that shows fair value and pending income, and Close with a confirm and no payout; screenshots at 1440x900 and 1280x800)
+- [x] J15 Properties. 2026-12-23, Linux VM + browser preview (`PropertiesPage` at `/properties`, `me-app::properties`: market with price, income, districts and requirements, buy through the ledger, owned list, daily income via tick pipeline and Collect; Phase 6 adds Residential/Suburb districts so Walk-up and Maple Heights Duplex are reachable, plus Old Town Lock-up and a five-listing fresh market aligned with Manage Business; Phase 7 adds Lease out for 7 days with rent at the day boundary, End lease, Sell at 75% of purchase with a confirm, sale blocked while leased, lease status and rent on owned cards, and shared blocked wording; `tests/crew_and_properties.rs`, `tests/business_and_upkeep.rs`)
 - [ ] J16 City Map
 - [ ] J17 District
 - [ ] J18 Territory
@@ -227,7 +227,7 @@ Screen count check: 13 + 20 + 9 = 42.
 
 - [ ] K1 5 cities and 52 districts with stats, adjacency and map polygons
 - [ ] K2 110 crimes across 10 categories (solo and group, all fields)
-- [ ] K3 32 businesses across 8 industries with upgrade tiers
+- [ ] K3 32 businesses across 8 industries with upgrade tiers — recommendation: make this the next full phase (Phase 8, content pack) after the Phase 7 loop, before final polish and secondary screens, so the 32 businesses, 8 industries and their role sets are authored and validated once against the finished role/sell/lease schema
 - [ ] K4 54 properties across 9 classes with upgrade tiers
 - [ ] K5 110 equipment items
 - [ ] K6 44 vehicles

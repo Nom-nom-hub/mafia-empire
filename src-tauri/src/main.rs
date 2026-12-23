@@ -3,11 +3,12 @@
 use std::path::PathBuf;
 
 use me_app::{
-    AppInfo, AssignHelperRequest, BusinessActionResult, BusinessesScreen, BuyBusinessRequest,
-    BuyPropertyRequest, BuyPropertyResult, CollectIncomeRequest, CollectResult, CreateWorldRequest,
-    CrewActionResult, CrewScreen, DashboardState, DismissHelperRequest, HireHelperRequest,
-    JobRunView, JobsScreen, PropertiesScreen, SqliteProbe, StaffBusinessRequest, StartJobRequest,
-    TrainHelperRequest, TrainSkillRequest, UpgradeBusinessRequest,
+    AppInfo, AssignHelperRequest, BusinessActionResult, BusinessIdRequest, BusinessesScreen,
+    BuyBusinessRequest, BuyPropertyRequest, BuyPropertyResult, CollectIncomeRequest, CollectResult,
+    CreateWorldRequest, CrewActionResult, CrewScreen, DashboardState, DismissHelperRequest,
+    HireHelperRequest, JobRunView, JobsScreen, PropertiesScreen, PropertyActionRequest,
+    PropertyActionResult, SqliteProbe, StaffBusinessRequest, StartJobRequest, TrainHelperRequest,
+    TrainSkillRequest, UpgradeBusinessRequest,
 };
 use tauri::Manager;
 
@@ -183,6 +184,40 @@ async fn upgrade_business(
         .map_err(|error| error.to_string())
 }
 
+/// Sell one business back to the city through the ledger.
+#[tauri::command]
+async fn sell_business(
+    app: tauri::AppHandle,
+    request: BusinessIdRequest,
+) -> Result<BusinessActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::sell_business(&data_dir, &request))
+        .await
+        .map_err(|error| format!("sell task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Close one business and remove it from holdings.
+#[tauri::command]
+async fn close_business(
+    app: tauri::AppHandle,
+    request: BusinessIdRequest,
+) -> Result<BusinessActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::close_business(&data_dir, &request))
+        .await
+        .map_err(|error| format!("close task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
 /// Crew screen: helper roster, character skills and assignments.
 #[tauri::command]
 async fn crew(app: tauri::AppHandle) -> Result<CrewScreen, String> {
@@ -313,6 +348,57 @@ async fn buy_property(
         .map_err(|error| error.to_string())
 }
 
+/// Sell one property back to the city through the ledger.
+#[tauri::command]
+async fn sell_property(
+    app: tauri::AppHandle,
+    request: PropertyActionRequest,
+) -> Result<PropertyActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::sell_property(&data_dir, &request))
+        .await
+        .map_err(|error| format!("property sale task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Lease out one owned property.
+#[tauri::command]
+async fn lease_property(
+    app: tauri::AppHandle,
+    request: PropertyActionRequest,
+) -> Result<PropertyActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::lease_property(&data_dir, &request))
+        .await
+        .map_err(|error| format!("property lease task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// End an active property lease early.
+#[tauri::command]
+async fn end_property_lease(
+    app: tauri::AppHandle,
+    request: PropertyActionRequest,
+) -> Result<PropertyActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::end_property_lease(&data_dir, &request))
+        .await
+        .map_err(|error| format!("end lease task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -328,6 +414,8 @@ fn main() {
             buy_business,
             staff_business,
             upgrade_business,
+            sell_business,
+            close_business,
             crew,
             hire_helper,
             train_skill,
@@ -335,7 +423,10 @@ fn main() {
             assign_helper,
             dismiss_helper,
             properties,
-            buy_property
+            buy_property,
+            sell_property,
+            lease_property,
+            end_property_lease
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mafia Empire");

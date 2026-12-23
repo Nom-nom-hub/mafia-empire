@@ -149,6 +149,15 @@ pub fn list_businesses(
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
+/// Remove a business row when the owner sells or closes it.
+pub fn delete_business(conn: &Connection, id: &str) -> Result<(), StoreError> {
+    conn.execute(
+        "DELETE FROM businesses WHERE id = ?1",
+        rusqlite::params![id],
+    )?;
+    Ok(())
+}
+
 pub fn set_business_tier(conn: &Connection, id: &str, tier: i64) -> Result<(), StoreError> {
     let changed = conn.execute(
         "UPDATE businesses SET tier = ?1, version = version + 1 WHERE id = ?2",
@@ -180,6 +189,15 @@ pub fn insert_property(conn: &Connection, property: &NewProperty) -> Result<(), 
             property.purchase_cents,
             property.created_tick
         ],
+    )?;
+    Ok(())
+}
+
+/// Remove a property row when the owner sells it.
+pub fn delete_property(conn: &Connection, id: &str) -> Result<(), StoreError> {
+    conn.execute(
+        "DELETE FROM properties WHERE id = ?1",
+        rusqlite::params![id],
     )?;
     Ok(())
 }

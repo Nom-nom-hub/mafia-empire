@@ -454,11 +454,7 @@ export interface BusinessManageView {
   understaffed: boolean;
   statusDetail: string;
   payrollDisplay: string;
-  hireStaffCostCents: number;
-  hireStaffCostDisplay: string;
-  canHireStaff: boolean;
-  hireStaffLabel: string;
-  hireStaffBlockedReason: string | null;
+  roles: BusinessRoleView[];
   nextTier: number | null;
   tierMultiplierDisplay: string;
   upgradeCostCents: number | null;
@@ -466,6 +462,30 @@ export interface BusinessManageView {
   canUpgrade: boolean;
   upgradeLabel: string;
   upgradeBlockedReason: string | null;
+  saleValueCents: number;
+  saleValueDisplay: string;
+  canSell: boolean;
+  sellLabel: string;
+  sellBlockedReason: string | null;
+  canClose: boolean;
+  closeLabel: string;
+  closeBlockedReason: string | null;
+}
+
+export interface BusinessRoleView {
+  roleId: string;
+  name: string;
+  description: string;
+  effectDisplay: string;
+  wageCentsPerDay: number;
+  wageDisplay: string;
+  staff: number;
+  maxStaff: number;
+  signingFeeCents: number;
+  signingFeeDisplay: string;
+  canHire: boolean;
+  hireLabel: string;
+  blockedReason: string | null;
 }
 
 export interface BusinessListingView {
@@ -504,6 +524,20 @@ export interface PropertyManageView {
   collectLabel: string;
   destinationLabel: string;
   purchaseDisplay: string;
+  leased: boolean;
+  leaseRentCentsPerDay: number;
+  leaseRentDisplay: string;
+  leaseDetail: string;
+  saleValueCents: number;
+  saleValueDisplay: string;
+  canSell: boolean;
+  sellLabel: string;
+  sellBlockedReason: string | null;
+  canLease: boolean;
+  leaseLabel: string;
+  leaseBlockedReason: string | null;
+  canEndLease: boolean;
+  endLeaseLabel: string;
 }
 
 /** Mirrors `me_app::businesses::BusinessesScreen`. */
@@ -551,9 +585,14 @@ export interface BuyBusinessRequest {
 
 export interface StaffBusinessRequest {
   businessId: string;
+  roleId: string;
 }
 
 export interface UpgradeBusinessRequest {
+  businessId: string;
+}
+
+export interface BusinessIdRequest {
   businessId: string;
 }
 
@@ -761,6 +800,26 @@ export interface BuyPropertyResult {
   screen: PropertiesScreen;
 }
 
+export interface PropertyActionRequest {
+  propertyId: string;
+}
+
+export interface PropertyActionNotice {
+  action: string;
+  propertyId: string;
+  title: string;
+  message: string;
+  amountDisplay: string | null;
+  ledgerTxId: string | null;
+  ledgerMemo: string | null;
+  stateHash: string;
+}
+
+export interface PropertyActionResult {
+  notice: PropertyActionNotice;
+  screen: PropertiesScreen;
+}
+
 export class IpcUnavailableError extends Error {
   constructor() {
     super(
@@ -793,6 +852,8 @@ type EngineCommand =
   | "buy_business"
   | "staff_business"
   | "upgrade_business"
+  | "sell_business"
+  | "close_business"
   | "crew"
   | "hire_helper"
   | "train_skill"
@@ -800,7 +861,10 @@ type EngineCommand =
   | "assign_helper"
   | "dismiss_helper"
   | "properties"
-  | "buy_property";
+  | "buy_property"
+  | "sell_property"
+  | "lease_property"
+  | "end_property_lease";
 
 interface EngineBridgePayload {
   command: EngineCommand;
@@ -811,12 +875,14 @@ interface EngineBridgePayload {
     | BuyBusinessRequest
     | StaffBusinessRequest
     | UpgradeBusinessRequest
+    | BusinessIdRequest
     | HireHelperRequest
     | TrainSkillRequest
     | TrainHelperRequest
     | AssignHelperRequest
     | DismissHelperRequest
-    | BuyPropertyRequest;
+    | BuyPropertyRequest
+    | PropertyActionRequest;
 }
 
 async function bridge<T>(payload: EngineBridgePayload): Promise<T> {
@@ -911,6 +977,22 @@ export function upgradeBusiness(request: UpgradeBusinessRequest): Promise<Busine
   return bridge<BusinessActionResult>({ command: "upgrade_business", request });
 }
 
+/** Sell one business at engine fair value and sweep pending income to the owner. */
+export function sellBusiness(request: BusinessIdRequest): Promise<BusinessActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<BusinessActionResult>("sell_business", { request });
+  }
+  return bridge<BusinessActionResult>({ command: "sell_business", request });
+}
+
+/** Close one business: remove it and sweep pending income, with no sale payout. */
+export function closeBusiness(request: BusinessIdRequest): Promise<BusinessActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<BusinessActionResult>("close_business", { request });
+  }
+  return bridge<BusinessActionResult>({ command: "close_business", request });
+}
+
 /** Crew screen: helper roster, character skills and job assignments. */
 export function crew(): Promise<CrewScreen> {
   if (isTauriRuntime()) {
@@ -973,6 +1055,30 @@ export function buyProperty(request: BuyPropertyRequest): Promise<BuyPropertyRes
     return invoke<BuyPropertyResult>("buy_property", { request });
   }
   return bridge<BuyPropertyResult>({ command: "buy_property", request });
+}
+
+/** Sell one owned property at engine fair value. Refused while leased. */
+export function sellProperty(request: PropertyActionRequest): Promise<PropertyActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<PropertyActionResult>("sell_property", { request });
+  }
+  return bridge<PropertyActionResult>({ command: "sell_property", request });
+}
+
+/** Lease one owned property for 7 days; rent posts at each day boundary. */
+export function leaseProperty(request: PropertyActionRequest): Promise<PropertyActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<PropertyActionResult>("lease_property", { request });
+  }
+  return bridge<PropertyActionResult>({ command: "lease_property", request });
+}
+
+/** End an active property lease early. */
+export function endPropertyLease(request: PropertyActionRequest): Promise<PropertyActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<PropertyActionResult>("end_property_lease", { request });
+  }
+  return bridge<PropertyActionResult>({ command: "end_property_lease", request });
 }
 
 /** Version and contract numbers of the running build. */

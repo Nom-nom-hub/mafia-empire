@@ -2,7 +2,6 @@
 //! property income through the tick pipeline and property collection.
 
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use me_app::{
     AssignHelperRequest, BusinessesScreen, BuyPropertyRequest, CollectIncomeRequest,
@@ -42,7 +41,12 @@ fn valid_request() -> CreateWorldRequest {
     }
 }
 
+/// Fixed engine clock used by every test in this file: midday on day 20,000.
+/// It never crosses a day boundary, so tests are deterministic.
+const FIXED_TICK: u64 = 20_000 * TICKS_PER_DAY + 360;
+
 fn new_world(dir: &Path) {
+    me_app::set_engine_clock_ms(Some(FIXED_TICK * TICK_MS));
     let state = create_solo_world(dir, &valid_request()).expect("create world");
     assert!(matches!(state, DashboardState::Ready { .. }));
 }
@@ -56,14 +60,6 @@ fn pin_clock(dir: &Path, tick: u64, setup: impl FnOnce(&mut WorldSave)) -> World
     setup(&mut save);
     persist_world(&mut loaded.store, &mut save, dir).expect("persist pinned world");
     save
-}
-
-fn real_tick() -> u64 {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("clock")
-        .as_millis() as u64;
-    now / TICK_MS
 }
 
 fn wallet(dir: &Path) -> i64 {
@@ -288,7 +284,7 @@ fn train_skill_hire_helper_and_assign_open_dock_shakedown() {
     );
 
     // The two-man job really runs and posts money through the ledger.
-    let tick = real_tick() + 5_000_000;
+    let tick = FIXED_TICK + 5_000_000;
     pin_clock(dir.path(), tick, |save| {
         save.character.jail_until_tick = 0;
     });
@@ -344,7 +340,7 @@ fn helper_trains_over_time_and_with_pay() {
     .expect("hire helper");
     assert_eq!(wallet(dir.path()), 2_500_000 - 120_000);
 
-    let t0 = real_tick() + 6_000_000;
+    let t0 = FIXED_TICK + 6_000_000;
     pin_clock(dir.path(), t0, |_| {});
 
     // Over time: 360 ticks of work give one skill rank.
@@ -423,7 +419,7 @@ fn helper_trains_over_time_and_with_pay() {
 fn wire_transfer_scam_opens_after_rank_and_cash_are_reached() {
     let dir = tempfile::tempdir().expect("temp dir");
     new_world(dir.path());
-    let mut tick = real_tick() + 7_000_000;
+    let mut tick = FIXED_TICK + 7_000_000;
     let mut attempts = 0;
     loop {
         let save = load_world(dir.path()).expect("load").expect("world").save;
@@ -785,8 +781,12 @@ fn property_market_buy_posts_ledger_and_income_collects() {
         },
     )
     .expect("buy second");
-    // Wallet: 1,300,000 + 18,000 - 1,200,000 = 118,000.
-    assert_eq!(wallet(dir.path()) - (2_500_000 - 2_400_000 + 18_000), 0);
+    // Wallet: 2,500,000 - 2,400,000 (two Lantern Rentals) - 7,200 (Corner
+    // Bar payroll) + 18,000 collected rent = 110,800.
+    assert_eq!(
+        wallet(dir.path()) - (2_500_000 - 2_400_000 - 7_200 + 18_000),
+        0
+    );
     let poor = buy_property(
         dir.path(),
         &BuyPropertyRequest {
@@ -796,7 +796,7 @@ fn property_market_buy_posts_ledger_and_income_collects() {
     )
     .expect_err("not enough cash");
     assert!(poor.to_string().contains("Price: $12,000.00"), "{poor}");
-    assert!(poor.to_string().contains("you have $1,180.00"), "{poor}");
+    assert!(poor.to_string().contains("you have $1,108.00"), "{poor}");
     assert!(
         poor.to_string().contains("Collect income or do jobs first"),
         "{poor}"

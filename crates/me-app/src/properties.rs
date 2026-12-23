@@ -8,7 +8,8 @@ use me_content::kinds::{ContentPack, PropertyDef};
 use me_content::seed_pack;
 use me_core::property::PropertyClass;
 use me_core::ranks::CriminalRank;
-use me_store::repo::assets::{NewProperty, insert_property};
+use me_core::time::TICKS_PER_DAY;
+use me_store::repo::assets::{NewProperty, delete_property, insert_property};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -20,9 +21,25 @@ use crate::ledger_ops::{
 };
 use crate::proof::AppError;
 use crate::world::{
-    CITY_ACCOUNT, CITY_ID, DashboardView, LoadInfo, LoadedWorld, PropertySave, WorldError,
-    WorldSave, build_dashboard, format_cents, load_and_advance,
+    CITY_ACCOUNT, CITY_ID, DashboardView, LoadInfo, LoadedWorld, PropertyLeaseSave, PropertySave,
+    WorldError, WorldSave, build_dashboard, format_cents, format_duration, load_and_advance,
 };
+
+/// Share of the purchase price paid back when a property is sold.
+pub const PROPERTY_RESALE_PERCENT: i64 = 75;
+/// Length of one property lease contract, in days.
+pub const LEASE_DAYS: u64 = 7;
+
+/// Engine fair value paid back for a property sale.
+pub(crate) fn property_sale_value(purchase_cents: i64) -> i64 {
+    purchase_cents.saturating_mul(PROPERTY_RESALE_PERCENT) / 100
+}
+
+/// Rent per day for a leased property: its daily income when it has one, or
+/// 1% of the purchase price per day for a no-income asset.
+pub(crate) fn property_lease_rent(def: &PropertyDef) -> i64 {
+    def.income_cents_per_day.max(def.purchase_cost_cents / 100)
+}
 
 // ---------------------------------------------------------------------------
 // DTOs
@@ -103,6 +120,36 @@ pub struct PropertyPurchaseNotice {
     pub ledger_tx_id: String,
     pub ledger_memo: String,
     pub state_hash: String,
+}
+
+/// Request body for `sell_property`, `lease_property` and `end_property_lease`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PropertyActionRequest {
+    pub property_id: String,
+}
+
+/// Plain result of one property action, with the ledger posting when money moved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PropertyActionNotice {
+    /// `sell`, `lease` or `end_lease`.
+    pub action: String,
+    pub property_id: String,
+    pub title: String,
+    pub message: String,
+    pub amount_display: Option<String>,
+    pub ledger_tx_id: Option<String>,
+    pub ledger_memo: Option<String>,
+    pub state_hash: String,
+}
+
+/// One property action result: the notice and the fresh screen state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PropertyActionResult {
+    pub notice: PropertyActionNotice,
+    pub screen: PropertiesScreen,
 }
 
 // ---------------------------------------------------------------------------
@@ -512,6 +559,343 @@ fn buy_inner(
         income_per_day_display: income_display,
         ledger_tx_id: tx_id,
         ledger_memo: memo,
+        state_hash: String::new(),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Sell and lease
+// ---------------------------------------------------------------------------
+
+fn run_property_action(
+    data_dir: &Path,
+    action: impl FnOnce(&Connection, &mut WorldSave) -> Result<PropertyActionNotice, AppError>,
+) -> Result<PropertyActionResult, AppError> {
+    let Some(mut loaded) = load_and_advance(data_dir)? else {
+        return Err(WorldError::NoWorld.into());
+    };
+    let notice = {
+        let loaded_ref = &mut loaded;
+        let conn = loaded_ref.store.connection()?;
+        action(conn, &mut loaded_ref.save)?
+    };
+    let mut notice = notice;
+    let hash = persist_world(&mut loaded.store, &mut loaded.save, data_dir)?;
+    notice.state_hash = hash;
+    let screen = ready_screen(&loaded);
+    Ok(PropertyActionResult { notice, screen })
+}
+
+fn property_owner_payer(save: &WorldSave, index: usize) -> Result<(String, String), AppError> {
+    let property = &save.properties[index];
+    let org_id = save.organization.as_ref().map(|org| org.id.clone());
+    if property.owner_type == "character" && property.owner_id == save.character.id {
+        Ok((save.character.cash_account.clone(), "wallet".to_owned()))
+    } else if property.owner_type == "org" && Some(&property.owner_id) == org_id.as_ref() {
+        Ok((
+            format!("org:{}", property.owner_id),
+            "crew treasury".to_owned(),
+        ))
+    } else {
+        Err(WorldError::Plain(format!("{} belongs to someone else.", property.name)).into())
+    }
+}
+
+/// Sell one owned property back to the city for its engine fair value. Pending
+/// income is swept to the owner first. A leased property must end its lease.
+pub fn sell_property(
+    data_dir: &Path,
+    request: &PropertyActionRequest,
+) -> Result<PropertyActionResult, AppError> {
+    let property_id = request.property_id.trim().to_owned();
+    run_property_action(data_dir, move |conn, save| {
+        sell_property_inner(conn, save, &property_id)
+    })
+}
+
+fn sell_property_inner(
+    conn: &Connection,
+    save: &mut WorldSave,
+    property_id: &str,
+) -> Result<PropertyActionNotice, AppError> {
+    let index = save
+        .properties
+        .iter()
+        .position(|property| property.id == property_id)
+        .ok_or_else(|| WorldError::Plain(format!("Property {property_id} was not found.")))?;
+    let (payer, payer_label) = property_owner_payer(save, index)?;
+    let property = save.properties[index].clone();
+    let tick = save.tick;
+    if let Some(lease) = save.property_leases.get(property_id)
+        && lease.ends_tick > tick
+    {
+        let ticks_left = lease.ends_tick.saturating_sub(tick);
+        let remaining = format_duration(ticks_left * 60);
+        return Err(
+            WorldError::Plain(crate::wording::property_leased_sell_error(
+                &property.name,
+                &remaining,
+            ))
+            .into(),
+        );
+    }
+    let sale_cents = property_sale_value(property.purchase_cents);
+    let city_balance = balance_or_zero(&save.ledger, CITY_ACCOUNT);
+    if city_balance < sale_cents {
+        return Err(WorldError::Plain(format!(
+            "The city account can not cover the {} sale value for {} yet.",
+            format_cents(sale_cents),
+            property.name
+        ))
+        .into());
+    }
+    let now_ms = save.now_ms;
+    let actor = save.character.id.clone();
+    let pending_account = property_pending_account(property_id);
+    let pending_cents = balance_or_zero(&save.ledger, &pending_account);
+    if pending_cents > 0 {
+        let pending_tx = format!("property-{property_id}-sell-pending");
+        let pending_memo = format!("Property sale pending income: {}", property.name);
+        post_transfer(
+            &mut save.ledger,
+            conn,
+            &TransferRequest {
+                tx_id: &pending_tx,
+                key: &pending_tx,
+                from: &pending_account,
+                to: &payer,
+                cents: pending_cents,
+                kind: "property_sale_pending",
+                memo: &pending_memo,
+                tick,
+                created_utc_ms: now_ms,
+                actor_id: &actor,
+            },
+        )?;
+    }
+    let tx_id = format!("property-{property_id}-sell");
+    let memo = format!("Property sale: {}", property.name);
+    post_transfer(
+        &mut save.ledger,
+        conn,
+        &TransferRequest {
+            tx_id: &tx_id,
+            key: &tx_id,
+            from: CITY_ACCOUNT,
+            to: &payer,
+            cents: sale_cents,
+            kind: "property_sale",
+            memo: &memo,
+            tick,
+            created_utc_ms: now_ms,
+            actor_id: &actor,
+        },
+    )?;
+    save.properties.remove(index);
+    save.property_leases.remove(property_id);
+    delete_property(conn, property_id)?;
+    let sale_display = format_cents(sale_cents);
+    let pending_note = if pending_cents > 0 {
+        format!(
+            " Pending income of {} was paid out too.",
+            format_cents(pending_cents)
+        )
+    } else {
+        String::new()
+    };
+    push_activity(
+        save,
+        tick,
+        "property",
+        "home",
+        "gold",
+        "Property sold",
+        &format!(
+            "{} sold for {sale_display} into the {payer_label}.{pending_note}",
+            property.name
+        ),
+    );
+    push_notification(
+        save,
+        conn,
+        tick,
+        &format!("property-sold-{property_id}"),
+        "property",
+        &format!("Property sold: {}", property.name),
+    )?;
+    Ok(PropertyActionNotice {
+        action: "sell".to_owned(),
+        property_id: property_id.to_owned(),
+        title: format!("Sold {}", property.name),
+        message: format!(
+            "{} sold for {sale_display} into the {payer_label} through the city account.{pending_note}",
+            property.name
+        ),
+        amount_display: Some(sale_display),
+        ledger_tx_id: Some(tx_id),
+        ledger_memo: Some(memo),
+        state_hash: String::new(),
+    })
+}
+
+/// Start a 7-day lease on one owned property. Rent posts to the property
+/// holding account at each day boundary through the tick pipeline.
+pub fn lease_property(
+    data_dir: &Path,
+    request: &PropertyActionRequest,
+) -> Result<PropertyActionResult, AppError> {
+    let property_id = request.property_id.trim().to_owned();
+    run_property_action(data_dir, move |conn, save| {
+        lease_property_inner(conn, save, &property_id)
+    })
+}
+
+fn lease_property_inner(
+    conn: &Connection,
+    save: &mut WorldSave,
+    property_id: &str,
+) -> Result<PropertyActionNotice, AppError> {
+    let pack = seed_pack();
+    let index = save
+        .properties
+        .iter()
+        .position(|property| property.id == property_id)
+        .ok_or_else(|| WorldError::Plain(format!("Property {property_id} was not found.")))?;
+    let _ = property_owner_payer(save, index)?;
+    let property = save.properties[index].clone();
+    let def = pack
+        .properties
+        .iter()
+        .find(|def| def.id == property.def_id)
+        .ok_or_else(|| WorldError::Plain(format!("Unknown property type: {}.", property.def_id)))?;
+    let tick = save.tick;
+    if let Some(lease) = save.property_leases.get(property_id)
+        && lease.ends_tick > tick
+    {
+        let ticks_left = lease.ends_tick.saturating_sub(tick);
+        let remaining = format_duration(ticks_left * 60);
+        return Err(
+            WorldError::Plain(crate::wording::property_already_leased_error(
+                &property.name,
+                &remaining,
+            ))
+            .into(),
+        );
+    }
+    let rent_cents = property_lease_rent(def);
+    let ends_tick = tick.saturating_add(LEASE_DAYS * TICKS_PER_DAY);
+    save.property_leases.insert(
+        property_id.to_owned(),
+        PropertyLeaseSave {
+            property_id: property_id.to_owned(),
+            rent_cents_per_day: rent_cents,
+            started_tick: tick,
+            ends_tick,
+        },
+    );
+    let rent_display = format!("{}/day", format_cents(rent_cents));
+    push_activity(
+        save,
+        tick,
+        "property",
+        "home",
+        "gold",
+        "Property leased",
+        &format!(
+            "{} is leased out for {LEASE_DAYS} days at {rent_display}. Rent posts at each day boundary.",
+            property.name
+        ),
+    );
+    push_notification(
+        save,
+        conn,
+        tick,
+        &format!("property-leased-{property_id}"),
+        "property",
+        &format!("Property leased: {}", property.name),
+    )?;
+    Ok(PropertyActionNotice {
+        action: "lease".to_owned(),
+        property_id: property_id.to_owned(),
+        title: format!("Leased {}", property.name),
+        message: format!(
+            "{} is leased out for {LEASE_DAYS} days at {rent_display}. Rent posts to its holding account at each day boundary through the ledger; collect it on this screen or Manage Business.",
+            property.name
+        ),
+        amount_display: Some(rent_display),
+        ledger_tx_id: None,
+        ledger_memo: None,
+        state_hash: String::new(),
+    })
+}
+
+/// End an active lease early. Rent stops from the next day boundary.
+pub fn end_property_lease(
+    data_dir: &Path,
+    request: &PropertyActionRequest,
+) -> Result<PropertyActionResult, AppError> {
+    let property_id = request.property_id.trim().to_owned();
+    run_property_action(data_dir, move |conn, save| {
+        end_lease_inner(conn, save, &property_id)
+    })
+}
+
+fn end_lease_inner(
+    conn: &Connection,
+    save: &mut WorldSave,
+    property_id: &str,
+) -> Result<PropertyActionNotice, AppError> {
+    let index = save
+        .properties
+        .iter()
+        .position(|property| property.id == property_id)
+        .ok_or_else(|| WorldError::Plain(format!("Property {property_id} was not found.")))?;
+    let _ = property_owner_payer(save, index)?;
+    let property = save.properties[index].clone();
+    let tick = save.tick;
+    let Some(lease) = save.property_leases.get(property_id) else {
+        return Err(WorldError::Plain(format!(
+            "{} is not leased, so there is no lease to end.",
+            property.name
+        ))
+        .into());
+    };
+    let active = lease.ends_tick > tick;
+    save.property_leases.remove(property_id);
+    if active {
+        push_activity(
+            save,
+            tick,
+            "property",
+            "home",
+            "neutral",
+            "Property lease ended",
+            &format!("The lease on {} ended early. Rent stops.", property.name),
+        );
+        push_notification(
+            save,
+            conn,
+            tick,
+            &format!("property-lease-ended-{property_id}"),
+            "property",
+            &format!("Lease ended: {}", property.name),
+        )?;
+    }
+    Ok(PropertyActionNotice {
+        action: "end_lease".to_owned(),
+        property_id: property_id.to_owned(),
+        title: format!("Lease ended for {}", property.name),
+        message: if active {
+            format!(
+                "The lease on {} ended. Rent stops at the next day boundary and you can sell or lease it again.",
+                property.name
+            )
+        } else {
+            format!("The lease on {} had already ended.", property.name)
+        },
+        amount_display: None,
+        ledger_tx_id: None,
+        ledger_memo: None,
         state_hash: String::new(),
     })
 }

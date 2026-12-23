@@ -945,3 +945,54 @@ fn every_property_class_is_available_in_the_schema() {
         Some(PropertyClass::Safehouse)
     );
 }
+
+#[test]
+fn business_roles_are_validated() {
+    let empty = mutate_business(|business| business.roles.clear());
+    expect_issue(&empty, "businesses[0].roles", "at least one staff role");
+
+    let duplicate = mutate_business(|business| {
+        let role = business.roles[0].clone();
+        business.roles[1].id = role.id;
+    });
+    expect_issue(&duplicate, "businesses[0].roles[1].id", "duplicate role id");
+
+    let zero_effect = mutate_business(|business| business.roles[0].effect_bps = 0);
+    expect_issue(
+        &zero_effect,
+        "businesses[0].roles[0].effect_bps",
+        "outside 1..=2500",
+    );
+
+    let huge_effect = mutate_business(|business| business.roles[0].effect_bps = 2_501);
+    expect_issue(
+        &huge_effect,
+        "businesses[0].roles[0].effect_bps",
+        "outside 1..=2500",
+    );
+
+    let zero_cap = mutate_business(|business| business.roles[0].max_staff = 0);
+    expect_issue(
+        &zero_cap,
+        "businesses[0].roles[0].max_staff",
+        "outside 1..=100",
+    );
+
+    let low_caps = mutate_business(|business| {
+        business.max_staff = 10;
+        business.roles = vec![BusinessRoleDef {
+            id: "front_of_house".to_owned(),
+            name: "Front of House".to_owned(),
+            description: "Runs the floor and keeps paying customers coming back.".to_owned(),
+            wage_cents_per_day: 1_800,
+            effect: BusinessRoleEffect::Revenue,
+            effect_bps: 500,
+            max_staff: 2,
+        }];
+    });
+    expect_issue(
+        &low_caps,
+        "businesses[0].roles",
+        "role caps add up to 2, below max_staff 10",
+    );
+}

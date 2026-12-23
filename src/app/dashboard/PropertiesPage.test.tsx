@@ -11,6 +11,9 @@ vi.mock("../../lib/ipc", () => ({
   properties: vi.fn(),
   buyProperty: vi.fn(),
   collectIncome: vi.fn(),
+  leaseProperty: vi.fn(),
+  endPropertyLease: vi.fn(),
+  sellProperty: vi.fn(),
 }));
 
 const mocked = vi.mocked(ipc);
@@ -41,6 +44,20 @@ function withOwned(): Extract<PropertiesScreen, { kind: "ready" }> {
     collectLabel: "Nothing to collect yet",
     destinationLabel: "Wallet",
     purchaseDisplay: "$12,000.00",
+    leased: false,
+    leaseRentCentsPerDay: 12_000,
+    leaseRentDisplay: "$120.00/day",
+    leaseDetail: "Not leased. A lease runs 7 days.",
+    saleValueCents: 900_000,
+    saleValueDisplay: "$9,000.00",
+    canSell: true,
+    sellLabel: "Sell for $9,000.00",
+    sellBlockedReason: null,
+    canLease: true,
+    leaseLabel: "Lease out",
+    leaseBlockedReason: null,
+    canEndLease: false,
+    endLeaseLabel: "End lease",
   };
   return {
     ...base,
@@ -194,5 +211,94 @@ describe("PropertiesPage", () => {
     expect(alert).toHaveTextContent("We could not open your world.");
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(await screen.findByRole("heading", { name: "Properties" })).toBeInTheDocument();
+  });
+
+  it("leases a property, ends the lease and sells only after a clear confirm", async () => {
+    const initial = withOwned();
+    const first = initial.owned[0]!;
+    const leasedScreen = {
+      ...initial,
+      owned: [
+        {
+          ...first,
+          leased: true,
+          statusLabel: "Leased",
+          leaseRentCentsPerDay: 12_000,
+          leaseRentDisplay: "$120.00/day",
+          leaseDetail: "Leased for 7 days · rent posts at each day boundary.",
+          canSell: false,
+          sellBlockedReason: "This property is leased. End the lease before you sell it.",
+          canLease: false,
+          canEndLease: true,
+        },
+      ],
+    };
+    const soldScreen = { ...initial, owned: [], summary: "0 properties · $0.00 waiting to collect." };
+    mocked.properties.mockResolvedValue(initial);
+    mocked.leaseProperty.mockResolvedValue({
+      notice: {
+        action: "lease",
+        propertyId: "prop-1",
+        title: "Leased Lantern Rentals",
+        message: "Leased for 7 days at $120.00/day.",
+        amountDisplay: "$120.00/day",
+        ledgerTxId: null,
+        ledgerMemo: null,
+        stateHash: "1".repeat(64),
+      },
+      screen: leasedScreen,
+    });
+    mocked.endPropertyLease.mockResolvedValue({
+      notice: {
+        action: "end_lease",
+        propertyId: "prop-1",
+        title: "Lease ended for Lantern Rentals",
+        message: "The lease ended. Rent already posted stays in the holding account.",
+        amountDisplay: null,
+        ledgerTxId: null,
+        ledgerMemo: null,
+        stateHash: "2".repeat(64),
+      },
+      screen: initial,
+    });
+    mocked.sellProperty.mockResolvedValue({
+      notice: {
+        action: "sell",
+        propertyId: "prop-1",
+        title: "Sold Lantern Rentals",
+        message: "You received $9,000.00 from the city account through the ledger.",
+        amountDisplay: "$9,000.00",
+        ledgerTxId: "property-prop-1-sell",
+        ledgerMemo: "Property sale: Lantern Rentals",
+        stateHash: "3".repeat(64),
+      },
+      screen: soldScreen,
+    });
+    renderPage();
+
+    let card = await screen.findByRole("region", { name: "Owned property: Lantern Rentals" });
+    fireEvent.click(within(card).getByRole("button", { name: "Lease out" }));
+    expect(mocked.leaseProperty).toHaveBeenCalledWith({ propertyId: "prop-1" });
+    expect(await screen.findByText("Leased Lantern Rentals")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Property action result" })).toHaveTextContent("$120.00/day");
+    card = screen.getByRole("region", { name: "Owned property: Lantern Rentals" });
+    expect(within(card).getByRole("button", { name: "Sell for $9,000.00" })).toBeDisabled();
+    expect(within(card).getByText("This property is leased. End the lease before you sell it.")).toBeInTheDocument();
+
+    fireEvent.click(within(card).getByRole("button", { name: "End lease" }));
+    expect(mocked.endPropertyLease).toHaveBeenCalledWith({ propertyId: "prop-1" });
+    expect(await screen.findByText("Lease ended for Lantern Rentals")).toBeInTheDocument();
+    card = screen.getByRole("region", { name: "Owned property: Lantern Rentals" });
+    fireEvent.click(within(card).getByRole("button", { name: "Sell for $9,000.00" }));
+    expect(within(card).getByRole("alertdialog", { name: "Confirm property sale" })).toHaveTextContent(
+      "Sell Lantern Rentals for $9,000.00?",
+    );
+    expect(mocked.sellProperty).not.toHaveBeenCalled();
+    fireEvent.click(within(card).getByRole("button", { name: /Confirm sell/ }));
+    expect(mocked.sellProperty).toHaveBeenCalledWith({ propertyId: "prop-1" });
+    expect(await screen.findByText("Sold Lantern Rentals")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Property action result" })).toHaveTextContent(
+      "Ledger entry property-prop-1-sell",
+    );
   });
 });

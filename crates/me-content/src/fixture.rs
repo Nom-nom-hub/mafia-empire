@@ -207,6 +207,37 @@ pub fn seed_pack() -> ContentPack {
                 wage_cents_per_staff: 2_000,
                 required_staff: 4,
                 max_staff: 10,
+                roles: vec![
+                    BusinessRoleDef {
+                        id: "front_of_house".to_owned(),
+                        name: "Front of House".to_owned(),
+                        description: "Runs the floor and keeps paying customers coming back."
+                            .to_owned(),
+                        wage_cents_per_day: 1_800,
+                        effect: BusinessRoleEffect::Revenue,
+                        effect_bps: 500,
+                        max_staff: 4,
+                    },
+                    BusinessRoleDef {
+                        id: "muscle".to_owned(),
+                        name: "Muscle".to_owned(),
+                        description: "Keeps the door calm and cuts losses from trouble.".to_owned(),
+                        wage_cents_per_day: 2_200,
+                        effect: BusinessRoleEffect::Upkeep,
+                        effect_bps: 600,
+                        max_staff: 5,
+                    },
+                    BusinessRoleDef {
+                        id: "driver".to_owned(),
+                        name: "Driver".to_owned(),
+                        description: "Moves stock and cash after dark without wasted trips."
+                            .to_owned(),
+                        wage_cents_per_day: 2_000,
+                        effect: BusinessRoleEffect::Revenue,
+                        effect_bps: 300,
+                        max_staff: 2,
+                    },
+                ],
                 district_types: vec![DistrictType::Nightlife, DistrictType::Downtown],
                 demand_sensitive: true,
                 heat_per_day: 10,
@@ -223,6 +254,28 @@ pub fn seed_pack() -> ContentPack {
                 wage_cents_per_staff: 3_000,
                 required_staff: 2,
                 max_staff: 6,
+                roles: vec![
+                    BusinessRoleDef {
+                        id: "driver".to_owned(),
+                        name: "Driver".to_owned(),
+                        description: "Moves stripped parts and cars without drawing attention."
+                            .to_owned(),
+                        wage_cents_per_day: 3_000,
+                        effect: BusinessRoleEffect::Revenue,
+                        effect_bps: 400,
+                        max_staff: 4,
+                    },
+                    BusinessRoleDef {
+                        id: "muscle".to_owned(),
+                        name: "Muscle".to_owned(),
+                        description: "Watches the yard and stops parts walking out the gate."
+                            .to_owned(),
+                        wage_cents_per_day: 3_200,
+                        effect: BusinessRoleEffect::Upkeep,
+                        effect_bps: 800,
+                        max_staff: 2,
+                    },
+                ],
                 district_types: vec![DistrictType::Industrial, DistrictType::Docks],
                 demand_sensitive: false,
                 heat_per_day: 40,
@@ -240,6 +293,27 @@ pub fn seed_pack() -> ContentPack {
                 wage_cents_per_staff: 500,
                 required_staff: 2,
                 max_staff: 6,
+                roles: vec![
+                    BusinessRoleDef {
+                        id: "front_of_house".to_owned(),
+                        name: "Front of House".to_owned(),
+                        description: "Keeps the machines running and the coins coming in."
+                            .to_owned(),
+                        wage_cents_per_day: 500,
+                        effect: BusinessRoleEffect::Revenue,
+                        effect_bps: 500,
+                        max_staff: 4,
+                    },
+                    BusinessRoleDef {
+                        id: "driver".to_owned(),
+                        name: "Driver".to_owned(),
+                        description: "Runs the pickup route and cuts wasted trips.".to_owned(),
+                        wage_cents_per_day: 600,
+                        effect: BusinessRoleEffect::Upkeep,
+                        effect_bps: 800,
+                        max_staff: 2,
+                    },
+                ],
                 district_types: vec![
                     DistrictType::Nightlife,
                     DistrictType::Downtown,

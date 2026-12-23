@@ -162,7 +162,7 @@ fn created_world_is_alive_with_real_ledger_state_and_ai_orgs() {
     // Cash comes from the ledger: 7,500,000 stake minus a 5,000,000 front.
     assert_eq!(view.resources.cash_cents, 2_500_000);
     assert_eq!(view.resources.cash_display, "$25,000.00");
-    // Two fronts at their engine-computed income: $604.00 + $1,740.00 per day.
+    // Two fronts at their engine-computed income: $808.80 + $1,900.00 per day.
     assert_eq!(view.businesses.len(), 2);
     assert!(view.businesses.iter().all(|b| b.active));
     assert!(
@@ -171,8 +171,8 @@ fn created_world_is_alive_with_real_ledger_state_and_ai_orgs() {
             .all(|b| b.status_label == "Active" && b.status == "operating")
     );
     let daily: i64 = view.businesses.iter().map(|b| b.income_per_day_cents).sum();
-    assert_eq!(daily, 60_400 + 174_000);
-    assert_eq!(view.resources.cash_per_hour_display, "+$97.67/hr");
+    assert_eq!(daily, 80_880 + 190_000);
+    assert_eq!(view.resources.cash_per_hour_display, "+$112.87/hr");
     assert_eq!(view.counts.businesses, 2);
     assert_eq!(view.counts.properties, 0);
 

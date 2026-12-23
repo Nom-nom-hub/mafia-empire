@@ -51,6 +51,8 @@ export function engineBridge() {
             buy_business: { cli: "buy-business", needsRequest: true },
             staff_business: { cli: "staff-business", needsRequest: true },
             upgrade_business: { cli: "upgrade-business", needsRequest: true },
+            sell_business: { cli: "sell-business", needsRequest: true },
+            close_business: { cli: "close-business", needsRequest: true },
             crew: { cli: "crew", needsRequest: false },
             hire_helper: { cli: "hire-helper", needsRequest: true },
             train_skill: { cli: "train-skill", needsRequest: true },
@@ -59,6 +61,9 @@ export function engineBridge() {
             dismiss_helper: { cli: "dismiss-helper", needsRequest: true },
             properties: { cli: "properties", needsRequest: false },
             buy_property: { cli: "buy-property", needsRequest: true },
+            sell_property: { cli: "sell-property", needsRequest: true },
+            lease_property: { cli: "lease-property", needsRequest: true },
+            end_property_lease: { cli: "end-property-lease", needsRequest: true },
           };
           const entry = commands[payload.command];
           const command = entry ? entry.cli : null;

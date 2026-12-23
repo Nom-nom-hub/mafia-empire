@@ -1,18 +1,22 @@
-//! Manage Business: owned businesses and properties, buying, staffing and
-//! upgrading through the ledger, real daily income and the Collect action.
+//! Manage Business: owned businesses and properties, buying, role staffing,
+//! upgrading, selling and closing through the ledger, real daily income and
+//! the Collect action.
 //!
 //! Daily income is posted by the tick pipeline into each holding account and
-//! collected through `collect_income`. Buying a business, hiring staff and
-//! upgrading a tier all move money through the ledger at once.
+//! collected through `collect_income`. Buying, hiring a role, upgrading,
+//! selling and closing move money through the ledger at once. Payroll is
+//! charged at the day boundary by the tick pipeline.
 
 use std::path::Path;
 
-use me_content::kinds::{BusinessDef, ContentPack, DistrictType};
+use me_content::kinds::{
+    BusinessDef, BusinessRoleDef, BusinessRoleEffect, ContentPack, DistrictType,
+};
 use me_content::seed_pack;
 use me_core::business::{BusinessStatus, MAX_BUSINESS_TIER, tier_multiplier_bps};
 use me_core::ranks::CriminalRank;
 use me_core::time::{Tick, ticks_until_next_day};
-use me_store::repo::assets::{NewBusiness, insert_business};
+use me_store::repo::assets::{NewBusiness, delete_business, insert_business};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -22,17 +26,24 @@ use crate::ledger_ops::{
     persist_world, post_transfer, property_pending_account, push_activity, push_notification,
 };
 use crate::proof::AppError;
-use crate::wording::{cost_requirement, cost_shortfall, rank_requirement};
+use crate::properties::{property_lease_rent, property_sale_value};
+use crate::wording::{
+    cost_requirement, cost_shortfall, rank_requirement, role_full, role_slots_full,
+    staff_cap_error, staff_cap_reached,
+};
 use crate::world::{
     CITY_ACCOUNT, CITY_ID, DashboardView, LoadInfo, LoadedWorld, WorldError, WorldSave,
-    build_dashboard, business_net_with_staff, district_opportunity_bps, effective_business_status,
-    format_cents, format_duration, load_and_advance,
+    build_dashboard, business_net_with_roles, business_role_income, business_wages_for_roles,
+    district_opportunity_bps, effective_business_status, format_cents, format_duration,
+    load_and_advance, role_counts_for, role_total, starter_role_counts,
 };
 
 /// Days of wages paid once as a signing fee when one staff member is hired.
 pub const STAFF_SIGNING_DAYS: i64 = 5;
 /// Upgrade cost for the next tier, in percent of the purchase price per tier step.
 pub const UPGRADE_COST_PERCENT: i64 = 25;
+/// Share of the tier-adjusted purchase price paid back when a business is sold.
+pub const BUSINESS_RESALE_PERCENT: i64 = 75;
 
 // ---------------------------------------------------------------------------
 // DTOs
@@ -58,6 +69,24 @@ pub enum BusinessesScreen {
         #[serde(rename = "marketSummary")]
         market_summary: String,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BusinessRoleView {
+    pub role_id: String,
+    pub name: String,
+    pub description: String,
+    pub effect_display: String,
+    pub wage_cents_per_day: i64,
+    pub wage_display: String,
+    pub staff: u32,
+    pub max_staff: u32,
+    pub signing_fee_cents: i64,
+    pub signing_fee_display: String,
+    pub can_hire: bool,
+    pub hire_label: String,
+    pub blocked_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,11 +120,7 @@ pub struct BusinessManageView {
     pub understaffed: bool,
     pub status_detail: String,
     pub payroll_display: String,
-    pub hire_staff_cost_cents: i64,
-    pub hire_staff_cost_display: String,
-    pub can_hire_staff: bool,
-    pub hire_staff_label: String,
-    pub hire_staff_blocked_reason: Option<String>,
+    pub roles: Vec<BusinessRoleView>,
     pub next_tier: Option<u8>,
     pub tier_multiplier_display: String,
     pub upgrade_cost_cents: Option<i64>,
@@ -103,6 +128,14 @@ pub struct BusinessManageView {
     pub can_upgrade: bool,
     pub upgrade_label: String,
     pub upgrade_blocked_reason: Option<String>,
+    pub sale_value_cents: i64,
+    pub sale_value_display: String,
+    pub can_sell: bool,
+    pub sell_label: String,
+    pub sell_blocked_reason: Option<String>,
+    pub can_close: bool,
+    pub close_label: String,
+    pub close_blocked_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +178,20 @@ pub struct PropertyManageView {
     pub collect_label: String,
     pub destination_label: String,
     pub purchase_display: String,
+    pub leased: bool,
+    pub lease_rent_cents_per_day: i64,
+    pub lease_rent_display: String,
+    pub lease_detail: String,
+    pub sale_value_cents: i64,
+    pub sale_value_display: String,
+    pub can_sell: bool,
+    pub sell_label: String,
+    pub sell_blocked_reason: Option<String>,
+    pub can_lease: bool,
+    pub lease_label: String,
+    pub lease_blocked_reason: Option<String>,
+    pub can_end_lease: bool,
+    pub end_lease_label: String,
 }
 
 /// Request body for `collect_income`.
@@ -194,6 +241,7 @@ pub struct BuyBusinessRequest {
 #[serde(rename_all = "camelCase")]
 pub struct StaffBusinessRequest {
     pub business_id: String,
+    pub role_id: String,
 }
 
 /// Request body for `upgrade_business`.
@@ -203,11 +251,18 @@ pub struct UpgradeBusinessRequest {
     pub business_id: String,
 }
 
+/// Request body for `sell_business` and `close_business`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BusinessIdRequest {
+    pub business_id: String,
+}
+
 /// Plain result of one business action, with the ledger posting when money moved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BusinessNotice {
-    /// `buy`, `staff` or `upgrade`.
+    /// `buy`, `staff`, `upgrade`, `sell` or `close`.
     pub action: String,
     pub business_id: String,
     pub title: String,
@@ -224,6 +279,32 @@ pub struct BusinessNotice {
 pub struct BusinessActionResult {
     pub notice: BusinessNotice,
     pub screen: BusinessesScreen,
+}
+
+// ---------------------------------------------------------------------------
+// Shared rules
+// ---------------------------------------------------------------------------
+
+/// Fair value the engine pays back when a business is sold: the tier-adjusted
+/// purchase price times the resale share.
+pub(crate) fn business_sale_value(purchase_cents: i64, tier: u8) -> i64 {
+    let bps = i64::from(tier_multiplier_bps(tier).map(|m| m.bps()).unwrap_or(10_000));
+    let numerator =
+        i128::from(purchase_cents) * i128::from(bps) * i128::from(BUSINESS_RESALE_PERCENT);
+    let denominator: i128 = 10_000 * 100;
+    i64::try_from((numerator + denominator / 2) / denominator).unwrap_or(0)
+}
+
+/// Role effect description shown on screen, for example "+5% revenue per hire".
+pub(crate) fn role_effect_display(role: &BusinessRoleDef) -> String {
+    match role.effect {
+        BusinessRoleEffect::Revenue => {
+            format!("+{} revenue per hire", percent_bps(role.effect_bps))
+        }
+        BusinessRoleEffect::Upkeep => {
+            format!("-{} upkeep per hire", percent_bps(role.effect_bps))
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -426,8 +507,8 @@ fn build_market(save: &WorldSave) -> Vec<BusinessListingView> {
             .as_deref()
             .map(|id| district_opportunity_bps(&pack, id))
             .unwrap_or(10_000);
-        let full_income =
-            business_net_with_staff(def, 0, def.required_staff, opportunity).unwrap_or(0);
+        let full_counts = starter_role_counts(def, def.required_staff);
+        let full_income = business_net_with_roles(def, 0, &full_counts, opportunity).unwrap_or(0);
         let income_display = if full_income > 0 {
             format!("{}/day at full staff", format_cents(full_income))
         } else {
@@ -456,7 +537,10 @@ fn build_market(save: &WorldSave) -> Vec<BusinessListingView> {
             income_per_day_cents: full_income,
             income_per_day_display: income_display,
             full_staff: def.required_staff,
-            staff_note: format!("Needs {} staff · opens with 0 staff", def.required_staff),
+            staff_note: format!(
+                "Needs {} staff · max {} · opens with 0 staff",
+                def.required_staff, def.max_staff
+            ),
             district_types_label: if types.is_empty() {
                 "Any district".to_owned()
             } else {
@@ -486,6 +570,7 @@ pub(crate) fn owned_lists(
     let pack = seed_pack();
     let org_id = save.organization.as_ref().map(|org| org.id.clone());
     let wallet = save.character.cash_account.clone();
+    let tick = save.tick;
 
     let mut businesses: Vec<BusinessManageView> = Vec::new();
     for business in &view.businesses {
@@ -513,15 +598,11 @@ pub(crate) fn owned_lists(
             .as_ref()
             .map(|def| def.max_staff)
             .unwrap_or(required_staff);
-        let wage = def
-            .as_ref()
-            .map(|def| def.wage_cents_per_staff)
-            .unwrap_or(0);
-        let staff = save
-            .business_staff
-            .get(&business.id)
-            .copied()
-            .unwrap_or(required_staff);
+        let role_counts = match (stored, def.as_ref()) {
+            (Some(stored), Some(def)) => role_counts_for(save, stored, def),
+            _ => std::collections::BTreeMap::new(),
+        };
+        let staff = role_total(&role_counts);
         let status_enum = effective_business_status(&business.status, staff, required_staff);
         let operating = !status_enum.earns_nothing();
         let understaffed = status_enum == BusinessStatus::Understaffed;
@@ -544,24 +625,49 @@ pub(crate) fn owned_lists(
             balance_or_zero(&save.ledger, &payer_account)
         };
 
-        let hiring_cost = wage.saturating_mul(STAFF_SIGNING_DAYS);
-        let hire_staff_blocked_reason = if !operating {
-            Some("This business is not operating, so it can not hire staff.".to_owned())
-        } else if staff >= required_staff {
-            Some(format!(
-                "Fully staffed ({required_staff} of {required_staff})."
-            ))
-        } else if payer_balance < hiring_cost {
-            Some(cost_requirement("Cost", hiring_cost, payer_balance))
-        } else {
-            None
-        };
-        let can_hire_staff = hire_staff_blocked_reason.is_none();
-        let hire_staff_label = if staff >= required_staff {
-            "Fully staffed".to_owned()
-        } else {
-            "Hire staff".to_owned()
-        };
+        let payroll_cents = def
+            .as_ref()
+            .map(|def| business_wages_for_roles(def, &role_counts))
+            .unwrap_or(0);
+
+        let mut roles: Vec<BusinessRoleView> = Vec::new();
+        if let Some(def) = def.as_ref() {
+            for role in &def.roles {
+                let role_staff = role_counts.get(&role.id).copied().unwrap_or(0);
+                let signing_fee = role.wage_cents_per_day.saturating_mul(STAFF_SIGNING_DAYS);
+                let blocked_reason = if !operating {
+                    Some("This business is not operating, so it can not hire staff.".to_owned())
+                } else if staff >= max_staff {
+                    Some(staff_cap_reached(max_staff))
+                } else if role_staff >= role.max_staff {
+                    Some(role_full(role.max_staff))
+                } else if payer_balance < signing_fee {
+                    Some(cost_requirement("Cost", signing_fee, payer_balance))
+                } else {
+                    None
+                };
+                let can_hire = blocked_reason.is_none();
+                roles.push(BusinessRoleView {
+                    role_id: role.id.clone(),
+                    name: role.name.clone(),
+                    description: role.description.clone(),
+                    effect_display: role_effect_display(role),
+                    wage_cents_per_day: role.wage_cents_per_day,
+                    wage_display: format!("{}/day", format_cents(role.wage_cents_per_day)),
+                    staff: role_staff,
+                    max_staff: role.max_staff,
+                    signing_fee_cents: signing_fee,
+                    signing_fee_display: format!(
+                        "{} signing fee · paid from {}",
+                        format_cents(signing_fee),
+                        payer_label
+                    ),
+                    can_hire,
+                    hire_label: format!("Hire {}", role.name),
+                    blocked_reason,
+                });
+            }
+        }
 
         let next_tier = (business.tier < MAX_BUSINESS_TIER).then_some(business.tier + 1);
         let upgrade_cost_cents = match (next_tier, def.as_ref()) {
@@ -589,10 +695,13 @@ pub(crate) fn owned_lists(
             None => "Max tier reached".to_owned(),
         };
 
+        let sale_value_cents =
+            business_sale_value(stored.map(|b| b.purchase_cents).unwrap_or(0), business.tier);
+
         let status_detail = if !operating {
             "This business is not operating, so it pays no income.".to_owned()
         } else if staff == 0 {
-            "No staff hired yet, so it pays no income. Hire staff to open it.".to_owned()
+            "No staff hired yet, so it pays no income. Hire a role below to open it.".to_owned()
         } else if understaffed {
             let staffing_bps = if required_staff == 0 {
                 10_000
@@ -608,8 +717,12 @@ pub(crate) fn owned_lists(
         } else if business.income_per_day_cents <= 0 {
             "Income does not cover upkeep and wages at this staff level, so no daily income posts."
                 .to_owned()
+        } else if staff < max_staff {
+            format!(
+                "Fully staffed. Daily income posts at the day boundary. You can hire up to {max_staff} staff for role effects."
+            )
         } else {
-            "Fully staffed. Daily income posts at the day boundary.".to_owned()
+            "Fully staffed at max staff. Daily income posts at the day boundary.".to_owned()
         };
 
         businesses.push(BusinessManageView {
@@ -641,22 +754,11 @@ pub(crate) fn owned_lists(
             staff,
             required_staff,
             max_staff,
-            staff_display: format!("{staff} of {required_staff} staff"),
+            staff_display: format!("{staff} of {max_staff} staff"),
             understaffed,
             status_detail,
-            payroll_display: format!(
-                "{}/day wages",
-                format_cents(wage.saturating_mul(i64::from(staff)))
-            ),
-            hire_staff_cost_cents: hiring_cost,
-            hire_staff_cost_display: format!(
-                "{} signing fee · paid from {}",
-                format_cents(hiring_cost),
-                payer_label
-            ),
-            can_hire_staff,
-            hire_staff_label,
-            hire_staff_blocked_reason,
+            payroll_display: format!("{}/day wages", format_cents(payroll_cents)),
+            roles,
             next_tier,
             tier_multiplier_display: format!(
                 "Tier {} · x{} output",
@@ -668,6 +770,14 @@ pub(crate) fn owned_lists(
             can_upgrade,
             upgrade_label,
             upgrade_blocked_reason,
+            sale_value_cents,
+            sale_value_display: format_cents(sale_value_cents),
+            can_sell: true,
+            sell_label: format!("Sell for {}", format_cents(sale_value_cents)),
+            sell_blocked_reason: None,
+            can_close: true,
+            close_label: "Close business".to_owned(),
+            close_blocked_reason: None,
         });
     }
 
@@ -679,6 +789,46 @@ pub(crate) fn owned_lists(
         } else {
             "Crew treasury".to_owned()
         };
+        let stored = save
+            .properties
+            .iter()
+            .find(|candidate| candidate.id == property.id);
+        let purchase_cents = stored.map(|p| p.purchase_cents).unwrap_or(0);
+        let def = pack.properties.iter().find(|def| def.id == property.def_id);
+        let lease = save.property_leases.get(&property.id);
+        let leased = lease.is_some_and(|contract| contract.ends_tick > tick);
+        let lease_rent_cents_per_day = lease
+            .map(|contract| contract.rent_cents_per_day)
+            .or_else(|| def.map(property_lease_rent))
+            .unwrap_or(0);
+        let lease_detail = if let Some(contract) = lease.filter(|_| leased) {
+            let ticks_left = contract.ends_tick.saturating_sub(tick);
+            format!(
+                "Leased at {}/day rent · ends in {}",
+                format_cents(contract.rent_cents_per_day),
+                format_duration(ticks_left * 60)
+            )
+        } else if property.income_per_day_cents > 0 {
+            format!(
+                "{}/day income · not leased",
+                format_cents(property.income_per_day_cents)
+            )
+        } else {
+            "Not leased · no self-run income".to_owned()
+        };
+        let sale_value_cents = property_sale_value(purchase_cents);
+        let sell_blocked_reason = if leased {
+            Some(crate::wording::property_leased_sell_block())
+        } else {
+            None
+        };
+        let can_sell = sell_blocked_reason.is_none();
+        let lease_blocked_reason = if leased {
+            Some(crate::wording::property_already_leased_block())
+        } else {
+            None
+        };
+        let can_lease = lease_blocked_reason.is_none();
         properties.push(PropertyManageView {
             id: property.id.clone(),
             def_id: property.def_id.clone(),
@@ -686,7 +836,11 @@ pub(crate) fn owned_lists(
             description: property.description.clone(),
             district_name: property.district_name.clone(),
             owner_label: property.owner_label.clone(),
-            status_label: property.status_label.clone(),
+            status_label: if leased {
+                "Leased".to_owned()
+            } else {
+                property.status_label.clone()
+            },
             income_per_day_cents: property.income_per_day_cents,
             income_per_day_display: property.income_per_day_display.clone(),
             pending_cents,
@@ -694,13 +848,31 @@ pub(crate) fn owned_lists(
             can_collect: pending_cents > 0,
             collect_label: if pending_cents > 0 {
                 format!("Collect {}", format_cents(pending_cents))
-            } else if property.income_per_day_cents > 0 {
+            } else if property.income_per_day_cents > 0 || leased {
                 "Nothing to collect yet".to_owned()
             } else {
                 "No income".to_owned()
             },
             destination_label,
             purchase_display: property.purchase_display.clone(),
+            leased,
+            lease_rent_cents_per_day,
+            lease_rent_display: if lease_rent_cents_per_day > 0 {
+                format!("{}/day", format_cents(lease_rent_cents_per_day))
+            } else {
+                "No rent".to_owned()
+            },
+            lease_detail,
+            sale_value_cents,
+            sale_value_display: format_cents(sale_value_cents),
+            can_sell,
+            sell_label: format!("Sell for {}", format_cents(sale_value_cents)),
+            sell_blocked_reason,
+            can_lease,
+            lease_label: "Lease out".to_owned(),
+            lease_blocked_reason,
+            can_end_lease: leased,
+            end_lease_label: "End lease".to_owned(),
         });
     }
     let total_pending: i64 = businesses.iter().map(|b| b.pending_cents).sum::<i64>()
@@ -729,7 +901,7 @@ pub(crate) fn owned_lists(
 }
 
 // ---------------------------------------------------------------------------
-// Actions: buy, staff, upgrade
+// Actions: buy, staff, upgrade, sell, close
 // ---------------------------------------------------------------------------
 
 fn run_action(
@@ -843,7 +1015,8 @@ fn buy_inner(
         },
     )?;
     let opportunity = district_opportunity_bps(&pack, &district_id);
-    let net = business_net_with_staff(def, 0, 0, opportunity)?;
+    let empty_roles = std::collections::BTreeMap::new();
+    let net = business_net_with_roles(def, 0, &empty_roles, opportunity)?;
     insert_business(
         conn,
         &NewBusiness {
@@ -872,6 +1045,8 @@ fn buy_inner(
         acquired_tick: tick,
     });
     save.business_staff.insert(business_id.clone(), 0);
+    save.business_role_staff
+        .insert(business_id.clone(), std::collections::BTreeMap::new());
 
     let price_display = format_cents(def.purchase_cost_cents);
     push_activity(
@@ -899,7 +1074,7 @@ fn buy_inner(
         business_id,
         title: format!("Bought {}", def.name),
         message: format!(
-            "{} in {} is yours for {price_display}. It needs {} staff to earn income; hire them on Manage Business.",
+            "{} in {} is yours for {price_display}. It needs {} staff to earn income; hire roles on Manage Business.",
             def.name, district_name, def.required_staff
         ),
         amount_display: Some(price_display),
@@ -909,15 +1084,16 @@ fn buy_inner(
     })
 }
 
-/// Hire one staff member for a business; the signing fee leaves the payer
+/// Hire one staff member in a named role; the signing fee leaves the payer
 /// (wallet or crew treasury) through the ledger.
 pub fn staff_business(
     data_dir: &Path,
     request: &StaffBusinessRequest,
 ) -> Result<BusinessActionResult, AppError> {
     let business_id = request.business_id.trim().to_owned();
+    let role_id = request.role_id.trim().to_owned();
     run_action(data_dir, move |conn, save| {
-        staff_inner(conn, save, &business_id)
+        staff_inner(conn, save, &business_id, &role_id)
     })
 }
 
@@ -925,6 +1101,7 @@ fn staff_inner(
     conn: &Connection,
     save: &mut WorldSave,
     business_id: &str,
+    role_id: &str,
 ) -> Result<BusinessNotice, AppError> {
     let pack = seed_pack();
     let index = save
@@ -941,32 +1118,36 @@ fn staff_inner(
         .find(|def| def.id == def_id)
         .cloned()
         .ok_or_else(|| WorldError::Plain(format!("Unknown business type: {def_id}.")))?;
+    let role = def
+        .roles
+        .iter()
+        .find(|role| role.id == role_id)
+        .cloned()
+        .ok_or_else(|| WorldError::Plain(format!("{name} has no staff role called {role_id}.")))?;
     let tier = save.businesses[index].tier;
     let required = def.required_staff;
-    let staff = save
-        .business_staff
-        .get(business_id)
-        .copied()
-        .unwrap_or(required);
+    let mut counts = role_counts_for(save, &save.businesses[index], &def);
+    let total = role_total(&counts);
     let stored = save.businesses[index].status.clone();
-    if effective_business_status(&stored, staff, required).earns_nothing() {
+    if effective_business_status(&stored, total, required).earns_nothing() {
         return Err(WorldError::Plain(format!(
             "{name} is not operating, so it can not hire staff."
         ))
         .into());
     }
-    if staff >= required {
-        return Err(WorldError::Plain(format!(
-            "{name} is already fully staffed ({required} of {required})."
-        ))
-        .into());
+    if total >= def.max_staff {
+        return Err(WorldError::Plain(staff_cap_error(&name, def.max_staff)).into());
     }
-    let next_staff = staff + 1;
-    let cost = def.wage_cents_per_staff.saturating_mul(STAFF_SIGNING_DAYS);
+    let role_staff = counts.get(&role.id).copied().unwrap_or(0);
+    if role_staff >= role.max_staff {
+        return Err(WorldError::Plain(role_slots_full(&name, &role.name, role.max_staff)).into());
+    }
+    let cost = role.wage_cents_per_day.saturating_mul(STAFF_SIGNING_DAYS);
     let balance = balance_or_zero(&save.ledger, &payer);
     if balance < cost {
         return Err(WorldError::Plain(format!(
-            "Hiring staff for {name}: {}",
+            "Hiring {} for {name}: {}",
+            role.name,
             cost_shortfall(cost, balance)
         ))
         .into());
@@ -974,8 +1155,15 @@ fn staff_inner(
     let tick = save.tick;
     let now_ms = save.now_ms;
     let actor = save.character.id.clone();
-    let tx_id = format!("business-{business_id}-staff-{next_staff}");
-    let memo = format!("Staff hire: {name} ({next_staff}/{required})");
+    let hire_counter = save.business_hire_counter.saturating_add(1);
+    save.business_hire_counter = hire_counter;
+    let tx_id = format!("business-{business_id}-staff-{}-{hire_counter}", role.id);
+    let memo = format!(
+        "Staff hire: {name} — {} ({}/{})",
+        role.name,
+        role_staff + 1,
+        role.max_staff
+    );
     ensure_sink(&mut save.ledger, conn)?;
     post_transfer(
         &mut save.ledger,
@@ -993,18 +1181,19 @@ fn staff_inner(
             actor_id: &actor,
         },
     )?;
+    counts.insert(role.id.clone(), role_staff + 1);
+    save.business_role_staff
+        .insert(business_id.to_owned(), counts.clone());
+    let next_total = role_total(&counts);
     save.business_staff
-        .insert(business_id.to_owned(), next_staff);
+        .insert(business_id.to_owned(), next_total);
     let opportunity = district_opportunity_bps(&pack, &save.businesses[index].district_id);
-    let net = business_net_with_staff(&def, tier, next_staff, opportunity)?;
-    save.businesses[index].net_cents_per_day = net;
+    let income = business_role_income(&def, tier, &counts, opportunity)?;
+    save.businesses[index].net_cents_per_day = income.net_cents;
     let cost_display = format_cents(cost);
-    let payroll = format_cents(
-        def.wage_cents_per_staff
-            .saturating_mul(i64::from(next_staff)),
-    );
-    let net_display = if net > 0 {
-        format!("{}/day", format_cents(net))
+    let payroll = format_cents(income.wages_cents);
+    let net_display = if income.net_cents > 0 {
+        format!("{}/day", format_cents(income.net_cents))
     } else {
         "No income yet".to_owned()
     };
@@ -1016,23 +1205,29 @@ fn staff_inner(
         "gold",
         "Staff hired",
         &format!(
-            "{name}: {next_staff} of {required} staff hired for {cost_display} from the {payer_label}. Daily wages are {payroll}/day. Income is now {net_display}."
+            "{name}: {} hired for {cost_display} from the {payer_label}. Staff {} of {}; daily wages are {payroll}/day. Income is now {net_display}.",
+            role.name, next_total, def.max_staff
         ),
     );
     push_notification(
         save,
         conn,
         tick,
-        &format!("business-staff-{business_id}-{next_staff}"),
+        &format!("business-staff-{business_id}-{hire_counter}"),
         "business",
         &format!("Staff hired: {name}"),
     )?;
     Ok(BusinessNotice {
         action: "staff".to_owned(),
         business_id: business_id.to_owned(),
-        title: format!("Staff hired for {name}"),
+        title: format!("{} hired for {name}", role.name),
         message: format!(
-            "{name} now has {next_staff} of {required} staff. Paid {cost_display} signing fee from the {payer_label}. Daily wages are {payroll}/day, deducted from income. Income is now {net_display}."
+            "{name} now has {next_total} of {} staff, including {} on {} ({} of {}). Paid {cost_display} signing fee from the {payer_label}. Daily payroll is {payroll}/day; income is now {net_display}.",
+            def.max_staff,
+            role_staff + 1,
+            role.name,
+            role_staff + 1,
+            role.max_staff
         ),
         amount_display: Some(cost_display),
         ledger_tx_id: Some(tx_id),
@@ -1113,18 +1308,14 @@ fn upgrade_inner(
         },
     )?;
     save.businesses[index].tier = next_tier;
-    let staff = save
-        .business_staff
-        .get(business_id)
-        .copied()
-        .unwrap_or(def.required_staff);
+    let counts = role_counts_for(save, &save.businesses[index], &def);
     let opportunity = district_opportunity_bps(&pack, &save.businesses[index].district_id);
-    let net = business_net_with_staff(&def, next_tier, staff, opportunity)?;
-    save.businesses[index].net_cents_per_day = net;
+    let income = business_role_income(&def, next_tier, &counts, opportunity)?;
+    save.businesses[index].net_cents_per_day = income.net_cents;
     let cost_display = format_cents(cost);
     let multiplier = multiplier_display(next_tier);
-    let net_display = if net > 0 {
-        format!("{}/day", format_cents(net))
+    let net_display = if income.net_cents > 0 {
+        format!("{}/day", format_cents(income.net_cents))
     } else {
         "No income yet".to_owned()
     };
@@ -1157,6 +1348,238 @@ fn upgrade_inner(
         amount_display: Some(cost_display),
         ledger_tx_id: Some(tx_id),
         ledger_memo: Some(memo),
+        state_hash: String::new(),
+    })
+}
+
+/// Sell one business back to the city for its engine fair value. Pending
+/// income is swept to the owner first.
+pub fn sell_business(
+    data_dir: &Path,
+    request: &BusinessIdRequest,
+) -> Result<BusinessActionResult, AppError> {
+    let business_id = request.business_id.trim().to_owned();
+    run_action(data_dir, move |conn, save| {
+        sell_inner(conn, save, &business_id)
+    })
+}
+
+fn sell_inner(
+    conn: &Connection,
+    save: &mut WorldSave,
+    business_id: &str,
+) -> Result<BusinessNotice, AppError> {
+    let pack = seed_pack();
+    let index = save
+        .businesses
+        .iter()
+        .position(|business| business.id == business_id)
+        .ok_or_else(|| WorldError::Plain(format!("Business {business_id} was not found.")))?;
+    let (payer, payer_label) = payer_for_business(save, index)?;
+    let business = save.businesses[index].clone();
+    let _def: &BusinessDef = pack
+        .businesses
+        .iter()
+        .find(|def| def.id == business.def_id)
+        .ok_or_else(|| WorldError::Plain(format!("Unknown business type: {}.", business.def_id)))?;
+    let sale_cents = business_sale_value(business.purchase_cents, business.tier);
+    let city_balance = balance_or_zero(&save.ledger, CITY_ACCOUNT);
+    if city_balance < sale_cents {
+        return Err(WorldError::Plain(format!(
+            "The city account can not cover the {} sale value for {} yet.",
+            format_cents(sale_cents),
+            business.name
+        ))
+        .into());
+    }
+    let tick = save.tick;
+    let now_ms = save.now_ms;
+    let actor = save.character.id.clone();
+    let pending_account = business_pending_account(business_id);
+    let pending_cents = balance_or_zero(&save.ledger, &pending_account);
+    let mut memo = format!("Business sale: {}", business.name);
+    if pending_cents > 0 {
+        let pending_tx = format!("business-{business_id}-sell-pending");
+        let pending_memo = format!("Business sale pending income: {}", business.name);
+        post_transfer(
+            &mut save.ledger,
+            conn,
+            &TransferRequest {
+                tx_id: &pending_tx,
+                key: &pending_tx,
+                from: &pending_account,
+                to: &payer,
+                cents: pending_cents,
+                kind: "business_sale_pending",
+                memo: &pending_memo,
+                tick,
+                created_utc_ms: now_ms,
+                actor_id: &actor,
+            },
+        )?;
+    }
+    let tx_id = format!("business-{business_id}-sell");
+    post_transfer(
+        &mut save.ledger,
+        conn,
+        &TransferRequest {
+            tx_id: &tx_id,
+            key: &tx_id,
+            from: CITY_ACCOUNT,
+            to: &payer,
+            cents: sale_cents,
+            kind: "business_sale",
+            memo: &memo,
+            tick,
+            created_utc_ms: now_ms,
+            actor_id: &actor,
+        },
+    )?;
+    save.businesses.remove(index);
+    save.business_staff.remove(business_id);
+    save.business_role_staff.remove(business_id);
+    delete_business(conn, business_id)?;
+    let sale_display = format_cents(sale_cents);
+    let pending_note = if pending_cents > 0 {
+        format!(
+            " Pending income of {} was paid out too.",
+            format_cents(pending_cents)
+        )
+    } else {
+        String::new()
+    };
+    memo = format!("Business sale: {}", business.name);
+    push_activity(
+        save,
+        tick,
+        "business",
+        "briefcase",
+        "gold",
+        "Business sold",
+        &format!(
+            "{} sold for {sale_display} into the {payer_label}.{pending_note}",
+            business.name
+        ),
+    );
+    push_notification(
+        save,
+        conn,
+        tick,
+        &format!("business-sold-{business_id}"),
+        "business",
+        &format!("Business sold: {}", business.name),
+    )?;
+    Ok(BusinessNotice {
+        action: "sell".to_owned(),
+        business_id: business_id.to_owned(),
+        title: format!("Sold {}", business.name),
+        message: format!(
+            "{} sold for {sale_display} into the {payer_label} through the city account.{pending_note}",
+            business.name
+        ),
+        amount_display: Some(sale_display),
+        ledger_tx_id: Some(tx_id),
+        ledger_memo: Some(memo),
+        state_hash: String::new(),
+    })
+}
+
+/// Close one business: sweep pending income to the owner and remove the
+/// business with no sale payout.
+pub fn close_business(
+    data_dir: &Path,
+    request: &BusinessIdRequest,
+) -> Result<BusinessActionResult, AppError> {
+    let business_id = request.business_id.trim().to_owned();
+    run_action(data_dir, move |conn, save| {
+        close_inner(conn, save, &business_id)
+    })
+}
+
+fn close_inner(
+    conn: &Connection,
+    save: &mut WorldSave,
+    business_id: &str,
+) -> Result<BusinessNotice, AppError> {
+    let index = save
+        .businesses
+        .iter()
+        .position(|business| business.id == business_id)
+        .ok_or_else(|| WorldError::Plain(format!("Business {business_id} was not found.")))?;
+    let (payer, payer_label) = payer_for_business(save, index)?;
+    let business = save.businesses[index].clone();
+    let tick = save.tick;
+    let now_ms = save.now_ms;
+    let actor = save.character.id.clone();
+    let pending_account = business_pending_account(business_id);
+    let pending_cents = balance_or_zero(&save.ledger, &pending_account);
+    let mut tx_id = None;
+    let mut memo = None;
+    if pending_cents > 0 {
+        let pending_tx = format!("business-{business_id}-close-pending");
+        let pending_memo = format!("Business close pending income: {}", business.name);
+        post_transfer(
+            &mut save.ledger,
+            conn,
+            &TransferRequest {
+                tx_id: &pending_tx,
+                key: &pending_tx,
+                from: &pending_account,
+                to: &payer,
+                cents: pending_cents,
+                kind: "business_close_pending",
+                memo: &pending_memo,
+                tick,
+                created_utc_ms: now_ms,
+                actor_id: &actor,
+            },
+        )?;
+        tx_id = Some(pending_tx);
+        memo = Some(pending_memo);
+    }
+    save.businesses.remove(index);
+    save.business_staff.remove(business_id);
+    save.business_role_staff.remove(business_id);
+    delete_business(conn, business_id)?;
+    let pending_note = if pending_cents > 0 {
+        format!(
+            " Pending income of {} moved to the {payer_label}.",
+            format_cents(pending_cents)
+        )
+    } else {
+        String::new()
+    };
+    push_activity(
+        save,
+        tick,
+        "business",
+        "briefcase",
+        "crimson",
+        "Business closed",
+        &format!(
+            "{} is closed and removed. No sale payout was paid.{pending_note}",
+            business.name
+        ),
+    );
+    push_notification(
+        save,
+        conn,
+        tick,
+        &format!("business-closed-{business_id}"),
+        "business",
+        &format!("Business closed: {}", business.name),
+    )?;
+    Ok(BusinessNotice {
+        action: "close".to_owned(),
+        business_id: business_id.to_owned(),
+        title: format!("Closed {}", business.name),
+        message: format!(
+            "{} is closed and removed from your holdings. No sale payout was paid.{pending_note}",
+            business.name
+        ),
+        amount_display: None,
+        ledger_tx_id: tx_id,
+        ledger_memo: memo,
         state_hash: String::new(),
     })
 }

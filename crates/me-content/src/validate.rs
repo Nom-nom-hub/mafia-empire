@@ -650,6 +650,57 @@ fn validate_business(base: &str, business: &BusinessDef, issues: &mut Vec<Conten
             ),
         ));
     }
+    if business.roles.is_empty() {
+        issues.push(ContentIssue::new(
+            format!("{base}.roles"),
+            "business must define at least one staff role",
+        ));
+    }
+    let mut seen_roles: Vec<&str> = Vec::new();
+    let mut role_cap_total: u32 = 0;
+    for (index, role) in business.roles.iter().enumerate() {
+        let role_base = format!("{base}.roles[{index}]");
+        if seen_roles.contains(&role.id.as_str()) {
+            issues.push(ContentIssue::new(
+                format!("{role_base}.id"),
+                format!("duplicate role id '{}'", role.id),
+            ));
+        }
+        seen_roles.push(role.id.as_str());
+        check_text(&role_base, "name", &role.name, MAX_NAME_CHARS, issues);
+        check_description(&role_base, &role.description, issues);
+        check_range(
+            format!("{role_base}.wage_cents_per_day"),
+            role.wage_cents_per_day,
+            0,
+            MAX_DAILY_CENTS,
+            issues,
+        );
+        check_range(
+            format!("{role_base}.effect_bps"),
+            i64::from(role.effect_bps),
+            1,
+            2_500,
+            issues,
+        );
+        check_range(
+            format!("{role_base}.max_staff"),
+            i64::from(role.max_staff),
+            1,
+            100,
+            issues,
+        );
+        role_cap_total = role_cap_total.saturating_add(role.max_staff);
+    }
+    if !business.roles.is_empty() && role_cap_total < business.max_staff {
+        issues.push(ContentIssue::new(
+            format!("{base}.roles"),
+            format!(
+                "role caps add up to {role_cap_total}, below max_staff {}",
+                business.max_staff
+            ),
+        ));
+    }
     check_range(
         format!("{base}.heat_per_day"),
         i64::from(business.heat_per_day),

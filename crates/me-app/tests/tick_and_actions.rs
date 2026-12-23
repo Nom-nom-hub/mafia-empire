@@ -173,14 +173,16 @@ fn offline_three_hours_equals_three_hours_of_live_ticks() {
             .balance(&AccountId::from("biz-corner-bar:pending"))
             .expect("pending")
             .cents(),
-        corner
+        corner + 7_200,
+        "pending is posted income before the $72 role payroll"
     );
     assert_eq!(
         save.ledger
             .balance(&AccountId::from("biz-chop-shop:pending"))
             .expect("pending")
             .cents(),
-        chop
+        chop + 6_000,
+        "pending is posted income before the $60 role payroll"
     );
     assert_eq!(
         save.ledger.total_balance_cents(),
@@ -305,9 +307,14 @@ fn daily_income_posts_through_ledger_and_collect_moves_it() {
         .iter()
         .find(|b| b.id == "biz-chop-shop")
         .expect("shop");
-    assert_eq!(bar.pending_cents, bar.income_per_day_cents);
+    let bar_posted = bar.income_per_day_cents + 7_200;
+    let shop_posted = shop.income_per_day_cents + 6_000;
+    assert_eq!(bar.pending_cents, bar_posted, "posted before role payroll");
     assert!(bar.can_collect);
-    assert_eq!(shop.pending_cents, shop.income_per_day_cents);
+    assert_eq!(
+        shop.pending_cents, shop_posted,
+        "posted before role payroll"
+    );
     assert_eq!(bar.destination_label, "Wallet");
     assert_eq!(shop.destination_label, "Crew treasury");
     assert_eq!(
@@ -325,7 +332,7 @@ fn daily_income_posts_through_ledger_and_collect_moves_it() {
         },
     )
     .expect("collect bar");
-    assert_eq!(result.notice.collected_cents, bar.income_per_day_cents);
+    assert_eq!(result.notice.collected_cents, bar_posted);
     assert!(result.notice.ledger_tx_id.starts_with("collect-"));
     assert_eq!(result.notice.destination_label, "Wallet");
     let BusinessesScreen::Ready {
@@ -348,7 +355,7 @@ fn daily_income_posts_through_ledger_and_collect_moves_it() {
             .balance(&AccountId::from("wallet:char-1"))
             .expect("wallet")
             .cents(),
-        wallet_before + bar.income_per_day_cents
+        wallet_before + bar_posted
     );
     assert_eq!(reloaded.ledger.total_balance_cents(), 0);
 
@@ -372,10 +379,7 @@ fn daily_income_posts_through_ledger_and_collect_moves_it() {
         },
     )
     .expect("collect shop");
-    assert_eq!(
-        shop_result.notice.collected_cents,
-        shop.income_per_day_cents
-    );
+    assert_eq!(shop_result.notice.collected_cents, shop_posted);
     assert_eq!(shop_result.notice.destination_label, "Crew treasury");
     let reloaded = load_world(dir.path()).expect("load").expect("world").save;
     assert_eq!(
@@ -384,7 +388,7 @@ fn daily_income_posts_through_ledger_and_collect_moves_it() {
             .balance(&AccountId::from("org:org-player"))
             .expect("treasury")
             .cents(),
-        treasury_before + shop.income_per_day_cents
+        treasury_before + shop_posted
     );
     assert_eq!(
         reloaded
@@ -392,7 +396,7 @@ fn daily_income_posts_through_ledger_and_collect_moves_it() {
             .balance(&AccountId::from("wallet:char-1"))
             .expect("wallet")
             .cents(),
-        wallet_before + bar.income_per_day_cents,
+        wallet_before + bar_posted,
         "crew income does not go to the wallet"
     );
     assert_eq!(reloaded.ledger.total_balance_cents(), 0);

@@ -19,12 +19,15 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::ledger_ops::{
-    TransferRequest, balance_or_zero, business_pending_account, ensure_income_source,
-    ensure_pending, persist_world, post_transfer, property_pending_account, push_activity,
-    push_notification,
+    SINK_ACCOUNT, TransferRequest, balance_or_zero, business_pending_account, ensure_income_source,
+    ensure_pending, ensure_sink, persist_world, post_transfer, property_pending_account,
+    push_activity, push_notification,
 };
 use crate::proof::AppError;
-use crate::world::{WorldError, WorldSave, format_cents, format_duration};
+use crate::world::{
+    WorldError, WorldSave, business_role_income, district_opportunity_bps, format_cents,
+    format_duration, role_counts_for, role_total,
+};
 
 /// Maximum number of ticks one catch-up may process (8 hours).
 pub const OFFLINE_CAP_TICKS: u64 = me_core::time::OFFLINE_CAP_TICKS;
@@ -57,6 +60,10 @@ pub struct AdvanceInfo {
     pub wages_paid_cents: i64,
     /// Helpers that left because their daily wage could not be paid.
     pub helpers_departed: u32,
+    /// Business payroll paid from owner accounts at day boundaries, in cents.
+    pub payroll_paid_cents: i64,
+    /// Business role staff that left because their daily wage could not be paid.
+    pub roles_departed: u32,
 }
 
 impl AdvanceInfo {
@@ -75,6 +82,8 @@ impl AdvanceInfo {
             helpers_trained: 0,
             wages_paid_cents: 0,
             helpers_departed: 0,
+            payroll_paid_cents: 0,
+            roles_departed: 0,
         }
     }
 
@@ -113,6 +122,8 @@ struct TickDelta {
     helpers_trained: u32,
     wages_paid_cents: i64,
     helpers_departed: u32,
+    payroll_paid_cents: i64,
+    roles_departed: u32,
 }
 
 /// Advance `save` toward `target_now_ms`, one tick at a time, applying every
@@ -162,6 +173,8 @@ pub fn advance_with_conn(
             info.helpers_trained += delta.helpers_trained;
             info.wages_paid_cents += delta.wages_paid_cents;
             info.helpers_departed += delta.helpers_departed;
+            info.payroll_paid_cents += delta.payroll_paid_cents;
+            info.roles_departed += delta.roles_departed;
         }
         save.tick = clock.tick().ticks();
         save.now_ms = clock.now_ms().ms();
@@ -237,6 +250,9 @@ fn apply_tick(conn: &Connection, save: &mut WorldSave, tick: u64) -> Result<Tick
     // 3. Day boundary: daily income through the ledger and daily heat decay.
     if tick.is_multiple_of(TICKS_PER_DAY) {
         delta.income_cents = post_daily_income(conn, save, tick)?;
+        let (payroll_paid, roles_departed) = pay_business_payroll(conn, save, tick)?;
+        delta.payroll_paid_cents = payroll_paid;
+        delta.roles_departed = roles_departed;
         let (wages_paid, helpers_departed) = crate::crew::pay_helper_wages(conn, save, tick)?;
         delta.wages_paid_cents = wages_paid;
         delta.helpers_departed = helpers_departed;
@@ -270,49 +286,71 @@ fn apply_tick(conn: &Connection, save: &mut WorldSave, tick: u64) -> Result<Tick
 }
 
 /// Post daily income for owned businesses and properties into their holding
-/// accounts, and record the day in `business_ledger_daily`. Returns the total.
+/// accounts, and record the day in `business_ledger_daily`. Business income is
+/// posted before payroll; payroll is charged separately by `pay_business_payroll`.
+/// Returns the total posted income (not net of payroll).
 fn post_daily_income(conn: &Connection, save: &mut WorldSave, tick: u64) -> Result<i64, AppError> {
     let pack = seed_pack();
     let day = me_core::time::day_of(Tick::from_ticks(tick));
     let org_id = save.organization.as_ref().map(|org| org.id.clone());
-    let wallet = save.character.cash_account.clone();
-    let treasury = save
-        .organization
-        .as_ref()
-        .map(|org| format!("org:{}", org.id));
 
-    // Businesses: personal income goes to the wallet, crew income to the treasury.
-    let mut jobs: Vec<(String, String, String, i64, String)> = Vec::new();
+    // Businesses: income before payroll goes to holding; personal and crew
+    // businesses use the same destination as before for collection.
+    struct DailyBusiness {
+        business_id: String,
+        name: String,
+        def_id: String,
+        tier: u8,
+        district_id: String,
+        posted_cents: i64,
+        wages_cents: i64,
+        net_cents: i64,
+        gross_cents: i64,
+        upkeep_cents: i64,
+    }
+    let mut jobs: Vec<DailyBusiness> = Vec::new();
     for business in &save.businesses {
-        if business.status != "operating" || business.net_cents_per_day <= 0 {
+        if business.status != "operating" {
             continue;
         }
-        let destination =
-            if business.owner_type == "character" && business.owner_id == save.character.id {
-                Some(wallet.clone())
-            } else if business.owner_type == "org" && Some(&business.owner_id) == org_id.as_ref() {
-                treasury.clone()
-            } else {
-                None
-            };
-        if let Some(destination) = destination {
-            jobs.push((
-                business.id.clone(),
-                destination,
-                business.name.clone(),
-                business.net_cents_per_day,
-                business.def_id.clone(),
-            ));
+        let Some(def) = pack.businesses.iter().find(|def| def.id == business.def_id) else {
+            continue;
+        };
+        let owned = (business.owner_type == "character" && business.owner_id == save.character.id)
+            || (business.owner_type == "org" && Some(&business.owner_id) == org_id.as_ref());
+        if !owned {
+            continue;
         }
+        let counts = role_counts_for(save, business, def);
+        if role_total(&counts) == 0 {
+            continue;
+        }
+        let opportunity = district_opportunity_bps(&pack, &business.district_id);
+        let income = business_role_income(def, business.tier, &counts, opportunity)?;
+        if income.income_posted_cents <= 0 {
+            continue;
+        }
+        jobs.push(DailyBusiness {
+            business_id: business.id.clone(),
+            name: business.name.clone(),
+            def_id: business.def_id.clone(),
+            tier: business.tier,
+            district_id: business.district_id.clone(),
+            posted_cents: income.income_posted_cents,
+            wages_cents: income.wages_cents,
+            net_cents: income.net_cents,
+            gross_cents: income.gross_cents,
+            upkeep_cents: income.upkeep_cents,
+        });
     }
 
     let mut total = 0i64;
-    for (business_id, _destination, name, net_cents, def_id) in jobs {
-        let pending = business_pending_account(&business_id);
+    for job in jobs {
+        let pending = business_pending_account(&job.business_id);
         ensure_income_source(&mut save.ledger, conn)?;
         ensure_pending(&mut save.ledger, conn, &pending)?;
-        let tx_id = format!("tick-{tick}-biz-{business_id}");
-        let memo = format!("{name} daily income");
+        let tx_id = format!("tick-{tick}-biz-{}", job.business_id);
+        let memo = format!("{} daily income", job.name);
         post_transfer(
             &mut save.ledger,
             conn,
@@ -321,7 +359,7 @@ fn post_daily_income(conn: &Connection, save: &mut WorldSave, tick: u64) -> Resu
                 key: &tx_id,
                 from: crate::ledger_ops::INCOME_SOURCE,
                 to: &pending,
-                cents: net_cents,
+                cents: job.posted_cents,
                 kind: "business_income",
                 memo: &memo,
                 tick,
@@ -329,53 +367,89 @@ fn post_daily_income(conn: &Connection, save: &mut WorldSave, tick: u64) -> Resu
                 actor_id: &save.character.id,
             },
         )?;
-        let _ = def_id;
+        let _ = (&job.def_id, job.tier, &job.district_id);
         conn.execute(
             "INSERT OR REPLACE INTO business_ledger_daily (
                 business_id, day, gross_cents, upkeep_cents, wages_cents, tax_cents, net_cents
-             ) VALUES (?1, ?2, 0, 0, 0, 0, ?3)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
             rusqlite::params![
-                business_id,
+                job.business_id,
                 i64::try_from(day).unwrap_or(i64::MAX),
-                net_cents
+                job.gross_cents,
+                job.upkeep_cents,
+                job.wages_cents,
+                job.net_cents
             ],
         )
         .map_err(me_store::StoreError::from)?;
-        total += net_cents;
+        total += job.posted_cents;
     }
 
-    // Properties: daily income accrues the same way when the type pays income.
-    let mut property_jobs: Vec<(String, String, String, i64)> = Vec::new();
+    // Expire leases that ended at or before this day boundary.
+    let expired: Vec<String> = save
+        .property_leases
+        .iter()
+        .filter(|(_, lease)| lease.ends_tick <= tick)
+        .map(|(id, _)| id.clone())
+        .collect();
+    for property_id in expired {
+        save.property_leases.remove(&property_id);
+        let name = save
+            .properties
+            .iter()
+            .find(|p| p.id == property_id)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| property_id.clone());
+        push_activity(
+            save,
+            tick,
+            "property",
+            "home",
+            "neutral",
+            "Property lease ended",
+            &format!("The {name} lease ended. Rent stops."),
+        );
+    }
+
+    // Properties: leased properties post rent; unleased income properties post
+    // their normal daily income. Both wait in the property holding account.
+    let mut property_jobs: Vec<(String, String, i64, &'static str, String)> = Vec::new();
     for property in &save.properties {
         let Some(def) = pack.properties.iter().find(|p| p.id == property.def_id) else {
             continue;
         };
-        if def.income_cents_per_day <= 0 {
+        let owned = (property.owner_type == "character" && property.owner_id == save.character.id)
+            || (property.owner_type == "org" && Some(&property.owner_id) == org_id.as_ref());
+        if !owned {
             continue;
         }
-        let destination =
-            if property.owner_type == "character" && property.owner_id == save.character.id {
-                Some(wallet.clone())
-            } else if property.owner_type == "org" && Some(&property.owner_id) == org_id.as_ref() {
-                treasury.clone()
-            } else {
-                None
-            };
-        if let Some(destination) = destination {
+        if let Some(lease) = save.property_leases.get(&property.id) {
+            if lease.ends_tick > tick && lease.rent_cents_per_day > 0 {
+                property_jobs.push((
+                    property.id.clone(),
+                    property.name.clone(),
+                    lease.rent_cents_per_day,
+                    "property_lease_rent",
+                    format!("{} lease rent", property.name),
+                ));
+            }
+            continue;
+        }
+        if def.income_cents_per_day > 0 {
             property_jobs.push((
                 property.id.clone(),
-                destination,
                 property.name.clone(),
                 def.income_cents_per_day,
+                "property_income",
+                format!("{} daily income", property.name),
             ));
         }
     }
-    for (property_id, _destination, name, income_cents) in property_jobs {
+    for (property_id, _name, income_cents, kind, memo) in property_jobs {
         let pending = property_pending_account(&property_id);
         ensure_income_source(&mut save.ledger, conn)?;
         ensure_pending(&mut save.ledger, conn, &pending)?;
         let tx_id = format!("tick-{tick}-prop-{property_id}");
-        let memo = format!("{name} daily income");
         post_transfer(
             &mut save.ledger,
             conn,
@@ -385,7 +459,7 @@ fn post_daily_income(conn: &Connection, save: &mut WorldSave, tick: u64) -> Resu
                 from: crate::ledger_ops::INCOME_SOURCE,
                 to: &pending,
                 cents: income_cents,
-                kind: "property_income",
+                kind,
                 memo: &memo,
                 tick,
                 created_utc_ms: tick.saturating_mul(TICK_MS),
@@ -404,12 +478,144 @@ fn post_daily_income(conn: &Connection, save: &mut WorldSave, tick: u64) -> Resu
             "green",
             "Daily income posted",
             &format!(
-                "{} from your businesses is waiting to be collected.",
+                "{} from your businesses and properties is waiting to be collected.",
                 format_cents(total)
             ),
         );
     }
     Ok(total)
+}
+
+/// Charge daily business payroll from each owner's payer account through the
+/// ledger. A role member whose full wage cannot be paid receives what is left
+/// and leaves the business. Returns (paid cents, departed role staff).
+fn pay_business_payroll(
+    conn: &Connection,
+    save: &mut WorldSave,
+    tick: u64,
+) -> Result<(i64, u32), AppError> {
+    let pack = seed_pack();
+    let org_id = save.organization.as_ref().map(|org| org.id.clone());
+    let wallet = save.character.cash_account.clone();
+    let actor = save.character.id.clone();
+    let now_ms = tick.saturating_mul(TICK_MS);
+    let mut paid_total = 0i64;
+    let mut departed_total = 0u32;
+
+    let business_ids: Vec<String> = save.businesses.iter().map(|b| b.id.clone()).collect();
+    for business_id in business_ids {
+        let Some(index) = save
+            .businesses
+            .iter()
+            .position(|business| business.id == business_id)
+        else {
+            continue;
+        };
+        let business = save.businesses[index].clone();
+        let Some(def) = pack
+            .businesses
+            .iter()
+            .find(|def| def.id == business.def_id)
+            .cloned()
+        else {
+            continue;
+        };
+        let payer = if business.owner_type == "character" && business.owner_id == save.character.id
+        {
+            Some(wallet.clone())
+        } else if business.owner_type == "org" && Some(&business.owner_id) == org_id.as_ref() {
+            Some(format!("org:{}", business.owner_id))
+        } else {
+            None
+        };
+        let Some(payer) = payer else {
+            continue;
+        };
+        let mut counts = role_counts_for(save, &business, &def);
+        let mut changed = false;
+        for role in &def.roles {
+            let wage = role.wage_cents_per_day;
+            if wage <= 0 {
+                continue;
+            }
+            let mut staff = counts.get(&role.id).copied().unwrap_or(0);
+            let original = staff;
+            for member in 1..=original {
+                let balance = balance_or_zero(&save.ledger, &payer);
+                let pay = balance.min(wage);
+                if pay > 0 {
+                    ensure_sink(&mut save.ledger, conn)?;
+                    let tx_id = format!("tick-{tick}-payroll-{business_id}-{}-{member}", role.id);
+                    let memo = format!("Business payroll: {} — {}", business.name, role.name);
+                    post_transfer(
+                        &mut save.ledger,
+                        conn,
+                        &TransferRequest {
+                            tx_id: &tx_id,
+                            key: &tx_id,
+                            from: &payer,
+                            to: SINK_ACCOUNT,
+                            cents: pay,
+                            kind: "business_payroll",
+                            memo: &memo,
+                            tick,
+                            created_utc_ms: now_ms,
+                            actor_id: &actor,
+                        },
+                    )?;
+                    paid_total += pay;
+                }
+                if pay < wage {
+                    staff = staff.saturating_sub(1);
+                    changed = true;
+                    departed_total += 1;
+                    push_activity(
+                        save,
+                        tick,
+                        "business",
+                        "briefcase",
+                        "crimson",
+                        "Role left the business",
+                        &format!(
+                            "{}: one {} left because the {}/day wage could not be paid.",
+                            business.name,
+                            role.name,
+                            format_cents(wage)
+                        ),
+                    );
+                }
+            }
+            if staff == 0 {
+                counts.remove(&role.id);
+            } else {
+                counts.insert(role.id.clone(), staff);
+            }
+        }
+        if changed {
+            let total_staff = role_total(&counts);
+            save.business_role_staff
+                .insert(business_id.clone(), counts.clone());
+            save.business_staff.insert(business_id.clone(), total_staff);
+            let opportunity = district_opportunity_bps(&pack, &business.district_id);
+            let net = business_role_income(&def, business.tier, &counts, opportunity)?.net_cents;
+            save.businesses[index].net_cents_per_day = net;
+        }
+    }
+    if paid_total > 0 {
+        push_activity(
+            save,
+            tick,
+            "business",
+            "briefcase",
+            "gold",
+            "Business payroll paid",
+            &format!(
+                "{} paid to business staff at the day boundary.",
+                format_cents(paid_total)
+            ),
+        );
+    }
+    Ok((paid_total, departed_total))
 }
 
 /// Pending income for a business, read straight from the save ledger.
