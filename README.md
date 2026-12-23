@@ -346,7 +346,7 @@ Phase 7 finishes the business and property loop with named staff roles, selling,
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
 | `npm run test` (Vitest) | Pass: 47 tests in 8 files (dashboard 13, jobs 5, businesses 7, crew 6, properties 6, system 3, format 5, ipc 2) |
 | `npm run build` (Vite production) | Pass |
-| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). Phase 5 run 51245226745 on `main` at `0d0751b` passed. Phase 6 run 51252073942 on `main` at `d9288dc` passed all steps: fmt, clippy, the 274 Rust tests, front-end typecheck, lint, 45 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 7 CI run: RUN_ID_PLACEHOLDER. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check |
+| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). Phase 5 run 51245226745 on `main` at `0d0751b` passed. Phase 6 run 51252073942 on `main` at `d9288dc` passed all steps: fmt, clippy, the 274 Rust tests, front-end typecheck, lint, 45 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 7 run 51262870728 on `main` at `6c38c40` passed all steps: fmt, clippy, the 280 Rust tests, front-end typecheck, lint, 47 tests and build, the Tauri 2 Windows bundle and artifact upload. The first Phase 7 run 51261627502 failed on one real-clock cooldown test; the fix (a fixed future tick) is in `6c38c40`. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check |
 
 ## Commands
 
