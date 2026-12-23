@@ -434,6 +434,7 @@ fn wire_transfer_scam_opens_after_rank_and_cash_are_reached() {
         pin_clock(dir.path(), tick, |save| {
             save.character.jail_until_tick = 0;
             save.character.heat = 0;
+            save.notoriety = save.notoriety.max(8);
             save.crime_cooldowns.clear();
         });
         start_job(

@@ -212,6 +212,8 @@ export interface BusinessView {
   pendingCents: number;
   pendingDisplay: string;
   canCollect: boolean;
+  policeShutdownUntilTick: number | null;
+  policeShutdownLabel: string | null;
 }
 
 export interface PropertyView {
@@ -362,6 +364,9 @@ export interface TerritoryView {
     name: string;
     districtTypeLabel: string;
     description: string;
+    heat: number;
+    heatLevel: string;
+    heatLabel: string;
     controlBps: number;
     controllerName: string;
     controlledByPlayer: boolean;
@@ -675,6 +680,145 @@ export interface NotificationView {
 }
 
 /** Mirrors `me_app::world::DashboardView`. One call feeds the whole screen. */
+export interface DistrictHeatView {
+  districtId: string;
+  districtName: string;
+  holderName: string;
+  controlledByPlayer: boolean;
+  heat: number;
+  level: string;
+  label: string;
+  heatLabel: string;
+  coolingLabel: string;
+  investigationStage: string | null;
+  investigationStageLabel: string | null;
+  investigationCountdownLabel: string | null;
+  nextAction: string;
+}
+
+export interface InvestigationView {
+  id: string;
+  districtId: string;
+  districtName: string;
+  stage: string;
+  stageLabel: string;
+  stageIndex: number;
+  stages: string[];
+  stageEndsTick: number;
+  countdownLabel: string;
+  stageEndsDayLabel: string;
+  startedTimeLabel: string;
+  heat: number;
+  heatLabel: string;
+  officialId: string;
+  officialName: string;
+  officialTitle: string;
+  wantedLevel: number;
+  bribeCostCents: number;
+  bribeCostDisplay: string;
+  canBribe: boolean;
+  bribeBlockReason: string | null;
+  bribeCooldownDaysLeft: number;
+  nextAction: string;
+  story: string;
+}
+
+export interface PoliceRecordView {
+  atTick: number;
+  timeLabel: string;
+  dayLabel: string;
+  districtId: string;
+  districtName: string;
+  kind: string;
+  kindLabel: string;
+  title: string;
+  message: string;
+  outcome: string;
+  outcomeLabel: string;
+  costCents: number;
+  costDisplay: string;
+}
+
+export interface PoliceView {
+  heat: number;
+  wantedLevel: number;
+  wantedLabel: string;
+  notoriety: number;
+  notorietyLabel: string;
+  rankName: string;
+  rankIndex: number;
+  reputation: number;
+  jailed: boolean;
+  releaseTick: number | null;
+  releaseDayLabel: string | null;
+  jailRemainingDays: number;
+  jailRemainingDisplay: string | null;
+  crewRunningActive: boolean;
+  crewRunningUntilLabel: string | null;
+  crewIncomeShareLabel: string;
+  layLowActive: boolean;
+  layLowDaysLeft: number;
+  layLowUntilLabel: string | null;
+  layLowDays: number;
+  layLowCooldownDaysLeft: number;
+  layLowCostLabel: string;
+  canLayLow: boolean;
+  layLowBlockReason: string | null;
+  lawyerActive: boolean;
+  lawyerDaysLeft: number;
+  lawyerUntilLabel: string | null;
+  lawyerCostCents: number;
+  lawyerCostDisplay: string;
+  lawyerEffectLabel: string;
+  canHireLawyer: boolean;
+  hireLawyerBlockReason: string | null;
+  bribeCooldownDaysLeft: number;
+  lawyerCooldownDaysLeft: number;
+  nextAction: string;
+  districts: DistrictHeatView[];
+  investigations: InvestigationView[];
+  log: PoliceRecordView[];
+  jailLawyerCostCents: number;
+  jailLawyerCostDisplay: string;
+  canJailLawyer: boolean;
+  jailLawyerBlockReason: string | null;
+  jailLawyerCooldownDaysLeft: number;
+  fixerCostCents: number;
+  fixerCostDisplay: string;
+  canPayFixer: boolean;
+  fixerBlockReason: string | null;
+  fixerCooldownDaysLeft: number;
+  orderCrewCostCents: number;
+  orderCrewCostDisplay: string;
+  canOrderCrew: boolean;
+  orderCrewBlockReason: string | null;
+  canServeTime: boolean;
+  serveTimeBlockReason: string | null;
+  serveTimeLabel: string;
+}
+
+export interface PoliceDistrictRequest {
+  districtId: string;
+}
+
+export type PoliceEmptyRequest = Record<string, never>;
+
+export interface PoliceNotice {
+  action: string;
+  title: string;
+  message: string;
+  districtId: string | null;
+  costCents: number;
+  costDisplay: string;
+  cooldownDaysLeft: number;
+  stateHash: string;
+}
+
+export interface PoliceActionResult {
+  notice: PoliceNotice;
+  dashboard: DashboardView;
+}
+
 export interface DashboardView {
   world: WorldView;
   player: { id: string; displayName: string; role: string };
@@ -686,6 +830,7 @@ export interface DashboardView {
   properties: PropertyView[];
   counts: { businesses: number; properties: number; crimesDone: number; arrests: number };
   territory: TerritoryView;
+  police: PoliceView;
   events: EventView[];
   activity: ActivityView[];
   stats: StatView[];
@@ -759,6 +904,7 @@ export interface JobsView {
   summary: string;
   recent: JobLogView[];
   jailNotice: string | null;
+  layLowNotice?: string | null;
   cashDisplay: string;
   heat: number;
   wantedLevel: number;
@@ -1264,7 +1410,14 @@ type EngineCommand =
   | "declare_war"
   | "attack_district"
   | "offer_truce"
-  | "demand_tribute";
+  | "demand_tribute"
+  | "bribe_official"
+  | "lay_low"
+  | "hire_lawyer"
+  | "jail_lawyer"
+  | "pay_fixer"
+  | "order_crew"
+  | "serve_jail_day";
 
 interface EngineBridgePayload {
   command: EngineCommand;
@@ -1292,7 +1445,9 @@ interface EngineBridgePayload {
     | DeclareWarRequest
     | AttackDistrictRequest
     | OfferTruceRequest
-    | DemandTributeRequest;
+    | DemandTributeRequest
+    | PoliceDistrictRequest
+    | PoliceEmptyRequest;
 }
 
 async function bridge<T>(payload: EngineBridgePayload): Promise<T> {
@@ -1562,6 +1717,51 @@ export function demandTribute(request: DemandTributeRequest): Promise<DemandTrib
     return invoke<DemandTributeResult>("demand_tribute", { request });
   }
   return bridge<DemandTributeResult>({ command: "demand_tribute", request });
+}
+
+export function bribeOfficial(request: PoliceDistrictRequest): Promise<PoliceActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<PoliceActionResult>("bribe_official", { request });
+  }
+  return bridge<PoliceActionResult>({ command: "bribe_official", request });
+}
+
+async function policeEmpty(command: "lay_low" | "hire_lawyer" | "jail_lawyer" | "pay_fixer" | "order_crew" | "serve_jail_day"): Promise<PoliceActionResult> {
+  const request: PoliceEmptyRequest = {};
+  if (isTauriRuntime()) {
+    return invoke<PoliceActionResult>(command, { request });
+  }
+  return bridge<PoliceActionResult>({ command, request });
+}
+
+export function layLow(_request: PoliceEmptyRequest): Promise<PoliceActionResult> {
+  void _request;
+  return policeEmpty("lay_low");
+}
+
+export function hireLawyer(_request: PoliceEmptyRequest): Promise<PoliceActionResult> {
+  void _request;
+  return policeEmpty("hire_lawyer");
+}
+
+export function jailLawyer(_request: PoliceEmptyRequest): Promise<PoliceActionResult> {
+  void _request;
+  return policeEmpty("jail_lawyer");
+}
+
+export function payFixer(_request: PoliceEmptyRequest): Promise<PoliceActionResult> {
+  void _request;
+  return policeEmpty("pay_fixer");
+}
+
+export function orderCrew(_request: PoliceEmptyRequest): Promise<PoliceActionResult> {
+  void _request;
+  return policeEmpty("order_crew");
+}
+
+export function serveJailDay(_request: PoliceEmptyRequest): Promise<PoliceActionResult> {
+  void _request;
+  return policeEmpty("serve_jail_day");
 }
 
 /** Version and contract numbers of the running build. */

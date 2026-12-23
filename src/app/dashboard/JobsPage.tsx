@@ -436,6 +436,12 @@ export function JobsPage() {
                 hint={load.catchUpLabel ?? "The world advances on the real clock"}
               />
             </div>
+            {jobs.layLowNotice ? (
+              <div className="mb-2 flex items-start gap-2 rounded-[5px] border border-gold-line bg-[rgba(210,165,72,0.09)] px-2.5 py-2 text-[11.5px] text-gold-bright" role="status">
+                <CircleAlert size={14} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />
+                <span>{jobs.layLowNotice}</span>
+              </div>
+            ) : null}
             {jobs.jailNotice ? (
               <div
                 className="mt-3 flex items-start gap-2 rounded-[5px] border border-[rgba(91,127,166,0.7)] bg-[rgba(91,127,166,0.14)] px-3 py-2 text-[12px] leading-[17px] text-ink"

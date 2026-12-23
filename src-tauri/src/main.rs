@@ -570,6 +570,126 @@ async fn demand_tribute(
         .map_err(|error| error.to_string())
 }
 
+
+/// Bribe the official on a district investigation.
+#[tauri::command]
+async fn bribe_official(
+    app: tauri::AppHandle,
+    request: me_app::PoliceDistrictRequest,
+) -> Result<me_app::PoliceActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::bribe_official(&data_dir, &request))
+        .await
+        .map_err(|error| format!("bribe official task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Police action: lay low.
+#[tauri::command]
+async fn lay_low(
+    app: tauri::AppHandle,
+    request: me_app::PoliceEmptyRequest,
+) -> Result<me_app::PoliceActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::lay_low(&data_dir, &request))
+        .await
+        .map_err(|error| format!("lay low task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Police action: hire lawyer.
+#[tauri::command]
+async fn hire_lawyer(
+    app: tauri::AppHandle,
+    request: me_app::PoliceEmptyRequest,
+) -> Result<me_app::PoliceActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::hire_lawyer(&data_dir, &request))
+        .await
+        .map_err(|error| format!("hire lawyer task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Police action: jail lawyer.
+#[tauri::command]
+async fn jail_lawyer(
+    app: tauri::AppHandle,
+    request: me_app::PoliceEmptyRequest,
+) -> Result<me_app::PoliceActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::jail_lawyer(&data_dir, &request))
+        .await
+        .map_err(|error| format!("jail lawyer task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Police action: pay fixer.
+#[tauri::command]
+async fn pay_fixer(
+    app: tauri::AppHandle,
+    request: me_app::PoliceEmptyRequest,
+) -> Result<me_app::PoliceActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::pay_fixer(&data_dir, &request))
+        .await
+        .map_err(|error| format!("pay fixer task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Police action: order crew.
+#[tauri::command]
+async fn order_crew(
+    app: tauri::AppHandle,
+    request: me_app::PoliceEmptyRequest,
+) -> Result<me_app::PoliceActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::order_crew(&data_dir, &request))
+        .await
+        .map_err(|error| format!("order crew task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Police action: serve jail day.
+#[tauri::command]
+async fn serve_jail_day(
+    app: tauri::AppHandle,
+    request: me_app::PoliceEmptyRequest,
+) -> Result<me_app::PoliceActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::serve_jail_day(&data_dir, &request))
+        .await
+        .map_err(|error| format!("serve jail day task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -607,7 +727,14 @@ fn main() {
             declare_war,
             attack_district,
             offer_truce,
-            demand_tribute
+            demand_tribute,
+            bribe_official,
+            lay_low,
+            hire_lawyer,
+            jail_lawyer,
+            pay_fixer,
+            order_crew,
+            serve_jail_day
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mafia Empire");

@@ -59,7 +59,7 @@ use crate::tick::{AdvanceInfo, advance_with_conn};
 /// Save id of the live world state inside the world database.
 pub const WORLD_SAVE_ID: &str = "current";
 /// Payload shape version of `WorldSave`.
-pub const WORLD_PAYLOAD_VERSION: u32 = 10;
+pub const WORLD_PAYLOAD_VERSION: u32 = 11;
 /// Oldest payload shape this build can still open (upgraded on load).
 pub const MIN_WORLD_PAYLOAD_VERSION: u32 = 2;
 /// Starting wallet stake, in cents ($75,000.00). The starter front is bought
@@ -287,6 +287,81 @@ pub struct WorldSave {
     /// Tick of the most recent player attack; at most one per day.
     #[serde(default)]
     pub last_player_raid_tick: Option<u64>,
+    /// District id -> district heat (0..=1000), fed by crimes, raids and wars.
+    #[serde(default)]
+    pub district_heat: BTreeMap<String, u32>,
+    /// Live police investigations, oldest first.
+    #[serde(default)]
+    pub investigations: Vec<InvestigationSave>,
+    /// Recent police records and raid stories, oldest first.
+    #[serde(default)]
+    pub police_log: Vec<PoliceRecordSave>,
+    /// Notoriety earned from heat, arrests and wars.
+    #[serde(default)]
+    pub notoriety: u32,
+    /// Tick when a lay-low order ends, or 0.
+    #[serde(default)]
+    pub lay_low_until_tick: u64,
+    /// Tick of the most recent lay-low order.
+    #[serde(default)]
+    pub last_lay_low_tick: Option<u64>,
+    /// Tick of the most recent bribe.
+    #[serde(default)]
+    pub last_bribe_tick: Option<u64>,
+    /// Tick when the lawyer retainer ends, or 0.
+    #[serde(default)]
+    pub lawyer_until_tick: u64,
+    /// Tick of the most recent lawyer retainer payment.
+    #[serde(default)]
+    pub last_lawyer_tick: Option<u64>,
+    /// Business id -> tick when a police shutdown ends.
+    #[serde(default)]
+    pub business_shutdowns: BTreeMap<String, u64>,
+    /// Tick when the jail crew order ends, or 0.
+    #[serde(default)]
+    pub crew_running_until_tick: u64,
+    /// Tick of the most recent jail lawyer motion.
+    #[serde(default)]
+    pub last_case_lawyer_tick: Option<u64>,
+    /// Tick of the most recent fixer payment.
+    #[serde(default)]
+    pub last_fixer_tick: Option<u64>,
+}
+
+/// One live district police investigation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvestigationSave {
+    pub id: String,
+    pub district_id: String,
+    pub district_name: String,
+    /// `patrols`, `warrant` or `raid_squad`.
+    pub stage: String,
+    pub stage_started_tick: u64,
+    /// Tick when the current stage ends and advances or raids.
+    pub stage_ends_tick: u64,
+    pub started_tick: u64,
+    /// District heat at the time the investigation started.
+    pub heat_at_start: u32,
+    /// `patrol_captain`, `duty_magistrate` or `precinct_chief`.
+    pub official_id: String,
+}
+
+/// One readable police record: investigation step, action or raid story.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PoliceRecordSave {
+    pub at_tick: u64,
+    pub district_id: String,
+    pub district_name: String,
+    /// `investigation`, `raid`, `bribe`, `lay_low`, `lawyer`, `arrest`,
+    /// `case_work`, `fixer`, `crew_order` or `release`.
+    pub kind: String,
+    pub title: String,
+    pub message: String,
+    pub outcome: String,
+    pub cost_cents: i64,
+    pub cost_label: String,
 }
 
 /// One rival's saved colour, preferred type, holdings and short stance.
@@ -675,6 +750,7 @@ pub struct DashboardView {
     pub properties: Vec<PropertyView>,
     pub counts: CountsView,
     pub territory: TerritoryView,
+    pub police: crate::police::PoliceView,
     pub events: Vec<EventView>,
     pub activity: Vec<ActivityView>,
     pub stats: Vec<StatView>,
@@ -834,6 +910,12 @@ pub struct BusinessView {
     pub pending_display: String,
     /// True when there is income to collect through the ledger.
     pub can_collect: bool,
+    /// Tick when a police shutdown ends, or null.
+    #[serde(default)]
+    pub police_shutdown_until_tick: Option<u64>,
+    /// Plain police shutdown label, or null.
+    #[serde(default)]
+    pub police_shutdown_label: Option<String>,
 }
 
 /// One owned property as shown on the Manage Business screen.
@@ -1082,6 +1164,12 @@ pub struct DistrictView {
     pub top_threat_rival_name: Option<String>,
     /// Guard officer tiers available to hire in this district.
     pub guard_options: Vec<GuardOptionView>,
+    /// District heat 0..=1000.
+    pub heat: u32,
+    /// `quiet`, `watched`, `hot` or `crackdown`.
+    pub heat_level: String,
+    /// Plain heat label, for example `Watched · 180`.
+    pub heat_label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2588,6 +2676,19 @@ fn create_solo_world_inner(
             war_states: Vec::new(),
             war_history: Vec::new(),
             last_player_raid_tick: None,
+            district_heat: BTreeMap::new(),
+            investigations: Vec::new(),
+            police_log: Vec::new(),
+            notoriety: 0,
+            lay_low_until_tick: 0,
+            last_lay_low_tick: None,
+            last_bribe_tick: None,
+            lawyer_until_tick: 0,
+            last_lawyer_tick: None,
+            business_shutdowns: BTreeMap::new(),
+            crew_running_until_tick: 0,
+            last_case_lawyer_tick: None,
+            last_fixer_tick: None,
         };
 
         crate::rivals::upgrade_wars(&mut save);
@@ -2940,6 +3041,7 @@ pub(crate) fn legacy_strip_marker(payload_version: u32) -> Option<&'static str> 
         7 => Some(",\"rivalStates\":"),
         8 => Some(",\"guardPosts\":"),
         9 => Some(",\"guardOfficers\":"),
+        10 => Some(",\"districtHeat\":"),
         _ => None,
     }
 }
@@ -2985,6 +3087,7 @@ fn parse_saved_world(
     save.payload_version = WORLD_PAYLOAD_VERSION;
     crate::rivals::upgrade_rivals(&mut save);
     crate::rivals::upgrade_wars(&mut save);
+    crate::police::upgrade_police(&mut save);
     upgrade_business_staff(&mut save)?;
     let upgraded_hash = hash_canonical(&save)
         .map_err(|error| WorldError::Content(error.to_string()))?
@@ -3337,6 +3440,18 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
             } else {
                 "No income".to_owned()
             };
+            let shutdown_until = save
+                .business_shutdowns
+                .get(&b.id)
+                .copied()
+                .filter(|until| *until > save.tick);
+            let shutdown_label = shutdown_until.map(|until| {
+                format!(
+                    "Closed by police · {} left",
+                    format_duration(until.saturating_sub(save.tick) * 60)
+                )
+            });
+            let active = active && shutdown_until.is_none();
             BusinessView {
                 id: b.id.clone(),
                 def_id: b.def_id.clone(),
@@ -3349,7 +3464,11 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 },
                 tier: b.tier,
                 status: b.status.clone(),
-                status_label: status_label.to_owned(),
+                status_label: if shutdown_until.is_some() {
+                    "Closed by police".to_owned()
+                } else {
+                    status_label.to_owned()
+                },
                 active,
                 income_per_day_cents: b.net_cents_per_day,
                 income_per_day_display: income_display,
@@ -3361,6 +3480,8 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 pending_cents,
                 pending_display: format_cents(pending_cents),
                 can_collect: active && pending_cents > 0,
+                police_shutdown_until_tick: shutdown_until,
+                police_shutdown_label: shutdown_label,
             }
         })
         .collect();
@@ -3520,6 +3641,16 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 risk_detail: risk.detail,
                 top_threat_rival_name: risk.top_rival_name,
                 guard_options: crate::rivals::guard_option_views(),
+                heat: crate::police::district_heat(save, &d.district_id),
+                heat_level: crate::police::heat_level(crate::police::district_heat(
+                    save,
+                    &d.district_id,
+                ))
+                .to_owned(),
+                heat_label: crate::police::heat_label(crate::police::district_heat(
+                    save,
+                    &d.district_id,
+                )),
             }
         })
         .collect();
@@ -3811,6 +3942,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
             arrests: save.arrests,
         },
         territory,
+        police: crate::police::build_police_view(save),
         events,
         activity,
         stats: vec![
@@ -3854,6 +3986,17 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 } else {
                     format!("Level {wanted} · heat {}", save.character.heat)
                 },
+                icon: "shield".to_owned(),
+                accent: "police".to_owned(),
+            },
+            StatView {
+                key: "notoriety".to_owned(),
+                label: "Notoriety".to_owned(),
+                value: format!(
+                    "{} · {}",
+                    save.notoriety,
+                    crate::police::notoriety_label(save.notoriety)
+                ),
                 icon: "shield".to_owned(),
                 accent: "police".to_owned(),
             },

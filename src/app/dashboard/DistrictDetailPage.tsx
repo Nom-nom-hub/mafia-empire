@@ -334,6 +334,18 @@ export function DistrictDetailPage() {
                     >
                       {district.controlledByPlayer ? "Your crew" : rival ? "Rival crew" : "Unclaimed"}
                     </span>
+                    <span
+                      className={
+                        district.heatLevel === "crackdown" || district.heatLevel === "hot"
+                          ? "pill pill-crimson"
+                          : district.heatLevel === "watched"
+                            ? "pill pill-gold"
+                            : "pill pill-neutral"
+                      }
+                      title={`Police heat: ${district.heatLabel}. Quiet under 150 · Watched 150+ · Hot 300+ · Crackdown 600+.`}
+                    >
+                      {district.heatLabel}
+                    </span>
                   </div>
                   <p className="mt-1 max-w-[760px] text-[12.5px] leading-[18px] text-ink-2">{district.description}</p>
                 </div>
@@ -817,6 +829,24 @@ export function DistrictDetailPage() {
                 <div className="flex justify-between gap-2">
                   <dt className="text-ink-3">Type</dt>
                   <dd className="font-semibold text-ink">{district.districtTypeLabel}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-3">Police heat</dt>
+                  <dd
+                    className={`text-right font-semibold ${
+                      district.heatLevel === "crackdown" || district.heatLevel === "hot"
+                        ? "text-crimson-text"
+                        : district.heatLevel === "watched"
+                          ? "text-gold"
+                          : "text-ink"
+                    }`}
+                    title="Quiet under 150 · Watched 150+ · Hot 300+ opens an investigation · Crackdown 600+"
+                  >
+                    {district.heatLabel}
+                    <span className="block text-[10px] font-normal text-ink-3">
+                      Quiet &lt;150 · Watched 150+ · Hot 300+ · Crackdown 600+
+                    </span>
+                  </dd>
                 </div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-ink-3">Controller</dt>
