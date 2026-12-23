@@ -1,0 +1,10 @@
+# shoot and build leftovers (never committed)
+node_modules/
+target/
+*.log
+*.wav
+*.sf2
+tools/
+frames/
+clips/
+states/
