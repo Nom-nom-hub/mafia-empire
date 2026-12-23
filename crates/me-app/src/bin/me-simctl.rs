@@ -4,14 +4,14 @@
 //!   me-simctl version
 //!   me-simctl prove [--data-dir <dir>]
 //!   me-simctl run-script [--seed N] [--days N] [--script <file>]
-//!   me-simctl ipc <dashboard | create-world> --data-dir <dir> [--request <json>]
+//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income> --data-dir <dir> [--request <json>]
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn print_usage() {
     eprintln!(
-        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>] | ipc <dashboard | create-world> --data-dir <dir> [--request <json>]>"
+        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>] | ipc <dashboard | create-world | jobs | start-job | businesses | collect-income> --data-dir <dir> [--request <json>]>"
     );
 }
 
@@ -191,14 +191,42 @@ fn run_ipc(args: &mut impl Iterator<Item = String>) -> ExitCode {
         return ExitCode::from(2);
     };
     let result = match command.as_str() {
-        "dashboard" => me_app::get_dashboard(&dir),
+        "dashboard" => json_of(me_app::get_dashboard(&dir)),
         "create-world" => {
             let Some(text) = request else {
                 eprintln!("create-world needs --request with a JSON body");
                 return ExitCode::from(2);
             };
             match serde_json::from_str::<me_app::CreateWorldRequest>(&text) {
-                Ok(body) => me_app::create_solo_world(&dir, &body),
+                Ok(body) => json_of(me_app::create_solo_world(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "jobs" => json_of(me_app::get_jobs_screen(&dir)),
+        "start-job" => {
+            let Some(text) = request else {
+                eprintln!("start-job needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::StartJobRequest>(&text) {
+                Ok(body) => json_of(me_app::start_job(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "businesses" => json_of(me_app::get_businesses_screen(&dir)),
+        "collect-income" => {
+            let Some(text) = request else {
+                eprintln!("collect-income needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::CollectIncomeRequest>(&text) {
+                Ok(body) => json_of(me_app::collect_income(&dir, &body)),
                 Err(error) => {
                     eprintln!("The request could not be read: {error}");
                     return ExitCode::FAILURE;
@@ -212,21 +240,22 @@ fn run_ipc(args: &mut impl Iterator<Item = String>) -> ExitCode {
         }
     };
     match result {
-        Ok(state) => match serde_json::to_string(&state) {
-            Ok(text) => {
-                println!("{text}");
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("cannot print result: {error}");
-                ExitCode::FAILURE
-            }
-        },
+        Ok(text) => {
+            println!("{text}");
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
     }
+}
+
+fn json_of<T: serde::Serialize>(
+    value: Result<T, me_app::AppError>,
+) -> Result<String, me_app::AppError> {
+    let value = value?;
+    Ok(serde_json::to_string(&value)?)
 }
 
 fn main() -> ExitCode {

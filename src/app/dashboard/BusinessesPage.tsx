@@ -1,0 +1,520 @@
+import {
+  ArrowLeft,
+  Briefcase,
+  Building2,
+  CheckCircle2,
+  CircleAlert,
+  Home,
+  RefreshCw,
+  Wallet,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Navigate, useNavigate } from "react-router-dom";
+
+import {
+  businesses as fetchBusinesses,
+  collectIncome,
+  type BusinessManageView,
+  type BusinessesScreen,
+  type CollectNotice,
+  type PropertyManageView,
+} from "../../lib/ipc";
+import { DashboardTopNav } from "./DashboardTopNav";
+import { ResourceStrip } from "./ResourceStrip";
+import { useNotice } from "./useNotice";
+
+type Phase = "loading" | "ready" | "error";
+
+type ReadyScreen = Extract<BusinessesScreen, { kind: "ready" }>;
+
+function StatTile({ label, value, valueClass, hint }: { label: string; value: string; valueClass?: string; hint?: string }) {
+  return (
+    <div className="min-w-0 rounded-[5px] border border-line-subtle bg-inset/70 px-2.5 py-2" title={hint}>
+      <div className="label-caps truncate text-[9.5px] text-ink-3">{label}</div>
+      <div className={`tabular mt-0.5 truncate text-[12.5px] font-bold leading-[17px] ${valueClass ?? "text-ink"}`}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function CollectButton({
+  label,
+  canCollect,
+  busy,
+  title,
+  onClick,
+}: {
+  label: string;
+  canCollect: boolean;
+  busy: boolean;
+  title: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={canCollect ? "btn btn-gold h-[32px] w-full text-[12px] font-bold" : "btn btn-secondary h-[32px] w-full text-[12px]"}
+      disabled={!canCollect || busy}
+      title={title}
+      onClick={onClick}
+    >
+      {busy ? (
+        <>
+          <RefreshCw size={13} className="animate-spin" aria-hidden />
+          Collecting…
+        </>
+      ) : (
+        <>
+          <Wallet size={14} strokeWidth={2} aria-hidden />
+          {label}
+        </>
+      )}
+    </button>
+  );
+}
+
+function BusinessCard({
+  business,
+  busy,
+  onCollect,
+}: {
+  business: BusinessManageView;
+  busy: boolean;
+  onCollect: () => void;
+}) {
+  return (
+    <section className="panel shrink-0 p-3.5" aria-label={`Business: ${business.name}`}>
+      <div className="flex items-start gap-3">
+        <img
+          src={`/assets/business-${business.thumbnailId}.jpg`}
+          alt=""
+          className="h-[78px] w-[104px] shrink-0 rounded-[5px] border border-line object-cover"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="text-[15px] font-bold leading-[20px] text-ink">{business.name}</h3>
+            <span className={business.active ? "pill pill-active" : "pill pill-neutral"}>
+              {business.statusLabel}
+            </span>
+            <span className="pill pill-neutral">{business.ownerLabel}</span>
+            <span className="pill pill-gold">Tier {business.tier}</span>
+          </div>
+          <p className="mt-0.5 line-clamp-2 text-[12px] leading-[17px] text-ink-2">{business.description}</p>
+          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="tabular text-[14px] font-bold text-gold">{business.incomePerDayDisplay}</span>
+            <span className="tabular text-[12px] font-semibold text-cash">{business.incomePerHourDisplay}</span>
+            <span className="text-[11px] text-ink-3">
+              {business.districtName} · bought for {business.purchaseDisplay}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-3 flex items-stretch gap-3">
+        <div className="min-w-0 flex-1 rounded-[5px] border border-line-subtle bg-inset/70 px-3 py-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="label-caps text-[9.5px] text-ink-3">Waiting to collect</span>
+            <span
+              className={`tabular text-[15px] font-bold ${
+                business.pendingCents > 0 ? "text-cash" : "text-ink-3"
+              }`}
+            >
+              {business.pendingDisplay}
+            </span>
+          </div>
+          <div className="mt-1 text-[10.5px] leading-[14px] text-ink-3">
+            {business.nextIncomeDisplay} · Collect moves it to your {business.destinationLabel.toLowerCase()}.
+          </div>
+        </div>
+        <div className="flex w-[196px] shrink-0 flex-col justify-center gap-1">
+          <CollectButton
+            label={business.collectLabel}
+            canCollect={business.canCollect}
+            busy={busy}
+            title={
+              business.canCollect
+                ? `Collect ${business.pendingDisplay} through the ledger into your ${business.destinationLabel.toLowerCase()}`
+                : "Daily income posts at the next day boundary (00:00 UTC)"
+            }
+            onClick={onCollect}
+          />
+          <div className="truncate text-center text-[10.5px] text-ink-3" title={`Destination: ${business.destinationLabel}`}>
+            To {business.destinationLabel}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PropertyCard({
+  property,
+  busy,
+  onCollect,
+}: {
+  property: PropertyManageView;
+  busy: boolean;
+  onCollect: () => void;
+}) {
+  const paysIncome = property.incomePerDayCents > 0;
+  return (
+    <section className="panel shrink-0 p-3.5" aria-label={`Property: ${property.name}`}>
+      <div className="flex items-start gap-3">
+        <div className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-[5px] border border-line bg-inset">
+          <Home size={22} strokeWidth={1.75} className="text-gold" aria-hidden />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="text-[15px] font-bold leading-[20px] text-ink">{property.name}</h3>
+            <span className="pill pill-active">{property.statusLabel}</span>
+            <span className="pill pill-neutral">{property.ownerLabel}</span>
+            {!paysIncome ? <span className="pill pill-neutral">No income</span> : null}
+          </div>
+          <p className="mt-0.5 line-clamp-2 text-[12px] leading-[17px] text-ink-2">{property.description}</p>
+          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className={`tabular text-[14px] font-bold ${paysIncome ? "text-gold" : "text-ink-3"}`}>
+              {property.incomePerDayDisplay}
+            </span>
+            <span className="text-[11px] text-ink-3">
+              {property.districtName} · bought for {property.purchaseDisplay}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div className="mt-3 flex items-stretch gap-3">
+        <div className="min-w-0 flex-1 rounded-[5px] border border-line-subtle bg-inset/70 px-3 py-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="label-caps text-[9.5px] text-ink-3">Waiting to collect</span>
+            <span className={`tabular text-[15px] font-bold ${property.pendingCents > 0 ? "text-cash" : "text-ink-3"}`}>
+              {property.pendingDisplay}
+            </span>
+          </div>
+          <div className="mt-1 text-[10.5px] leading-[14px] text-ink-3">
+            {paysIncome
+              ? `Pays ${property.incomePerDayDisplay} at each day boundary. Collect moves it to your ${property.destinationLabel.toLowerCase()}.`
+              : "This property does not pay income. It still counts as an owned asset."}
+          </div>
+        </div>
+        <div className="flex w-[196px] shrink-0 flex-col justify-center gap-1">
+          <CollectButton
+            label={property.collectLabel}
+            canCollect={property.canCollect}
+            busy={busy}
+            title={
+              property.canCollect
+                ? `Collect ${property.pendingDisplay} through the ledger`
+                : "Nothing to collect from this property"
+            }
+            onClick={onCollect}
+          />
+          <div className="truncate text-center text-[10.5px] text-ink-3">To {property.destinationLabel}</div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Manage Business screen: owned businesses and properties, real income, Collect. */
+export function BusinessesPage() {
+  const navigate = useNavigate();
+  const [notice, setNotice] = useNotice();
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [ready, setReady] = useState<ReadyScreen | null>(null);
+  const [needsWorld, setNeedsWorld] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [collectNotice, setCollectNotice] = useState<CollectNotice | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchBusinesses()
+      .then((screen) => {
+        if (cancelled) {
+          return;
+        }
+        if (screen.kind === "needsWorld") {
+          setNeedsWorld(true);
+          setPhase("ready");
+          return;
+        }
+        setReady(screen);
+        setError(null);
+        setPhase("ready");
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        setError(cause instanceof Error ? cause.message : String(cause));
+        setPhase("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
+
+  const retry = useCallback(() => {
+    setError(null);
+    setReady(null);
+    setPhase("loading");
+    setAttempt((count) => count + 1);
+  }, []);
+
+  const collect = useCallback((targetKind: "business" | "property", targetId: string) => {
+    setBusyId(targetId);
+    setActionError(null);
+    collectIncome({ targetKind, targetId })
+      .then((result) => {
+        if (result.screen.kind === "ready") {
+          setReady(result.screen);
+        }
+        setCollectNotice(result.notice);
+      })
+      .catch((cause: unknown) => {
+        setActionError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => setBusyId(null));
+  }, []);
+
+  if (needsWorld) {
+    return <Navigate to="/" replace />;
+  }
+
+  if (phase === "loading") {
+    return (
+      <div className="flex h-full items-center justify-center bg-void" role="status" aria-live="polite">
+        <div className="flex flex-col items-center gap-2.5">
+          <RefreshCw size={22} className="animate-spin text-gold" aria-hidden />
+          <span className="text-[13px] text-ink-2">Counting the books…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === "error" && error) {
+    return (
+      <div className="flex h-full items-center justify-center bg-void px-6">
+        <div className="panel w-full max-w-[560px] p-5" role="alert">
+          <div className="flex items-start gap-3">
+            <CircleAlert size={20} className="mt-0.5 shrink-0 text-crimson-bright" aria-hidden />
+            <div>
+              <h1 className="text-[16px] font-bold text-ink">We could not open your businesses</h1>
+              <p className="mt-1.5 text-[12.5px] leading-[18px] text-ink-2">{error}</p>
+              <button type="button" className="btn btn-secondary mt-3.5" onClick={retry}>
+                <RefreshCw size={14} strokeWidth={2} aria-hidden />
+                Try again
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!ready) {
+    return null;
+  }
+
+  const { dashboard, load, businesses, properties, summary, totalPendingDisplay } = ready;
+  const pendingCount =
+    businesses.filter((b) => b.canCollect).length + properties.filter((p) => p.canCollect).length;
+
+  return (
+    <div className="flex h-full min-w-0 flex-col overflow-hidden bg-void">
+      <DashboardTopNav view={dashboard} activeTab="businesses" onNotice={setNotice} />
+      <ResourceStrip view={dashboard} onNotice={setNotice} />
+
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_292px] gap-[10px] overflow-hidden p-[10px] 2xl:grid-cols-[minmax(0,1fr)_320px]">
+        <main className="flex min-h-0 min-w-0 flex-col gap-[10px] overflow-y-auto pr-0.5" aria-label="Manage Business">
+          <section className="panel shrink-0 p-3.5" aria-label="Business overview">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="flex items-center gap-2 text-[20px] font-bold leading-[26px] text-gold-bright">
+                  <Briefcase size={20} strokeWidth={2} className="text-crimson-bright" aria-hidden />
+                  Manage Business
+                </h1>
+                <p className="mt-1 text-[12.5px] leading-[18px] text-ink-2">{summary}</p>
+              </div>
+              <span className="pill pill-neutral">Day {dashboard.world.day.toLocaleString("en-US")}</span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <StatTile
+                label="Waiting to collect"
+                value={totalPendingDisplay}
+                valueClass={pendingCount > 0 ? "text-cash" : "text-ink"}
+                hint="Income posted at the last day boundary, held in ledger escrow accounts"
+              />
+              <StatTile label="Businesses" value={String(businesses.length)} hint="Personal and crew-owned" />
+              <StatTile label="Properties" value={String(properties.length)} hint="Owned by you or your crew" />
+              <StatTile
+                label="Wallet"
+                value={dashboard.resources.cashDisplay}
+                valueClass="text-cash"
+                hint={`${dashboard.resources.cashPerHourDisplay} projected from daily income`}
+              />
+            </div>
+            {load.offlineCapped && load.catchUpLabel ? (
+              <div
+                className="mt-3 flex items-start gap-2 rounded-[5px] border border-gold-line bg-[rgba(210,165,72,0.10)] px-3 py-2 text-[12px] leading-[17px] text-gold-bright"
+                role="status"
+              >
+                <CircleAlert size={15} className="mt-0.5 shrink-0" aria-hidden />
+                <span>{load.catchUpLabel}</span>
+              </div>
+            ) : null}
+          </section>
+
+          {collectNotice ? (
+            <section
+              className="panel shrink-0 border-l-[3px] border-l-cash p-3.5"
+              role="status"
+              aria-label="Collection result"
+            >
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 size={19} strokeWidth={2} className="mt-0.5 shrink-0 text-cash" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[15px] font-bold leading-[20px] text-cash">{collectNotice.title}</div>
+                  <p className="mt-0.5 text-[12.5px] leading-[18px] text-ink-2">{collectNotice.message}</p>
+                  <div className="tabular mt-1.5 text-[11px] text-ink-3">
+                    Ledger entry {collectNotice.ledgerTxId} · {collectNotice.ledgerMemo}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary h-[28px] px-2.5 text-[11px]"
+                  onClick={() => setCollectNotice(null)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          {actionError ? (
+            <div
+              className="flex items-start gap-2 rounded-[6px] border border-[rgba(224,36,58,0.6)] bg-[rgba(224,36,58,0.12)] px-3 py-2 text-[12px] leading-[17px] text-crimson-text"
+              role="alert"
+            >
+              <CircleAlert size={15} className="mt-0.5 shrink-0" aria-hidden />
+              <span>{actionError}</span>
+            </div>
+          ) : null}
+
+          <div className="flex items-center gap-2">
+            <h2 className="flex items-center gap-1.5 text-[15px] font-bold text-gold">
+              <Building2 size={16} strokeWidth={2} aria-hidden />
+              Businesses
+            </h2>
+            <span className="text-[11.5px] text-ink-3">
+              {businesses.length} owned · full daily income posts at the day boundary (00:00 UTC)
+            </span>
+          </div>
+          {businesses.length === 0 ? (
+            <section className="panel shrink-0 p-4">
+              <p className="text-[12.5px] text-ink-2">You do not own a business yet.</p>
+            </section>
+          ) : (
+            businesses.map((business) => (
+              <BusinessCard
+                key={business.id}
+                business={business}
+                busy={busyId === business.id}
+                onCollect={() => collect("business", business.id)}
+              />
+            ))
+          )}
+
+          <div className="mt-1 flex items-center gap-2">
+            <h2 className="flex items-center gap-1.5 text-[15px] font-bold text-gold">
+              <Home size={16} strokeWidth={2} aria-hidden />
+              Properties
+            </h2>
+            <span className="text-[11.5px] text-ink-3">{properties.length} owned</span>
+          </div>
+          {properties.length === 0 ? (
+            <section className="rounded-[6px] border border-dashed border-line-strong bg-inset/50 px-4 py-5 text-center" aria-label="No properties">
+              <Home size={22} strokeWidth={1.5} className="mx-auto text-ink-3" aria-hidden />
+              <p className="mt-1.5 text-[13px] font-semibold text-ink">You do not own a property yet.</p>
+              <p className="mt-0.5 text-[11.5px] leading-[16px] text-ink-3">
+                Properties you own or your crew owns will appear here. Income properties post daily income and
+                collect through the ledger the same way as businesses.
+              </p>
+            </section>
+          ) : (
+            properties.map((property) => (
+              <PropertyCard
+                key={property.id}
+                property={property}
+                busy={busyId === property.id}
+                onCollect={() => collect("property", property.id)}
+              />
+            ))
+          )}
+        </main>
+
+        <aside className="flex min-h-0 flex-col gap-[8px] overflow-y-auto pr-0.5" aria-label="How income works">
+          <section className="panel-gradient shrink-0 p-3" aria-label="How income works">
+            <h2 className="mb-1.5 text-[15px] font-bold text-gold">How Income Works</h2>
+            <ul className="space-y-1.5 text-[11.5px] leading-[16px] text-ink-2">
+              <li>
+                <span className="font-semibold text-ink">Daily posting.</span> At every day boundary (00:00
+                UTC) the tick pipeline posts each business&rsquo;s net income through the ledger into a
+                holding account. Nothing is added to your wallet until you collect it.
+              </li>
+              <li>
+                <span className="font-semibold text-ink">Collect.</span> The Collect button moves the full
+                waiting balance to your wallet (personal) or your crew treasury (crew-owned) as one
+                balanced ledger transaction.
+              </li>
+              <li>
+                <span className="font-semibold text-ink">Offline time.</span> When the app was closed, the
+                tick pipeline catches up tick by tick. The offline cap is 8 hours, so at most 8 daily
+                postings can accrue per absence.
+              </li>
+              <li>
+                <span className="font-semibold text-ink">Status.</span> Only operating businesses post
+                income. An inactive business keeps its asset value but pays nothing.
+              </li>
+            </ul>
+          </section>
+
+          <section className="panel-gradient shrink-0 p-3" aria-label="Ledger note">
+            <h2 className="mb-1.5 text-[15px] font-bold text-gold">Ledger Trail</h2>
+            <p className="text-[11.5px] leading-[16px] text-ink-2">
+              Each daily posting is recorded in the ledger as a business income entry for that tick, and
+              each collection is recorded as a collect entry. Every posting balances against the income
+              source or the holding account, so the ledger total stays at zero.
+            </p>
+            <div className="mt-2 rounded-[5px] border border-line-subtle bg-inset/70 px-2.5 py-2 text-[11px] leading-[15px] text-ink-2">
+              <div className="font-semibold text-ink">Personal business</div>
+              Daily income → holding account → your wallet
+              <div className="mt-1.5 font-semibold text-ink">Crew business</div>
+              Daily income → holding account → crew treasury
+            </div>
+          </section>
+
+          <button
+            type="button"
+            className="btn btn-secondary h-[32px] w-full shrink-0 text-[12px]"
+            onClick={() => navigate("/")}
+          >
+            <ArrowLeft size={14} strokeWidth={2} aria-hidden />
+            Back to Dashboard
+          </button>
+        </aside>
+      </div>
+
+      {notice ? (
+        <div
+          className="panel fixed bottom-4 right-4 z-40 max-w-[360px] px-3.5 py-2.5 text-[12px] leading-[17px] text-ink shadow-lg"
+          role="status"
+        >
+          {notice}
+        </div>
+      ) : null}
+    </div>
+  );
+}

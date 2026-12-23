@@ -45,12 +45,19 @@ use me_store::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::ledger_ops::{
+    INCOME_SOURCE, balance_or_zero, business_pending_account, persist_world,
+    property_pending_account,
+};
 use crate::proof::{AppError, AppInfo, app_info};
+use crate::tick::{AdvanceInfo, advance_with_conn};
 
 /// Save id of the live world state inside the world database.
 pub const WORLD_SAVE_ID: &str = "current";
 /// Payload shape version of `WorldSave`.
-pub const WORLD_PAYLOAD_VERSION: u32 = 2;
+pub const WORLD_PAYLOAD_VERSION: u32 = 3;
+/// Oldest payload shape this build can still open (upgraded on load).
+pub const MIN_WORLD_PAYLOAD_VERSION: u32 = 2;
 /// Starting wallet stake, in cents ($75,000.00). The starter front is bought
 /// from it for 5,000,000 cents, leaving $25,000.00 in the wallet.
 pub const STARTING_CASH_CENTS: i64 = 7_500_000;
@@ -129,6 +136,10 @@ pub enum WorldError {
     AttributeBudget,
     #[error("this world already exists. Load it instead of creating a new one.")]
     WorldExists,
+    #[error("no world is loaded yet. Create your solo world first.")]
+    NoWorld,
+    #[error("{0}")]
+    Plain(String),
     #[error("the content pack is incomplete: {0}")]
     Content(String),
 }
@@ -147,6 +158,14 @@ pub struct LoadInfo {
     pub backup_name: Option<String>,
     /// BLAKE3 hash of the loaded world state.
     pub state_hash: String,
+    /// Ticks processed during this load's catch-up to the real clock.
+    pub advanced_ticks: u64,
+    /// True when the 8 hour offline cap stopped the catch-up.
+    pub offline_capped: bool,
+    /// Ticks dropped by the offline cap.
+    pub skipped_ticks: u64,
+    /// Plain sentence about the catch-up when there is something to say.
+    pub catch_up_label: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -183,6 +202,38 @@ pub struct WorldSave {
     pub notifications: Vec<NotificationSave>,
     pub weather: WeatherSave,
     pub next_activity_number: u32,
+    /// Counter for job attempts; keys the deterministic job rolls.
+    #[serde(default)]
+    pub job_counter: u64,
+    /// Crime definition id -> tick when the cooldown ends.
+    #[serde(default)]
+    pub crime_cooldowns: BTreeMap<String, u64>,
+    /// Most recent job attempts, newest last.
+    #[serde(default)]
+    pub job_log: Vec<JobLogSave>,
+    /// Jobs completed successfully.
+    #[serde(default)]
+    pub crimes_done: u32,
+    /// Jobs that failed.
+    #[serde(default)]
+    pub crimes_failed: u32,
+    /// Times the police jailed the character after a failed job.
+    #[serde(default)]
+    pub arrests: u32,
+}
+
+/// One finished job attempt, kept for the job log on screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobLogSave {
+    pub id: u64,
+    pub crime_id: String,
+    pub title: String,
+    pub success: bool,
+    pub arrested: bool,
+    /// Net cash change: reward minus upfront cost, in cents.
+    pub cash_delta_cents: i64,
+    pub at_tick: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -423,6 +474,7 @@ pub struct DashboardView {
     pub progression: ProgressionView,
     pub organization: Option<OrganizationView>,
     pub businesses: Vec<BusinessView>,
+    pub properties: Vec<PropertyView>,
     pub counts: CountsView,
     pub territory: TerritoryView,
     pub events: Vec<EventView>,
@@ -492,6 +544,10 @@ pub struct CharacterView {
     pub skill_points: u32,
     pub reputation: i32,
     pub loyalty_bps: i32,
+    pub heat: u32,
+    pub wanted_level: u8,
+    pub jailed: bool,
+    pub jail_remaining_display: Option<String>,
     pub home_district: String,
     pub attributes: Vec<AttributeView>,
     /// The five profile rows: Reputation, Respect, Money, Rank, Crew.
@@ -575,6 +631,30 @@ pub struct BusinessView {
     pub income_per_hour_display: String,
     pub purchase_display: String,
     pub thumbnail_id: String,
+    /// Daily income waiting in the holding account, in cents.
+    pub pending_cents: i64,
+    pub pending_display: String,
+    /// True when there is income to collect through the ledger.
+    pub can_collect: bool,
+}
+
+/// One owned property as shown on the Manage Business screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PropertyView {
+    pub id: String,
+    pub def_id: String,
+    pub name: String,
+    pub description: String,
+    pub district_name: String,
+    pub owner_label: String,
+    pub status_label: String,
+    pub income_per_day_cents: i64,
+    pub income_per_day_display: String,
+    pub pending_cents: i64,
+    pub pending_display: String,
+    pub can_collect: bool,
+    pub purchase_display: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -676,7 +756,7 @@ pub struct NotificationView {
 // Labels and formatting (all inside the engine, never in the front end)
 // ---------------------------------------------------------------------------
 
-fn attribute_id(attribute: Attribute) -> &'static str {
+pub(crate) fn attribute_id(attribute: Attribute) -> &'static str {
     match attribute {
         Attribute::Strength => "strength",
         Attribute::Agility => "agility",
@@ -694,7 +774,7 @@ fn attribute_by_id(id: &str) -> Option<Attribute> {
     ALL_ATTRIBUTES.into_iter().find(|a| attribute_id(*a) == id)
 }
 
-fn attribute_label(attribute: Attribute) -> &'static str {
+pub(crate) fn attribute_label(attribute: Attribute) -> &'static str {
     match attribute {
         Attribute::Strength => "Strength",
         Attribute::Agility => "Agility",
@@ -732,7 +812,7 @@ fn capitalize(text: &str) -> String {
     }
 }
 
-fn rank_display(rank: CriminalRank) -> String {
+pub(crate) fn rank_display(rank: CriminalRank) -> String {
     capitalize(rank.id())
 }
 
@@ -777,7 +857,7 @@ pub fn format_cents(cents: i64) -> String {
     format!("{sign}${}.{rest:02}", group_digits(dollars))
 }
 
-fn format_cents_per_hour(cents: i64) -> String {
+pub(crate) fn format_cents_per_hour(cents: i64) -> String {
     let sign = if cents < 0 { "-" } else { "+" };
     format!(
         "{sign}${}/hr",
@@ -787,7 +867,7 @@ fn format_cents_per_hour(cents: i64) -> String {
     )
 }
 
-fn format_duration(seconds: u64) -> String {
+pub(crate) fn format_duration(seconds: u64) -> String {
     let days = seconds / 86_400;
     let hours = (seconds % 86_400) / 3_600;
     let minutes = (seconds % 3_600) / 60;
@@ -1274,10 +1354,13 @@ fn create_solo_world_inner(
     for (account, limit) in [
         (WALLET_SOURCE, i64::MAX / 2),
         ("source:sink", i64::MAX / 2),
+        (INCOME_SOURCE, i64::MAX / 2),
         (CITY_ACCOUNT, 0),
         ("wallet:char-1", 0),
         ("bank:char-1", 0),
         ("org:org-player", 0),
+        ("biz-corner-bar:pending", 0),
+        ("biz-chop-shop:pending", 0),
     ] {
         ledger
             .open_account(account, limit)
@@ -1303,6 +1386,9 @@ fn create_solo_world_inner(
         for (id, kind, owner_type, owner_id, limit) in [
             (WALLET_SOURCE, "source", None, None, i64::MAX / 2),
             ("source:sink", "sink", None, None, i64::MAX / 2),
+            (INCOME_SOURCE, "source", None, None, i64::MAX / 2),
+            ("biz-corner-bar:pending", "escrow", None, None, 0),
+            ("biz-chop-shop:pending", "escrow", None, None, 0),
             (CITY_ACCOUNT, "city", None, Some(CITY_ID), 0),
             (
                 "wallet:char-1",
@@ -1689,6 +1775,12 @@ fn create_solo_world_inner(
             notifications: vec![notification],
             weather,
             next_activity_number,
+            job_counter: 0,
+            crime_cooldowns: BTreeMap::new(),
+            job_log: Vec::new(),
+            crimes_done: 0,
+            crimes_failed: 0,
+            arrests: 0,
         };
 
         let _hash = write_world(&store, &save, conn)?;
@@ -1922,7 +2014,7 @@ fn seed_ai_org(
 }
 
 /// Persist the canonical save and its hash. Returns the state hash.
-fn write_world(
+pub(crate) fn write_world(
     store: &WorldStore,
     save: &WorldSave,
     conn: &rusqlite::Connection,
@@ -1958,13 +2050,20 @@ fn write_world(
         store.set_meta(key, &value)?;
     }
 
-    // Store one canonical snapshot row next to the save.
+    // Store one canonical snapshot row next to the save. The id includes the
+    // tick and a hash prefix, so saving the same state twice replaces its row.
     let payload_bytes = serde_json::to_vec(save)?;
     let snapshot_hash = hash_bytes(&payload_bytes).to_hex();
+    let snapshot_id = format!("snap-{}-{}", save.tick, &snapshot_hash[..8]);
+    conn.execute(
+        "DELETE FROM snapshots WHERE id = ?1",
+        rusqlite::params![snapshot_id],
+    )
+    .map_err(me_store::StoreError::from)?;
     insert_snapshot(
         conn,
         &NewSnapshot {
-            id: format!("snap-{}", save.tick),
+            id: snapshot_id,
             epoch: 0,
             seq: 1,
             state_hash: state_hash.as_bytes().to_vec(),
@@ -1997,17 +2096,31 @@ fn parse_saved_world(
     envelope: &SaveEnvelope,
     expected_hash: Option<&str>,
 ) -> Result<(WorldSave, String), AppError> {
-    let save: WorldSave = serde_json::from_value(envelope.payload.clone())?;
-    if save.payload_version != WORLD_PAYLOAD_VERSION {
+    let mut save: WorldSave = serde_json::from_value(envelope.payload.clone())?;
+    if !(MIN_WORLD_PAYLOAD_VERSION..=WORLD_PAYLOAD_VERSION).contains(&save.payload_version) {
         return Err(WorldError::Content(format!(
             "save payload version {} is not supported",
             save.payload_version
         ))
         .into());
     }
-    let computed = hash_canonical(&save)
-        .map_err(|error| WorldError::Content(error.to_string()))?
-        .to_hex();
+    // Verify against the hash of the stored shape. New fields are appended at
+    // the end of `WorldSave`, so an older payload is the same serialized bytes
+    // with the trailing new fields removed.
+    let computed = if save.payload_version == WORLD_PAYLOAD_VERSION {
+        hash_canonical(&save)
+            .map_err(|error| WorldError::Content(error.to_string()))?
+            .to_hex()
+    } else {
+        let bytes = serde_json::to_vec(&save)?;
+        let text =
+            String::from_utf8(bytes).map_err(|error| WorldError::Content(error.to_string()))?;
+        let marker = ",\"jobCounter\":";
+        let index = text
+            .find(marker)
+            .ok_or_else(|| WorldError::Content("legacy save shape not found".to_owned()))?;
+        hash_bytes(format!("{}}}", &text[..index]).as_bytes()).to_hex()
+    };
     if let Some(expected) = expected_hash
         && !expected.is_empty()
         && expected != computed
@@ -2016,7 +2129,11 @@ fn parse_saved_world(
             WorldError::Content("the saved state does not match its hash".to_owned()).into(),
         );
     }
-    Ok((save, computed))
+    save.payload_version = WORLD_PAYLOAD_VERSION;
+    let upgraded_hash = hash_canonical(&save)
+        .map_err(|error| WorldError::Content(error.to_string()))?
+        .to_hex();
+    Ok((save, upgraded_hash))
 }
 
 fn load_from_main(path: &Path) -> Result<LoadedWorld, AppError> {
@@ -2034,6 +2151,10 @@ fn load_from_main(path: &Path) -> Result<LoadedWorld, AppError> {
             used_backup: false,
             backup_name: None,
             state_hash: computed,
+            advanced_ticks: 0,
+            offline_capped: false,
+            skipped_ticks: 0,
+            catch_up_label: None,
         },
     })
 }
@@ -2113,6 +2234,10 @@ pub fn load_world(data_dir: &Path) -> Result<Option<LoadedWorld>, AppError> {
                 used_backup: true,
                 backup_name: Some(backup_name),
                 state_hash: computed,
+                advanced_ticks: 0,
+                offline_capped: false,
+                skipped_ticks: 0,
+                catch_up_label: None,
             },
         }));
     }
@@ -2132,7 +2257,7 @@ pub fn load_world(data_dir: &Path) -> Result<Option<LoadedWorld>, AppError> {
 /// One call for the dashboard screen: returns either the live dashboard or
 /// the options to create the first world.
 pub fn get_dashboard(data_dir: &Path) -> Result<DashboardState, AppError> {
-    match load_world(data_dir)? {
+    match load_and_advance(data_dir)? {
         None => Ok(DashboardState::NeedsWorld {
             creation: creation_options()?,
         }),
@@ -2141,6 +2266,34 @@ pub fn get_dashboard(data_dir: &Path) -> Result<DashboardState, AppError> {
             load: loaded.load,
         }),
     }
+}
+
+/// Load the world when it exists, advance it to the real clock tick by tick,
+/// persist the new time and hash, and return the loaded world with the
+/// catch-up details filled into `load`.
+pub fn load_and_advance(data_dir: &Path) -> Result<Option<LoadedWorld>, AppError> {
+    let Some(mut loaded) = load_world(data_dir)? else {
+        return Ok(None);
+    };
+    let upgraded = loaded.save.payload_version != WORLD_PAYLOAD_VERSION;
+    let now_ms = now_utc_ms();
+    let info: AdvanceInfo = {
+        let conn = loaded.store.connection()?;
+        advance_with_conn(conn, &mut loaded.save, now_ms)?
+    };
+    let hash = if info.advanced_ticks > 0 || upgraded {
+        persist_world(&mut loaded.store, &mut loaded.save, data_dir)?
+    } else {
+        me_core::hash_canonical(&loaded.save)
+            .map_err(|error| WorldError::Content(error.to_string()))?
+            .to_hex()
+    };
+    loaded.load.state_hash = hash;
+    loaded.load.advanced_ticks = info.advanced_ticks;
+    loaded.load.offline_capped = info.offline_capped;
+    loaded.load.skipped_ticks = info.skipped_ticks;
+    loaded.load.catch_up_label = info.label();
+    Ok(Some(loaded))
 }
 
 // ---------------------------------------------------------------------------
@@ -2192,7 +2345,7 @@ fn profile_rows(save: &WorldSave, cash_display: &str, respect: i64, crew: u32) -
     ]
 }
 
-fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
+pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
     let save = &loaded.save;
     let info_city = save.world_name.clone();
     let home_district_name = save
@@ -2247,6 +2400,7 @@ fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 .map(|d| d.name.clone())
                 .unwrap_or_else(|| b.district_id.clone());
             let active = b.status == "operating";
+            let pending_cents = balance_or_zero(&save.ledger, &business_pending_account(&b.id));
             BusinessView {
                 id: b.id.clone(),
                 def_id: b.def_id.clone(),
@@ -2266,6 +2420,50 @@ fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 income_per_hour_display: format_cents_per_hour((b.net_cents_per_day + 12) / 24),
                 purchase_display: format_cents(b.purchase_cents),
                 thumbnail_id: b.def_id.clone(),
+                pending_cents,
+                pending_display: format_cents(pending_cents),
+                can_collect: active && pending_cents > 0,
+            }
+        })
+        .collect();
+
+    // Properties you own or your crew owns.
+    let property_defs = seed_pack();
+    let properties: Vec<PropertyView> = save
+        .properties
+        .iter()
+        .filter(|p| {
+            (p.owner_type == "character" && p.owner_id == save.character.id)
+                || (p.owner_type == "org" && Some(p.owner_id.as_str()) == org_id)
+        })
+        .map(|p| {
+            let def = property_defs.properties.iter().find(|d| d.id == p.def_id);
+            let district_name = save
+                .districts
+                .iter()
+                .find(|d| d.district_id == p.district_id)
+                .map(|d| d.name.clone())
+                .unwrap_or_else(|| p.district_id.clone());
+            let income = def.map(|d| d.income_cents_per_day).unwrap_or(0);
+            let pending_cents = balance_or_zero(&save.ledger, &property_pending_account(&p.id));
+            PropertyView {
+                id: p.id.clone(),
+                def_id: p.def_id.clone(),
+                name: p.name.clone(),
+                description: def.map(|d| d.description.clone()).unwrap_or_default(),
+                district_name,
+                owner_label: if p.owner_type == "character" {
+                    "Personal".to_owned()
+                } else {
+                    "Crew".to_owned()
+                },
+                status_label: "Owned".to_owned(),
+                income_per_day_cents: income,
+                income_per_day_display: format!("{}/day", format_cents(income)),
+                pending_cents,
+                pending_display: format_cents(pending_cents),
+                can_collect: pending_cents > 0,
+                purchase_display: format_cents(p.purchase_cents),
             }
         })
         .collect();
@@ -2433,8 +2631,9 @@ fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
     let day = day_of(me_core::Tick::from_ticks(save.tick));
     let week = week_of(me_core::Tick::from_ticks(save.tick));
     let season = season_of(me_core::Tick::from_ticks(save.tick));
-    let next_tick_seconds = ((save.tick + 1) * TICK_MS).saturating_sub(save.now_ms) / 1000;
-    let next_tick_seconds = next_tick_seconds.min(60);
+    // World time moves with the wall clock; the next tick lands on the next
+    // whole minute of saved world time.
+    let next_tick_seconds = 60 - ((save.now_ms % TICK_MS) / 1000).min(59);
     let next_day_seconds = ticks_until_next_day(Tick::from_ticks(save.tick)) * 60;
 
     let unread = save.notifications.iter().filter(|n| !n.read).count();
@@ -2500,6 +2699,17 @@ fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
             skill_points,
             reputation: save.character.reputation,
             loyalty_bps: save.character.loyalty_bps,
+            heat: save.character.heat,
+            wanted_level: wanted,
+            jailed: save.character.jail_until_tick > save.tick,
+            jail_remaining_display: if save.character.jail_until_tick > save.tick {
+                Some(format!(
+                    "{} left",
+                    format_duration((save.character.jail_until_tick - save.tick) * 60)
+                ))
+            } else {
+                None
+            },
             home_district: home_district_name,
             attributes,
             profile_rows: profile_rows(save, &cash_display, respect, member_count),
@@ -2533,11 +2743,12 @@ fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
         },
         organization,
         businesses,
+        properties: properties.clone(),
         counts: CountsView {
             businesses: u32::try_from(yours.len()).unwrap_or(0),
-            properties: u32::try_from(save.properties.len()).unwrap_or(0),
-            crimes_done: 0,
-            arrests: 0,
+            properties: u32::try_from(properties.len()).unwrap_or(0),
+            crimes_done: save.crimes_done,
+            arrests: save.arrests,
         },
         territory,
         events,

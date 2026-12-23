@@ -11,6 +11,10 @@ import { CreateWorldPage } from "./CreateWorldPage";
 import { Dashboard } from "./Dashboard";
 import { DashboardTopNav } from "./DashboardTopNav";
 import { ResourceStrip } from "./ResourceStrip";
+import { useNotice } from "./useNotice";
+
+/** How often the live dashboard refreshes against the engine. */
+const REFRESH_MS = 5000;
 
 type Phase = "loading" | "ready" | "error";
 
@@ -21,8 +25,9 @@ export function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useNotice();
   const [attempt, setAttempt] = useState(0);
+  const ready = state?.kind === "ready";
 
   useEffect(() => {
     let cancelled = false;
@@ -48,13 +53,29 @@ export function DashboardPage() {
     };
   }, [attempt]);
 
+  // Live tick indicator: refresh the engine view every 5 seconds while the
+  // world is open. The engine advances ticks against the real clock.
   useEffect(() => {
-    if (!notice) {
+    if (!ready) {
       return;
     }
-    const timer = window.setTimeout(() => setNotice(null), 4500);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      dashboard()
+        .then((next) => {
+          if (!cancelled) {
+            setState(next);
+          }
+        })
+        .catch(() => {
+          // Keep the last good view; the next refresh tries again.
+        });
+    }, REFRESH_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [ready]);
 
   const retry = useCallback(() => {
     setState(null);
@@ -125,7 +146,7 @@ export function DashboardPage() {
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-void">
-      <DashboardTopNav view={state.dashboard} onNotice={setNotice} />
+      <DashboardTopNav view={state.dashboard} activeTab="home" onNotice={setNotice} />
       <ResourceStrip view={state.dashboard} onNotice={setNotice} />
       <Dashboard view={state.dashboard} load={state.load} onNotice={setNotice} />
       {notice ? (

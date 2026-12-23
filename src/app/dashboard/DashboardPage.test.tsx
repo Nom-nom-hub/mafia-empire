@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as ipc from "../../lib/ipc";
-import type { CreationOptions, DashboardState, DashboardView } from "../../lib/ipc";
+import type { DashboardState } from "../../lib/ipc";
 import { DashboardPage } from "./DashboardPage";
+import { creationOptions, dashboardView, loadInfo, readyState } from "./testFixtures";
 
 vi.mock("../../lib/ipc", () => ({
   dashboard: vi.fn(),
@@ -12,229 +14,12 @@ vi.mock("../../lib/ipc", () => ({
 
 const mocked = vi.mocked(ipc);
 
-function creationOptions(): CreationOptions {
-  const pairs: [string, string][] = [
-    ["strength", "Strength"],
-    ["agility", "Agility"],
-    ["endurance", "Endurance"],
-    ["intellect", "Intellect"],
-    ["cunning", "Cunning"],
-    ["charisma", "Charisma"],
-    ["connections", "Connections"],
-    ["nerve", "Nerve"],
-    ["streetwise", "Streetwise"],
-  ];
-  const attributes = pairs.map(([id, label]) => ({ id, label, description: `${label} description` }));
-  return {
-    worldName: "Vesper Bay",
-    cityName: "Vesper Bay",
-    attributeBudget: 45,
-    attributeMin: 1,
-    attributeMax: 100,
-    attributes,
-    backgrounds: [
-      {
-        id: "street_kid",
-        label: "Street Kid",
-        description: "Raised on the block.",
-        preset: attributes.map((attribute, index) => ({ attribute: attribute.id, value: index === 0 ? 6 : 5 })),
-      },
-    ],
-    portraits: [
-      { id: "boss", label: "The Boss" },
-      { id: "fixer", label: "The Fixer" },
-    ],
-    startingCashCents: 7_500_000,
-    startingCashDisplay: "$75,000.00",
-    startingTokens: 10,
-  };
-}
-
-function dashboardView(): DashboardView {
-  const attributes = ["Strength", "Agility", "Endurance", "Intellect", "Cunning", "Charisma", "Connections", "Nerve", "Streetwise"].map(
-    (label, index) => ({ id: label.toLowerCase(), label, value: index === 0 ? 6 : 5 }),
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={["/"]}>
+      <DashboardPage />
+    </MemoryRouter>,
   );
-  return {
-    world: {
-      id: "world-1",
-      name: "Vesper Bay",
-      mode: "solo",
-      cityId: "vesper_bay",
-      cityName: "Vesper Bay",
-      districtName: "Lantern Quarter",
-      tick: 29_966_581,
-      nowMs: 1_797_994_866_637,
-      day: 20_810,
-      week: 2_972,
-      season: 371,
-      seasonLabel: "Season 372",
-      nextTickSeconds: 53,
-      nextDaySeconds: 3_600,
-      weather: { code: "overcast", label: "Overcast", tempC: 24, display: "Overcast, 24°C" },
-    },
-    player: { id: "player-1", displayName: "Alex", role: "host" },
-    character: {
-      id: "char-1",
-      name: "Vito Moretti",
-      background: "street_kid",
-      backgroundLabel: "Street Kid",
-      portraitId: "boss",
-      rankId: "associate",
-      rankName: "Associate",
-      rankIndex: 1,
-      nextRankName: "Runner",
-      xp: 250,
-      xpForNextRank: 900,
-      level: 2,
-      xpForNextLevel: 400,
-      xpProgressBps: 5_000,
-      attributePoints: 1,
-      skillPoints: 1,
-      reputation: 0,
-      loyaltyBps: 6_000,
-      homeDistrict: "Lantern Quarter",
-      attributes,
-      profileRows: [
-        { key: "reputation", label: "Reputation", value: "0", icon: "star", accent: "gold" },
-        { key: "respect", label: "Respect", value: "10", icon: "shield", accent: "gold" },
-        { key: "money", label: "Money", value: "$25,000.00", icon: "dollar", accent: "cash" },
-        { key: "rank", label: "Rank", value: "Associate", icon: "crown", accent: "gold" },
-        { key: "crew", label: "Crew", value: "1 member", icon: "users", accent: "neutral" },
-      ],
-    },
-    resources: {
-      cashCents: 2_500_000,
-      cashDisplay: "$25,000.00",
-      cashPerHourCents: 9_767,
-      cashPerHourDisplay: "+$97.67/hr",
-      tokens: 10,
-      tokensDisplay: "10",
-      respect: 10,
-      respectDisplay: "10",
-      loyaltyBps: 6_000,
-      loyaltyDisplay: "60% Loyalty",
-    },
-    progression: {
-      title: "Empire Progression",
-      blurb: "Earned by playing. Never bought.",
-      tokens: 10,
-      tokensGoal: 100,
-      tokensDisplay: "10 / 100",
-      tokensProgressBps: 1_000,
-      xp: 250,
-      xpNextRank: 900,
-      xpDisplay: "250 / 400 XP",
-      xpProgressBps: 5_000,
-    },
-    organization: {
-      id: "org-player",
-      name: "Vito Moretti Family",
-      tag: "VMF",
-      memberCount: 1,
-      respect: 10,
-      leaderName: "Vito Moretti",
-      crestId: "lion",
-      homeDistrict: "Lantern Quarter",
-      members: [{ name: "Vito Moretti", rankName: "Leader", leader: true }],
-    },
-    businesses: [
-      {
-        id: "biz-corner-bar",
-        defId: "corner_bar",
-        name: "Corner Bar",
-        districtName: "Lantern Quarter",
-        ownerLabel: "Personal",
-        tier: 0,
-        status: "operating",
-        statusLabel: "Active",
-        active: true,
-        incomePerDayCents: 60_400,
-        incomePerDayDisplay: "$604.00/day",
-        incomePerHourDisplay: "+$25.17/hr",
-        purchaseDisplay: "$50,000.00",
-        thumbnailId: "corner_bar",
-      },
-    ],
-    counts: { businesses: 1, properties: 0, crimesDone: 0, arrests: 0 },
-    territory: {
-      shareBps: 2_500,
-      shareDisplay: "25.0%",
-      controlledDistricts: 1,
-      totalDistricts: 2,
-      summary: "Your crew controls 1 of 2 districts in Vesper Bay. Rival crews hold the rest.",
-      districts: [
-        {
-          id: "lantern_quarter",
-          name: "Lantern Quarter",
-          controlBps: 5_000,
-          controllerName: "Vito Moretti Family",
-          controlledByPlayer: true,
-        },
-        {
-          id: "harbor_row",
-          name: "Harbor Row",
-          controlBps: 6_500,
-          controllerName: "Vesper Dockers",
-          controlledByPlayer: false,
-        },
-      ],
-    },
-    events: [
-      {
-        id: 1,
-        defId: "port_strike",
-        title: "Port Strike",
-        description: "Dock workers walk out.",
-        scopeLabel: "City",
-        style: "crimson",
-        thumbnailId: "port_strike",
-        endsTick: 29_968_021,
-        endsInSeconds: 86_400,
-        endsInDisplay: "Ends in 1d 0h",
-        active: true,
-      },
-    ],
-    activity: [
-      {
-        id: 6,
-        kind: "event",
-        icon: "zap",
-        accent: "crimson",
-        title: "Port Strike started",
-        detail: "Dock workers walk out.",
-        atTick: 29_966_581,
-        timeLabel: "just now",
-      },
-    ],
-    stats: [
-      { key: "cash", label: "Cash", value: "$25,000.00", icon: "dollar", accent: "cash" },
-      { key: "territory", label: "Territory", value: "25.0% · 1 of 2", icon: "map", accent: "crimson" },
-    ],
-    chat: {
-      connected: false,
-      statusLabel: "Solo world",
-      message: "Chat needs a connected world.",
-      hint: "Host or join a multiplayer world to chat.",
-    },
-    notifications: {
-      unread: 1,
-      items: [{ id: "notification-1", kind: "world", title: "Welcome to Vesper Bay", read: false }],
-    },
-  };
-}
-
-function readyState(): DashboardState {
-  return {
-    kind: "ready",
-    dashboard: dashboardView(),
-    load: {
-      source: "main",
-      label: "Loaded from the main save.",
-      usedBackup: false,
-      backupName: null,
-      stateHash: "7c206062654563dd2d421c0ab3971bdc3735da7d66d26a0d5afb75f5d333aaa0",
-    },
-  };
 }
 
 describe("DashboardPage", () => {
@@ -242,9 +27,13 @@ describe("DashboardPage", () => {
     vi.resetAllMocks();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("renders the dashboard with real engine values and no fake numbers", async () => {
     mocked.dashboard.mockResolvedValue(readyState());
-    render(<DashboardPage />);
+    renderPage();
 
     expect(await screen.findByText("Vito Moretti Family")).toBeInTheDocument();
     expect(screen.getAllByText("$25,000.00").length).toBeGreaterThan(0);
@@ -262,19 +51,126 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Port Strike started")).toBeInTheDocument();
     expect(screen.getByText("Chat needs a connected world.", { selector: "p" })).toBeInTheDocument();
     expect(screen.getByText("Solo world")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start a Job" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByLabelText("World tick: next tick in 53 seconds")).toHaveTextContent(
+      "Next tick in 53s",
+    );
     expect(mocked.dashboard).toHaveBeenCalledTimes(1);
     expect(mocked.createSoloWorld).not.toHaveBeenCalled();
   });
 
-  it("answers quick action clicks with an honest notice instead of doing nothing", async () => {
-    mocked.dashboard.mockResolvedValue(readyState());
-    render(<DashboardPage />);
+  it("refreshes the dashboard every 5 seconds so the tick indicator moves", async () => {
+    vi.useFakeTimers();
+    const later = dashboardView({
+      world: { ...dashboardView().world, nextTickSeconds: 48, tick: 29_966_582 },
+    });
+    const second: DashboardState = { kind: "ready", dashboard: later, load: loadInfo() };
+    mocked.dashboard.mockResolvedValueOnce(readyState()).mockResolvedValueOnce(second);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Start a Job" }));
+    renderPage();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(screen.getByLabelText("World tick: next tick in 53 seconds")).toBeInTheDocument();
+    expect(mocked.dashboard).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(mocked.dashboard).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("World tick: next tick in 48 seconds")).toBeInTheDocument();
+  });
+
+  it("shows the 8 hour offline cap message when catch-up was capped", async () => {
+    const capped: DashboardState = {
+      kind: "ready",
+      dashboard: dashboardView(),
+      load: {
+        ...loadInfo(),
+        advancedTicks: 480,
+        offlineCapped: true,
+        skippedTicks: 720,
+        catchUpLabel:
+          "The world moved forward 480 ticks (8h 0m) and stopped at the 8 hour offline cap. 720 ticks passed on the wall clock and were skipped.",
+      },
+    };
+    mocked.dashboard.mockResolvedValue(capped);
+    renderPage();
+
+    expect(
+      await screen.findByText(/stopped at the 8 hour offline cap/),
+    ).toBeInTheDocument();
+  });
+
+  it("answers later-phase quick actions with an honest notice instead of doing nothing", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Recruit Member" }));
     const notice = await screen.findByRole("status");
     expect(notice).toHaveTextContent(/opens in a later phase/i);
+  });
+
+  it("wires Start a Job, Manage Business, the Crimes tab and business rows to their screens", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/crimes" element={<div>Crimes screen</div>} />
+          <Route path="/businesses" element={<div>Businesses screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start a Job" }));
+    expect(await screen.findByText("Crimes screen")).toBeInTheDocument();
+  });
+
+  it("opens Manage Business from the quick action", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/businesses" element={<div>Businesses screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Manage Business" }));
+    expect(await screen.findByText("Businesses screen")).toBeInTheDocument();
+  });
+
+  it("opens Manage Business from a business row", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/businesses" element={<div>Businesses screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /Corner Bar/ }));
+    expect(await screen.findByText("Businesses screen")).toBeInTheDocument();
+  });
+
+  it("opens Start a Job from the Crimes tab", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/crimes" element={<div>Crimes screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    fireEvent.click(within(nav).getByRole("button", { name: "Crimes" }));
+    expect(await screen.findByText("Crimes screen")).toBeInTheDocument();
   });
 
   it("shows plain load error text and retries", async () => {
@@ -285,7 +181,7 @@ describe("DashboardPage", () => {
         ),
       )
       .mockResolvedValueOnce(readyState());
-    render(<DashboardPage />);
+    renderPage();
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/We could not open your world/);
@@ -299,7 +195,7 @@ describe("DashboardPage", () => {
   it("creates the first world with the engine options and attribute budget", async () => {
     mocked.dashboard.mockResolvedValue({ kind: "needsWorld", creation: creationOptions() });
     mocked.createSoloWorld.mockResolvedValue(readyState());
-    render(<DashboardPage />);
+    renderPage();
 
     expect(await screen.findByRole("heading", { name: "Found your empire" })).toBeInTheDocument();
     expect(screen.getByText("Spent 46 / 45 · 1 over")).toBeInTheDocument();
@@ -336,7 +232,7 @@ describe("DashboardPage", () => {
     mocked.createSoloWorld.mockRejectedValue(
       new Error("this world already exists. Load it instead of creating a new one."),
     );
-    render(<DashboardPage />);
+    renderPage();
 
     fireEvent.change(await screen.findByLabelText("Your name (player)"), { target: { value: "Alex" } });
     fireEvent.change(screen.getByLabelText("Character name"), { target: { value: "Vito Moretti" } });

@@ -63,7 +63,7 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 - [x] D2 Full schema per `DATABASE_SCHEMA.md` with indexes and constraints. 2026-12-23, Linux VM (`migrations/world/0002_game.sql`; `tests/schema.rs`)
 - [x] D3 Ledger repository and balance cache with same-transaction updates. 2026-12-23, Linux VM (`repo::ledger`, `tests/ledger_repo.rs`: balanced postings, credit limits, rollback, idempotency, tamper detection)
 - [ ] D4 Ownership repositories (items, vehicles, businesses, properties) with version checks — done: CRUD repositories for items, vehicles, businesses, properties, districts, listings; open: optimistic version checks on every ownership change
-- [ ] D5 Snapshot encode/decode/compress/hash — done: `snapshots`/`snapshot_meta` tables, canonical JSON snapshot payload with BLAKE3 snapshot and state hash (`me-app::world::write_world`, tests in `crates/me-app/tests/world.rs`); open: compression and delta snapshots
+- [ ] D5 Snapshot encode/decode/compress/hash — done: `snapshots`/`snapshot_meta` tables, canonical JSON snapshot payload with BLAKE3 snapshot and state hash (`me-app::world::write_world`, tests in `crates/me-app/tests/world.rs`); payload version 3 with v2 upgrade and verified legacy hash; open: compression and delta snapshots
 - [ ] D6 Integrity check command (schema, hash, ledger, references, chain) — done: `WorldStore::integrity_check` checks SQLite, schema version, foreign keys, ledger conservation/balances and save checksums; open: content hash and commit chain checks (Phase 3+)
 - [x] D7 Backup rotation and restore with previous-DB safety copy. 2026-12-23, Linux VM (`tests/backup_restore.rs`: online backup, verifies, keeps 5, verified restore, `*.restore-backup.db`)
 - [x] D8 Migration tests from previous versions with fixtures. 2026-12-23, Linux VM (`tests/migration.rs`: v1 fixture with meta and save row migrates to v2 and keeps data)
@@ -74,7 +74,7 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 
 ## E. World simulation (`me-sim`)
 
-- [ ] E1 Tick pipeline with ordered phases and no interleaving
+- [x] E1 Tick pipeline with ordered phases and no interleaving. 2026-12-23, Linux VM (`me-app::tick`: per-tick event end, day-boundary income posting through the ledger, heat decay, cooldown expiry, jail release; `tests/tick_and_actions.rs`); open: AI org, police and politics phases
 - [ ] E2 AI organizations with real state, personalities, goals and memory
 - [ ] E3 AI economy actions: buy, build, staff, upgrade, sell
 - [ ] E4 AI territory and war actions, diplomacy, peace
@@ -91,8 +91,8 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 
 - [ ] F1 Session actor and command/query dispatch
 - [ ] F2 Solo world create/load/delete, character creation
-- [ ] F3 Crimes: catalogue query, preview, start, cancel, resolve, active ops
-- [ ] F4 Businesses and properties: buy, staff, upgrade, collect, sell, lease
+- [ ] F3 Crimes: catalogue query, preview, start, cancel, resolve, active ops — done: solo catalogue with rank/cooldown gates, preview data, start and immediate rules-engine resolve with ledger, heat, XP, jail and notification (`me-app::jobs`, `tests/tick_and_actions.rs`); open: cancel, timed active ops, discoveries, crew helpers
+- [ ] F4 Businesses and properties: buy, staff, upgrade, collect, sell, lease — done: daily income to holding accounts, status pill, Collect via ledger (`me-app::businesses`); open: buy, staff, upgrade, sell, lease
 - [ ] F5 Territory: map read model, invest, contest, defend, ally, negotiate, tax, policy
 - [ ] F6 Organizations: create, roster, ranks, treasury, upgrades, announcements, succession, recruitment
 - [ ] F7 Crew: hire pool, hire, train, dismiss, assign
@@ -104,11 +104,11 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 - [ ] F13 Police: wanted read model, cases, bribe, lawyer, bail, appeal, recovery
 - [ ] F14 Events, notifications, achievements, leaderboards, reports, records
 - [ ] F15 Social model: friends, blocks, profiles, org chat and DMs in Solo
-- [ ] F16 Time: background tick task, offline catch-up, rollback guard
+- [x] F16 Time: background tick task, offline catch-up, rollback guard. 2026-12-23, Linux VM (load-time catch-up with 8h cap and rollback guard in `me-app::tick`, 3h-offline == 3h-live test, 5s dashboard refresh in the UI); open: background tick task inside the Tauri shell
 - [ ] F17 DTOs with `ts-rs` bindings and `export_bindings` test
 - [ ] F18 Stable error codes for every rule and service error
 - [ ] F19 Read models per screen return complete data without client-side rules
-- [ ] F20 Service integration tests for every use case pass
+- [ ] F20 Service integration tests for every use case pass — done: world create/load/backup, tick/jobs/collect (`tests/world.rs`, `tests/tick_and_actions.rs`); open: later use cases
 
 ## G. Networking, discovery and replication (`me-net`)
 
@@ -174,13 +174,13 @@ primary action calls the engine, no hardcoded game data, smoke test passes,
 desktop check on Windows `[Win]`.
 
 ### Economy and character
-- [ ] J01 Dashboard — live screen built 2026-12-23 (`src/app/dashboard/`, wired to `get_dashboard`, screenshots at 1440×900 and 1280×800); open: secondary tabs and links open later-phase notices, Windows check
+- [ ] J01 Dashboard — live screen built 2026-12-23 (`src/app/dashboard/`, wired to `get_dashboard`, screenshots at 1440×900 and 1280×800; Phase 4 adds the live tick chip with a 5s refresh, the 8h cap banner and links to the jobs and business screens); open: secondary tabs and links open later-phase notices, Windows check
 - [x] J02 Character Creation. 2026-12-23, Linux VM + browser preview (name, portrait, background, 45-point attribute budget, engine-validated; `CreateWorldPage`, `crates/me-app/tests/world.rs`)
 - [ ] J03 Profile
 - [ ] J04 Inventory
 - [ ] J05 Skills
 - [ ] J06 Criminal Career
-- [ ] J07 Crime Catalogue
+- [x] J07 Crime Catalogue. 2026-12-23, Linux VM + browser preview (`JobsPage` at `/crimes`, `me-app::jobs`: real crime list with risk, payout range, requirements, locked reasons)
 - [ ] J08 Crime Details
 - [ ] J09 Active Ops
 - [ ] J10 Garage
@@ -189,8 +189,8 @@ desktop check on Windows `[Win]`.
 - [ ] J13 Financial History
 
 ### Empire and world
-- [ ] J14 Businesses
-- [ ] J15 Properties
+- [x] J14 Businesses. 2026-12-23, Linux VM + browser preview (`BusinessesPage` at `/businesses`, `me-app::businesses`: real income, status pill, Collect via ledger)
+- [ ] J15 Properties — partial: owned properties listed in the Manage Business screen with pending balance and Collect; starter world owns none and no seed property pays income
 - [ ] J16 City Map
 - [ ] J17 District
 - [ ] J18 Territory

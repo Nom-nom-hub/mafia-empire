@@ -41,12 +41,16 @@ export function engineBridge() {
             fail(res, 400, "The request body is not valid JSON.");
             return;
           }
-          const command =
-            payload.command === "dashboard"
-              ? "dashboard"
-              : payload.command === "create_world"
-                ? "create-world"
-                : null;
+          const commands = {
+            dashboard: { cli: "dashboard", needsRequest: false },
+            create_world: { cli: "create-world", needsRequest: true },
+            jobs: { cli: "jobs", needsRequest: false },
+            start_job: { cli: "start-job", needsRequest: true },
+            businesses: { cli: "businesses", needsRequest: false },
+            collect_income: { cli: "collect-income", needsRequest: true },
+          };
+          const entry = commands[payload.command];
+          const command = entry ? entry.cli : null;
           if (!command) {
             fail(res, 400, "Unknown engine command.");
             return;
@@ -58,7 +62,7 @@ export function engineBridge() {
             return;
           }
           const args = ["ipc", command, "--data-dir", dataDir];
-          if (command === "create-world") {
+          if (entry.needsRequest) {
             args.push("--request", JSON.stringify(payload.request ?? {}));
           }
           const child = spawn(binary, args, { cwd: root });

@@ -2,7 +2,10 @@
 
 use std::path::PathBuf;
 
-use me_app::{AppInfo, CreateWorldRequest, DashboardState, SqliteProbe};
+use me_app::{
+    AppInfo, BusinessesScreen, CollectIncomeRequest, CollectResult, CreateWorldRequest,
+    DashboardState, JobRunView, JobsScreen, SqliteProbe, StartJobRequest,
+};
 use tauri::Manager;
 
 /// Version and contract numbers of the running build.
@@ -64,6 +67,68 @@ async fn create_world(
         .map_err(|error| error.to_string())
 }
 
+/// Start a Job screen: real catalogue, job log and world clock.
+#[tauri::command]
+async fn jobs(app: tauri::AppHandle) -> Result<JobsScreen, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::get_jobs_screen(&data_dir))
+        .await
+        .map_err(|error| format!("jobs task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Start one job through the engine and return the real outcome.
+#[tauri::command]
+async fn start_job(
+    app: tauri::AppHandle,
+    request: StartJobRequest,
+) -> Result<JobRunView, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::start_job(&data_dir, &request))
+        .await
+        .map_err(|error| format!("job task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Manage Business screen: owned businesses, properties and pending income.
+#[tauri::command]
+async fn businesses(app: tauri::AppHandle) -> Result<BusinessesScreen, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::get_businesses_screen(&data_dir))
+        .await
+        .map_err(|error| format!("businesses task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Collect pending income through the ledger.
+#[tauri::command]
+async fn collect_income(
+    app: tauri::AppHandle,
+    request: CollectIncomeRequest,
+) -> Result<CollectResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::collect_income(&data_dir, &request))
+        .await
+        .map_err(|error| format!("collect task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -71,7 +136,11 @@ fn main() {
             app_health,
             sqlite_proof,
             dashboard,
-            create_world
+            create_world,
+            jobs,
+            start_job,
+            businesses,
+            collect_income
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mafia Empire");

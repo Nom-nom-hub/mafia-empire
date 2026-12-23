@@ -1,18 +1,31 @@
 //! Application service for MAFIA EMPIRE.
 //!
-//! The Tauri shell calls only this crate. Phase 0 provides app information and
-//! the end-to-end SQLite proof: open a world database, apply the migration,
-//! write a versioned save, read it back and verify integrity.
+//! The Tauri shell calls only this crate. It owns the solo world lifecycle:
+//! save and load with backup fallback, the tick pipeline, the dashboard read
+//! model, the job catalogue and the business income actions.
 
+pub mod businesses;
+pub mod jobs;
+pub mod ledger_ops;
 pub mod proof;
+pub mod tick;
 pub mod world;
 
+pub use businesses::{
+    BusinessesScreen, CollectIncomeRequest, CollectNotice, CollectResult, collect_income,
+    get_businesses_screen,
+};
+pub use jobs::{
+    JobOutcomeView, JobRunView, JobsScreen, StartJobRequest, get_jobs_screen, start_job,
+};
+pub use ledger_ops::persist_world;
 pub use proof::{
     AppError, AppInfo, PROOF_SAVE_ID, PROOF_WORLD_ID, SqliteProbe, app_info, prove_sqlite,
 };
+pub use tick::{AdvanceInfo, OFFLINE_CAP_TICKS, advance_and_persist, advance_world};
 pub use world::{
     AttributeOption, AttributeValue, BackgroundOption, ChatView, CreateWorldRequest,
-    CreationOptions, DashboardState, DashboardView, LoadInfo, LoadedWorld, WorldError, WorldSave,
-    backup_dir, create_solo_world, creation_options, format_cents, get_dashboard, load_world,
-    world_path,
+    CreationOptions, DashboardState, DashboardView, JobLogSave, LoadInfo, LoadedWorld, WorldError,
+    WorldSave, backup_dir, create_solo_world, creation_options, format_cents, get_dashboard,
+    load_and_advance, load_world, world_path,
 };

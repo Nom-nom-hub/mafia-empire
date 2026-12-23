@@ -14,21 +14,24 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import type { DashboardView } from "../../lib/ipc";
+
+export type NavTabId = "home" | "crimes" | "businesses";
 
 interface NavTab {
   id: string;
   label: string;
   icon: LucideIcon;
-  active?: boolean;
+  route?: string;
 }
 
 const NAV_TABS: NavTab[] = [
-  { id: "home", label: "Home", icon: Home, active: true },
+  { id: "home", label: "Home", icon: Home, route: "/" },
   { id: "empire", label: "My Empire", icon: Building2 },
-  { id: "crimes", label: "Crimes", icon: Crosshair },
-  { id: "businesses", label: "Businesses", icon: Briefcase },
+  { id: "crimes", label: "Crimes", icon: Crosshair, route: "/crimes" },
+  { id: "businesses", label: "Businesses", icon: Briefcase, route: "/businesses" },
   { id: "territory", label: "Territory", icon: MapPin },
   { id: "crew", label: "Crew", icon: Users },
   { id: "wars", label: "Wars", icon: Swords },
@@ -36,15 +39,17 @@ const NAV_TABS: NavTab[] = [
   { id: "more", label: "More", icon: MoreHorizontal },
 ];
 
-const NOT_YET = "This screen arrives in Phase 5";
+const NOT_YET = "This screen arrives in a later phase";
 
 export interface DashboardTopNavProps {
   view: DashboardView;
+  activeTab: NavTabId;
   onNotice: (message: string) => void;
 }
 
-/** Top navigation filled with live player data. */
-export function DashboardTopNav({ view, onNotice }: DashboardTopNavProps) {
+/** Top navigation filled with live player data. Built screens navigate; the rest say so. */
+export function DashboardTopNav({ view, activeTab, onNotice }: DashboardTopNavProps) {
+  const navigate = useNavigate();
   const [bellOpen, setBellOpen] = useState(false);
   const unread = view.notifications.unread;
   const portrait = `/assets/portrait-${view.character.portraitId}.jpg`;
@@ -64,27 +69,34 @@ export function DashboardTopNav({ view, onNotice }: DashboardTopNavProps) {
       </div>
 
       <nav aria-label="Main" className="flex min-w-0 flex-1 items-stretch overflow-hidden">
-        {NAV_TABS.map(({ id, label, icon: Icon, active }) => (
-          <button
-            key={id}
-            type="button"
-            aria-current={active ? "page" : undefined}
-            title={active ? "Dashboard" : `${label}: ${NOT_YET}`}
-            onClick={() => {
-              if (!active) {
-                onNotice(`${label} opens in a later phase. That screen is not built yet.`);
+        {NAV_TABS.map(({ id, label, icon: Icon, route }) => {
+          const active = id === activeTab;
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-current={active ? "page" : undefined}
+              title={active ? label : route ? `Open ${label}` : `${label}: ${NOT_YET}`}
+              onClick={() => {
+                if (route) {
+                  if (!active) {
+                    navigate(route);
+                  }
+                } else {
+                  onNotice(`${label} opens in a later phase. That screen is not built yet.`);
+                }
+              }}
+              className={
+                active
+                  ? "relative flex w-[68px] shrink-0 flex-col items-center justify-center gap-1.5 border-b-[3px] border-crimson-bright text-ink [background:var(--grad-crimson)] 2xl:w-[78px]"
+                  : "flex w-[68px] shrink-0 flex-col items-center justify-center gap-1.5 text-ink-2 transition-colors duration-[110ms] hover:text-ink 2xl:w-[78px]"
               }
-            }}
-            className={
-              active
-                ? "relative flex w-[68px] shrink-0 flex-col items-center justify-center gap-1.5 border-b-[3px] border-crimson-bright text-ink [background:var(--grad-crimson)] 2xl:w-[78px]"
-                : "flex w-[68px] shrink-0 flex-col items-center justify-center gap-1.5 text-ink-2 transition-colors duration-[110ms] hover:text-ink 2xl:w-[78px]"
-            }
-          >
-            <Icon size={19} strokeWidth={1.75} aria-hidden />
-            <span className="text-[12px] font-medium leading-none 2xl:text-[13px]">{label}</span>
-          </button>
-        ))}
+            >
+              <Icon size={19} strokeWidth={1.75} aria-hidden />
+              <span className="text-[12px] font-medium leading-none 2xl:text-[13px]">{label}</span>
+            </button>
+          );
+        })}
       </nav>
 
       <div className="relative flex shrink-0 items-center gap-3 pr-4 2xl:gap-4">

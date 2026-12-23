@@ -30,6 +30,10 @@ export interface LoadInfo {
   usedBackup: boolean;
   backupName: string | null;
   stateHash: string;
+  advancedTicks: number;
+  offlineCapped: boolean;
+  skippedTicks: number;
+  catchUpLabel: string | null;
 }
 
 export interface AttributeOption {
@@ -137,6 +141,10 @@ export interface CharacterView {
   skillPoints: number;
   reputation: number;
   loyaltyBps: number;
+  heat: number;
+  wantedLevel: number;
+  jailed: boolean;
+  jailRemainingDisplay: string | null;
   homeDistrict: string;
   attributes: AttributeView[];
   profileRows: StatView[];
@@ -201,6 +209,25 @@ export interface BusinessView {
   incomePerHourDisplay: string;
   purchaseDisplay: string;
   thumbnailId: string;
+  pendingCents: number;
+  pendingDisplay: string;
+  canCollect: boolean;
+}
+
+export interface PropertyView {
+  id: string;
+  defId: string;
+  name: string;
+  description: string;
+  districtName: string;
+  ownerLabel: string;
+  statusLabel: string;
+  incomePerDayCents: number;
+  incomePerDayDisplay: string;
+  pendingCents: number;
+  pendingDisplay: string;
+  canCollect: boolean;
+  purchaseDisplay: string;
 }
 
 export interface TerritoryView {
@@ -266,6 +293,7 @@ export interface DashboardView {
   progression: ProgressionView;
   organization: OrganizationView | null;
   businesses: BusinessView[];
+  properties: PropertyView[];
   counts: { businesses: number; properties: number; crimesDone: number; arrests: number };
   territory: TerritoryView;
   events: EventView[];
@@ -279,6 +307,201 @@ export interface DashboardView {
 export type DashboardState =
   | { kind: "needsWorld"; creation: CreationOptions }
   | { kind: "ready"; dashboard: DashboardView; load: LoadInfo };
+
+/* ------------------------------------------------------- Start a Job DTOs */
+
+export interface DistrictOptionView {
+  id: string;
+  name: string;
+  selected: boolean;
+}
+
+export interface RequirementView {
+  key: string;
+  label: string;
+  met: boolean;
+}
+
+export interface JobView {
+  defId: string;
+  name: string;
+  description: string;
+  categoryLabel: string;
+  tier: number;
+  tierLabel: string;
+  primaryAttributeLabel: string;
+  difficulty: number;
+  successChanceBps: number;
+  successDisplay: string;
+  arrestRiskBps: number;
+  riskLabel: string;
+  riskLevel: string;
+  payoutMinDisplay: string;
+  payoutMaxDisplay: string;
+  payoutRangeDisplay: string;
+  costCents: number;
+  costDisplay: string | null;
+  heatGain: number;
+  xpReward: number;
+  cooldownDisplay: string;
+  crewRequired: number;
+  districts: DistrictOptionView[];
+  requirements: RequirementView[];
+  available: boolean;
+  unavailableReason: string | null;
+}
+
+export interface JobLogView {
+  id: number;
+  crimeId: string;
+  title: string;
+  success: boolean;
+  arrested: boolean;
+  head: string;
+  cashDeltaDisplay: string;
+  timeLabel: string;
+}
+
+export interface JobsView {
+  jobs: JobView[];
+  availableCount: number;
+  lockedCount: number;
+  summary: string;
+  recent: JobLogView[];
+  jailNotice: string | null;
+  cashDisplay: string;
+  heat: number;
+  wantedLevel: number;
+}
+
+/** Mirrors `me_app::jobs::JobsScreen`. */
+export type JobsScreen =
+  | { kind: "needsWorld" }
+  | { kind: "ready"; dashboard: DashboardView; load: LoadInfo; jobs: JobsView };
+
+export interface StartJobRequest {
+  crimeId: string;
+  districtId?: string | null;
+}
+
+export interface JobOutcomeView {
+  crimeId: string;
+  title: string;
+  districtName: string;
+  success: boolean;
+  arrested: boolean;
+  result: "success" | "failed" | "arrested";
+  headline: string;
+  detail: string;
+  cashDeltaCents: number;
+  cashDeltaDisplay: string;
+  cashBeforeDisplay: string;
+  cashAfterDisplay: string;
+  rewardCents: number;
+  costCents: number;
+  ledgerTxId: string | null;
+  ledgerMemo: string | null;
+  roll: number;
+  chanceBps: number;
+  heatAdded: number;
+  heatAfter: number;
+  wantedLevelAfter: number;
+  xpGained: number;
+  xpAfter: number;
+  rankAfter: string;
+  rankUp: string | null;
+  jailedUntilTick: number | null;
+  jailDisplay: string | null;
+  notificationTitle: string | null;
+  stateHash: string;
+}
+
+export interface JobRunView {
+  outcome: JobOutcomeView;
+  dashboard: DashboardView;
+  load: LoadInfo;
+  jobs: JobsView;
+}
+
+/* -------------------------------------------------- Manage Business DTOs */
+
+export interface BusinessManageView {
+  id: string;
+  defId: string;
+  name: string;
+  description: string;
+  districtName: string;
+  ownerLabel: string;
+  tier: number;
+  status: string;
+  statusLabel: string;
+  active: boolean;
+  thumbnailId: string;
+  incomePerDayCents: number;
+  incomePerDayDisplay: string;
+  incomePerHourDisplay: string;
+  purchaseDisplay: string;
+  pendingCents: number;
+  pendingDisplay: string;
+  canCollect: boolean;
+  collectLabel: string;
+  destinationLabel: string;
+  nextIncomeDisplay: string;
+}
+
+export interface PropertyManageView {
+  id: string;
+  defId: string;
+  name: string;
+  description: string;
+  districtName: string;
+  ownerLabel: string;
+  statusLabel: string;
+  incomePerDayCents: number;
+  incomePerDayDisplay: string;
+  pendingCents: number;
+  pendingDisplay: string;
+  canCollect: boolean;
+  collectLabel: string;
+  destinationLabel: string;
+  purchaseDisplay: string;
+}
+
+/** Mirrors `me_app::businesses::BusinessesScreen`. */
+export type BusinessesScreen =
+  | { kind: "needsWorld" }
+  | {
+      kind: "ready";
+      dashboard: DashboardView;
+      load: LoadInfo;
+      businesses: BusinessManageView[];
+      properties: PropertyManageView[];
+      summary: string;
+      totalPendingDisplay: string;
+    };
+
+export interface CollectIncomeRequest {
+  targetKind: "business" | "property";
+  targetId: string;
+}
+
+export interface CollectNotice {
+  targetId: string;
+  targetName: string;
+  title: string;
+  message: string;
+  collectedCents: number;
+  collectedDisplay: string;
+  destinationLabel: string;
+  ledgerTxId: string;
+  ledgerMemo: string;
+  stateHash: string;
+}
+
+export interface CollectResult {
+  notice: CollectNotice;
+  screen: BusinessesScreen;
+}
 
 export class IpcUnavailableError extends Error {
   constructor() {
@@ -302,9 +525,17 @@ function call<T>(command: string): Promise<T> {
 }
 
 /** Development-only bridge: the Vite dev server runs the real engine binary. */
+type EngineCommand =
+  | "dashboard"
+  | "create_world"
+  | "jobs"
+  | "start_job"
+  | "businesses"
+  | "collect_income";
+
 interface EngineBridgePayload {
-  command: "dashboard" | "create_world";
-  request?: CreateWorldRequest;
+  command: EngineCommand;
+  request?: CreateWorldRequest | StartJobRequest | CollectIncomeRequest;
 }
 
 async function bridge<T>(payload: EngineBridgePayload): Promise<T> {
@@ -341,6 +572,38 @@ export function createSoloWorld(request: CreateWorldRequest): Promise<DashboardS
     return invoke<DashboardState>("create_world", { request });
   }
   return bridge<DashboardState>({ command: "create_world", request });
+}
+
+/** Start a Job screen: real catalogue, job log and the fresh dashboard. */
+export function jobs(): Promise<JobsScreen> {
+  if (isTauriRuntime()) {
+    return call<JobsScreen>("jobs");
+  }
+  return bridge<JobsScreen>({ command: "jobs" });
+}
+
+/** Start one job through the engine and return the real outcome. */
+export function startJob(request: StartJobRequest): Promise<JobRunView> {
+  if (isTauriRuntime()) {
+    return invoke<JobRunView>("start_job", { request });
+  }
+  return bridge<JobRunView>({ command: "start_job", request });
+}
+
+/** Manage Business screen: owned businesses, properties and pending income. */
+export function businesses(): Promise<BusinessesScreen> {
+  if (isTauriRuntime()) {
+    return call<BusinessesScreen>("businesses");
+  }
+  return bridge<BusinessesScreen>({ command: "businesses" });
+}
+
+/** Collect pending income through the ledger. */
+export function collectIncome(request: CollectIncomeRequest): Promise<CollectResult> {
+  if (isTauriRuntime()) {
+    return invoke<CollectResult>("collect_income", { request });
+  }
+  return bridge<CollectResult>({ command: "collect_income", request });
 }
 
 /** Version and contract numbers of the running build. */

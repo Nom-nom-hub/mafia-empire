@@ -7,7 +7,7 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
-## Current status: Phase 1 rules, Phase 2 storage and the live dashboard done
+## Current status: Phase 1 rules, Phase 2 storage, Phase 3 dashboard and Phase 4 tick + jobs + businesses done
 
 Phase 0 delivered the documents, the six-crate workspace, the SQLite storage
 proof, the Tauri 2 shell and the React front end (commit `8050077`).
@@ -66,7 +66,7 @@ Phase 2 storage (`me-store`) is in place:
   detection, backup rotation, restore and damaged-save handling, and that two
   database files stay fully independent.
 
-Phase 3 (current stage) adds the solo world pipeline and the first real screen:
+Phase 3 adds the solo world pipeline and the first real screen:
 
 - Save/load pipeline (`crates/me-app/src/world.rs`): the live state is one
   canonical `WorldSave` (JSON payload of the versioned save `current`, schema
@@ -108,16 +108,62 @@ Phase 3 (current stage) adds the solo world pipeline and the first real screen:
   VM because GTK/glib-2.0 and WebKitGTK are missing; the screen was checked
   in the browser preview only.
 
+Phase 4 adds the tick pipeline and the first two real actions:
+
+- Tick pipeline (`crates/me-app/src/tick.rs`): every load catches the world up
+  from its saved tick to the real clock, one 60s tick at a time, with the 8h
+  offline cap (480 ticks). Per tick it applies: event end (`ends_tick <= tick`,
+  removed with an activity entry), daily business income at each day boundary
+  (posted through the ledger from `source:income` into a per-business holding
+  account, plus a `business_ledger_daily` row), heat decay, cooldown expiry and
+  jail release (activity and notification). The new tick and state hash are
+  saved after the catch-up; a rollback guard leaves the save untouched. The
+  load info reports advanced ticks, skipped ticks, the cap and a plain label
+  ("... stopped at the 8 hour offline cap ..."). Tests prove 3h offline equals
+  3h live (same save and hash across a midnight, event end, cooldown and jail
+  release) and that the cap stops at 480 and the second call is a no-op.
+- Save payload is now version 3 (job counter, cooldown map, job log, crime /
+  failure / arrest counters, appended at the end of `WorldSave`); version 2
+  saves still load, upgrade in place and keep their verified hash.
+- Start a Job (`crates/me-app/src/jobs.rs`, `/crimes`): real crime catalogue
+  from the content pack with district choices, risk from the rules engine, real
+  payout range (heat-penalised), requirements, rank/cooldown gates; locked jobs
+  are shown muted with the reason and no start button. Starting a job resolves
+  it through the rules engine (rank, cooldown, seeded attempt roll, reward
+  roll, arrest roll, jail term) and shows the outcome: success or arrest, the
+  ledger posting, heat, XP, wallet change, jail term and a notification.
+- Manage Business (`crates/me-app/src/businesses.rs`, `/businesses`): the
+  player's businesses with real daily income, status pill, pending balance
+  in the holding account and a Collect button that posts the pending income to
+  the wallet (personal) or crew treasury (crew-owned) through the ledger.
+  Owned properties are listed the same way (empty in the starter world; the
+  income path exists but no seed property pays income). A collect on an empty
+  balance returns a plain message and moves nothing.
+- Dashboard: the Home tab shows a live tick chip ("Next tick in Ns") and the
+  dashboard call refreshes every 5s; the cap banner appears after a capped
+  catch-up; Start a Job, Manage Business, the business rows and the Crimes and
+  Businesses tabs open the new screens.
+- Honest limits: jobs resolve at once (no timed active operations), skills and
+  crew helpers are not built (so Dock Shakedown and Wire Transfer Scam are
+  locked and only Pickpocket can be started), property income is not reachable
+  in the starter world, and the tick pipeline covers solo systems only (no AI
+  orgs, police investigation or politics simulation yet). The Tauri shell was
+  not compiled on this Linux VM; screens were checked in the browser preview.
+  Screenshots (not committed, under `out/`): `dash-1440.png`, `dash-1280.png`,
+  `jobs-1440.png`, `jobs-1280.png`, `jobs-outcome-success-1440.png`,
+  `businesses-1440.png`, `businesses-1280.png`,
+  `businesses-collected-1440.png`, `businesses-capped-1440.png`.
+
 | Check | Result on 2026-12-23 (Linux cloud workspace) |
 | --- | --- |
 | `cargo fmt --all --check` | Pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| `cargo test --workspace` | Pass: 255 tests (me-core 154, me-content 40, me-store 31, me-net 9, me-sim 9, me-app 12) |
+| `cargo test --workspace` | Pass: 263 tests (me-core 154, me-content 40, me-store 31, me-net 9, me-sim 9, me-app 20, incl. 8 new tick/job/business tests) |
 | `me-simctl prove` | Pass: schema version 2, save round-trip and integrity OK |
 | `me-simctl run-script --seed 7` | Pass: 43,200 ticks, hash `d4ab7a23...c88f2`, ledger total 0, stable on rerun |
 | `npm run typecheck` (tsc strict) | Pass |
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
-| `npm run test` (Vitest) | Pass: 15 tests (dashboard 5, system 3, format 5, ipc 2) |
+| `npm run test` (Vitest) | Pass: 30 tests in 6 files (dashboard 11, jobs 5, businesses 4, system 3, format 5, ipc 2) |
 | `npm run build` (Vite production) | Pass |
 | Windows CI run, Windows installer, Tauri window | Not run: the workflow waits for the first push to `main`; the Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing) |
 

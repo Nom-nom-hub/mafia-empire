@@ -14,6 +14,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 import type { DashboardView, LoadInfo } from "../../lib/ipc";
 import { accentClass, Glyph, WeatherGlyph } from "./icons";
@@ -29,12 +30,14 @@ function SectionTitle({
   iconClass,
   title,
   action,
+  actionTitle,
   onAction,
 }: {
   icon?: LucideIcon;
   iconClass?: string;
   title: string;
   action?: string;
+  actionTitle?: string;
   onAction?: () => void;
 }) {
   return (
@@ -45,7 +48,7 @@ function SectionTitle({
         <button
           type="button"
           className="link-gold ml-auto"
-          title={`${title}: this screen arrives in Phase 5`}
+          title={actionTitle ?? `${title}: open ${action}`}
           onClick={onAction}
         >
           {action} →
@@ -58,14 +61,15 @@ function SectionTitle({
 /* ------------------------------------------------------------------ left */
 
 function LeftColumn({ view, onNotice }: DashboardProps) {
+  const navigate = useNavigate();
   const { character, progression } = view;
   const portrait = `/assets/portrait-${character.portraitId}.jpg`;
   const progressPct = Math.min(100, Math.max(0, character.xpProgressBps / 100));
   const tokenPct = Math.min(100, Math.max(0, progression.tokensProgressBps / 100));
 
-  const quickActions: { label: string; icon: LucideIcon; primary?: boolean }[] = [
-    { label: "Start a Job", icon: Crosshair, primary: true },
-    { label: "Manage Business", icon: Building2 },
+  const quickActions: { label: string; icon: LucideIcon; primary?: boolean; route?: string }[] = [
+    { label: "Start a Job", icon: Crosshair, primary: true, route: "/crimes" },
+    { label: "Manage Business", icon: Building2, route: "/businesses" },
     { label: "Recruit Member", icon: UserPlus },
     { label: "View Territory", icon: MapPin },
     { label: "Claim Rewards", icon: Trophy },
@@ -140,12 +144,15 @@ function LeftColumn({ view, onNotice }: DashboardProps) {
           Quick Actions
         </h2>
         <div className="flex flex-col gap-1.5">
-          {quickActions.map(({ label, icon: Icon, primary }) => (
+          {quickActions.map(({ label, icon: Icon, primary, route }) => (
             <button
               key={label}
               type="button"
+              title={route ? `Open ${label}` : `${label}: this action arrives in a later phase`}
               onClick={() =>
-                onNotice(`${label} opens in a later phase. The engine for that action is not built yet.`)
+                route
+                  ? navigate(route)
+                  : onNotice(`${label} opens in a later phase. The engine for that action is not built yet.`)
               }
               className={
                 primary
@@ -203,6 +210,7 @@ function LeftColumn({ view, onNotice }: DashboardProps) {
 /* ---------------------------------------------------------------- centre */
 
 function CenterColumn({ view, load, onNotice }: DashboardProps) {
+  const navigate = useNavigate();
   const { world, territory, organization, businesses, counts } = view;
 
   return (
@@ -214,6 +222,16 @@ function CenterColumn({ view, load, onNotice }: DashboardProps) {
         >
           <Shield size={15} className="mt-0.5 shrink-0" aria-hidden />
           <span>{load.label}</span>
+        </div>
+      ) : null}
+
+      {load.offlineCapped && load.catchUpLabel ? (
+        <div
+          className="flex items-start gap-2 rounded-[6px] border border-gold-line bg-[rgba(210,165,72,0.10)] px-3 py-2 text-[12px] leading-[17px] text-gold-bright"
+          role="status"
+        >
+          <Clock size={15} className="mt-0.5 shrink-0" aria-hidden />
+          <span>{load.catchUpLabel}</span>
         </div>
       ) : null}
 
@@ -232,9 +250,14 @@ function CenterColumn({ view, load, onNotice }: DashboardProps) {
             {world.seasonLabel}
           </span>
           <span
-            className="tabular rounded-[999px] border border-line-strong bg-[rgba(8,8,10,0.6)] px-2.5 py-[3px] text-[11px] font-semibold leading-none text-ink-2"
-            title="Seconds of saved world time until the next world tick"
+            className="tabular inline-flex items-center gap-1.5 rounded-[999px] border border-line-strong bg-[rgba(8,8,10,0.6)] px-2.5 py-[3px] text-[11px] font-semibold leading-none text-ink-2"
+            title="The world runs on the real clock, one 60 second tick at a time. This screen refreshes every 5 seconds."
+            aria-label={`World tick: next tick in ${world.nextTickSeconds} seconds`}
           >
+            <span className="relative flex h-1.5 w-1.5" aria-hidden>
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cash opacity-60" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-cash" />
+            </span>
             Next tick in {world.nextTickSeconds}s
           </span>
         </div>
@@ -369,17 +392,21 @@ function CenterColumn({ view, load, onNotice }: DashboardProps) {
             icon={Building2}
             title="Your Businesses"
             action="View All"
-            onAction={() => onNotice("The business screen opens in a later phase.")}
+            actionTitle="Manage Business"
+            onAction={() => navigate("/businesses")}
           />
           {businesses.length === 0 ? (
             <p className="text-[12px] text-ink-2">You do not own a business yet.</p>
           ) : (
             <ul className="space-y-2">
               {businesses.map((business) => (
-                <li
-                  key={business.id}
-                  className="flex items-center gap-2.5 rounded-[5px] border border-line-subtle bg-inset/70 p-2"
-                >
+                <li key={business.id}>
+                  <button
+                    type="button"
+                    title={`Manage ${business.name}`}
+                    onClick={() => navigate("/businesses")}
+                    className="flex w-full items-center gap-2.5 rounded-[5px] border border-line-subtle bg-inset/70 p-2 text-left transition-colors duration-[110ms] hover:border-line-strong hover:bg-hover"
+                  >
                   <img
                     src={`/assets/business-${business.thumbnailId}.jpg`}
                     alt=""
@@ -401,7 +428,13 @@ function CenterColumn({ view, load, onNotice }: DashboardProps) {
                       {business.statusLabel}
                     </span>
                     <span className="tabular text-[12px] font-semibold text-cash">{business.incomePerHourDisplay}</span>
+                    {business.canCollect ? (
+                      <span className="tabular text-[10.5px] font-semibold text-gold" title="Waiting to collect">
+                        {business.pendingDisplay} to collect
+                      </span>
+                    ) : null}
                   </div>
+                  </button>
                 </li>
               ))}
             </ul>
