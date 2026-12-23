@@ -503,6 +503,185 @@ export interface CollectResult {
   screen: BusinessesScreen;
 }
 
+// ---------------------------------------------------------------------------
+// Crew: skills and helper roster
+// ---------------------------------------------------------------------------
+
+export interface SkillCardView {
+  id: string;
+  name: string;
+  description: string;
+  treeLabel: string;
+  rank: number;
+  maxRank: number;
+  rankPips: boolean[];
+  bonusPerRankDisplay: string;
+  bonusNowDisplay: string;
+  unlockRankLabel: string;
+  usedBy: string[];
+  nextRank: number | null;
+  trainCostDisplay: string | null;
+  canTrain: boolean;
+  trainLabel: string;
+  blockedReason: string | null;
+}
+
+export interface HelperDefView {
+  id: string;
+  role: string;
+  description: string;
+  skillName: string;
+  hireCostDisplay: string;
+  canHire: boolean;
+  hireLabel: string;
+  blockedReason: string | null;
+}
+
+export interface HelperView {
+  id: string;
+  name: string;
+  role: string;
+  skillId: string;
+  skillName: string;
+  skillRank: number;
+  maxRank: number;
+  rankPips: boolean[];
+  bonusDisplay: string;
+  trainingTicks: number;
+  trainingNeeded: number;
+  trainingProgressBps: number;
+  trainingDisplay: string;
+  assignedCrime: string | null;
+  assignedLabel: string | null;
+  nextRank: number | null;
+  trainCostDisplay: string | null;
+  canTrain: boolean;
+  trainLabel: string;
+  blockedReason: string | null;
+}
+
+export interface AssignmentOptionView {
+  crimeId: string;
+  name: string;
+  helpersNeeded: number;
+  helperSlots: number;
+  assignedCount: number;
+  assignedNames: string[];
+  openSlots: number;
+}
+
+export interface CrewView {
+  skills: SkillCardView[];
+  helpers: HelperView[];
+  recruit: HelperDefView[];
+  assignments: AssignmentOptionView[];
+  summary: string;
+  helperCount: number;
+  assignedCount: number;
+  walletDisplay: string;
+  trainNote: string;
+}
+
+/** Mirrors `me_app::crew::CrewScreen`. */
+export type CrewScreen =
+  | { kind: "needsWorld" }
+  | { kind: "ready"; dashboard: DashboardView; load: LoadInfo; crew: CrewView };
+
+export interface CrewNotice {
+  action: string;
+  title: string;
+  message: string;
+  amountDisplay: string | null;
+  ledgerTxId: string | null;
+  ledgerMemo: string | null;
+  stateHash: string;
+}
+
+export interface CrewActionResult {
+  notice: CrewNotice;
+  screen: CrewScreen;
+}
+
+export interface HireHelperRequest {
+  helperDefId: string;
+}
+
+export interface TrainSkillRequest {
+  skillId: string;
+}
+
+export interface TrainHelperRequest {
+  helperId: string;
+}
+
+export interface AssignHelperRequest {
+  helperId: string;
+  crimeId: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Properties: market, purchase and owned list
+// ---------------------------------------------------------------------------
+
+export interface PropertyListingView {
+  defId: string;
+  name: string;
+  description: string;
+  classLabel: string;
+  priceCents: number;
+  priceDisplay: string;
+  incomePerDayCents: number;
+  incomePerDayDisplay: string;
+  incomePerHourDisplay: string;
+  paysIncome: boolean;
+  districtTypesLabel: string;
+  districts: { id: string; name: string; selected: boolean }[];
+  requirements: RequirementView[];
+  available: boolean;
+  unavailableReason: string | null;
+  ownedCount: number;
+  buyLabel: string;
+}
+
+/** Mirrors `me_app::properties::PropertiesScreen`. */
+export type PropertiesScreen =
+  | { kind: "needsWorld" }
+  | {
+      kind: "ready";
+      dashboard: DashboardView;
+      load: LoadInfo;
+      market: PropertyListingView[];
+      owned: PropertyManageView[];
+      summary: string;
+      totalPendingDisplay: string;
+      marketSummary: string;
+    };
+
+export interface BuyPropertyRequest {
+  propertyDefId: string;
+  districtId?: string | null;
+}
+
+export interface PropertyPurchaseNotice {
+  propertyId: string;
+  defId: string;
+  name: string;
+  districtName: string;
+  title: string;
+  message: string;
+  priceCents: number;
+  priceDisplay: string;
+  incomePerDayDisplay: string;
+  ledgerTxId: string;
+  ledgerMemo: string;
+  stateHash: string;
+}
+
+export interface BuyPropertyResult {
+  notice: PropertyPurchaseNotice;
+  screen: PropertiesScreen;
+}
+
 export class IpcUnavailableError extends Error {
   constructor() {
     super(
@@ -531,11 +710,26 @@ type EngineCommand =
   | "jobs"
   | "start_job"
   | "businesses"
-  | "collect_income";
+  | "collect_income"
+  | "crew"
+  | "hire_helper"
+  | "train_skill"
+  | "train_helper"
+  | "assign_helper"
+  | "properties"
+  | "buy_property";
 
 interface EngineBridgePayload {
   command: EngineCommand;
-  request?: CreateWorldRequest | StartJobRequest | CollectIncomeRequest;
+  request?:
+    | CreateWorldRequest
+    | StartJobRequest
+    | CollectIncomeRequest
+    | HireHelperRequest
+    | TrainSkillRequest
+    | TrainHelperRequest
+    | AssignHelperRequest
+    | BuyPropertyRequest;
 }
 
 async function bridge<T>(payload: EngineBridgePayload): Promise<T> {
@@ -604,6 +798,62 @@ export function collectIncome(request: CollectIncomeRequest): Promise<CollectRes
     return invoke<CollectResult>("collect_income", { request });
   }
   return bridge<CollectResult>({ command: "collect_income", request });
+}
+
+/** Crew screen: helper roster, character skills and job assignments. */
+export function crew(): Promise<CrewScreen> {
+  if (isTauriRuntime()) {
+    return call<CrewScreen>("crew");
+  }
+  return bridge<CrewScreen>({ command: "crew" });
+}
+
+/** Hire one helper through the ledger. */
+export function hireHelper(request: HireHelperRequest): Promise<CrewActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<CrewActionResult>("hire_helper", { request });
+  }
+  return bridge<CrewActionResult>({ command: "hire_helper", request });
+}
+
+/** Train one rank of a character skill through the ledger. */
+export function trainSkill(request: TrainSkillRequest): Promise<CrewActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<CrewActionResult>("train_skill", { request });
+  }
+  return bridge<CrewActionResult>({ command: "train_skill", request });
+}
+
+/** Train one helper skill rank at once through the ledger. */
+export function trainHelper(request: TrainHelperRequest): Promise<CrewActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<CrewActionResult>("train_helper", { request });
+  }
+  return bridge<CrewActionResult>({ command: "train_helper", request });
+}
+
+/** Assign a helper to a job, or take the helper off the job. */
+export function assignHelper(request: AssignHelperRequest): Promise<CrewActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<CrewActionResult>("assign_helper", { request });
+  }
+  return bridge<CrewActionResult>({ command: "assign_helper", request });
+}
+
+/** Properties screen: the property market, owned properties and pending income. */
+export function properties(): Promise<PropertiesScreen> {
+  if (isTauriRuntime()) {
+    return call<PropertiesScreen>("properties");
+  }
+  return bridge<PropertiesScreen>({ command: "properties" });
+}
+
+/** Buy one property through the ledger. */
+export function buyProperty(request: BuyPropertyRequest): Promise<BuyPropertyResult> {
+  if (isTauriRuntime()) {
+    return invoke<BuyPropertyResult>("buy_property", { request });
+  }
+  return bridge<BuyPropertyResult>({ command: "buy_property", request });
 }
 
 /** Version and contract numbers of the running build. */

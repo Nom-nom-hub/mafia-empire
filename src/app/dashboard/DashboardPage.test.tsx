@@ -173,6 +173,39 @@ describe("DashboardPage", () => {
     expect(await screen.findByText("Crimes screen")).toBeInTheDocument();
   });
 
+  it("opens Properties and Crew from the top nav", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/properties" element={<div>Properties screen</div>} />
+          <Route path="/crew" element={<div>Crew screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    fireEvent.click(within(nav).getByRole("button", { name: "Properties" }));
+    expect(await screen.findByText("Properties screen")).toBeInTheDocument();
+  });
+
+  it("opens Crew from the top nav", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/crew" element={<div>Crew screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    fireEvent.click(within(nav).getByRole("button", { name: "Crew" }));
+    expect(await screen.findByText("Crew screen")).toBeInTheDocument();
+  });
+
   it("shows plain load error text and retries", async () => {
     mocked.dashboard
       .mockRejectedValueOnce(

@@ -55,7 +55,7 @@ use crate::tick::{AdvanceInfo, advance_with_conn};
 /// Save id of the live world state inside the world database.
 pub const WORLD_SAVE_ID: &str = "current";
 /// Payload shape version of `WorldSave`.
-pub const WORLD_PAYLOAD_VERSION: u32 = 3;
+pub const WORLD_PAYLOAD_VERSION: u32 = 4;
 /// Oldest payload shape this build can still open (upgraded on load).
 pub const MIN_WORLD_PAYLOAD_VERSION: u32 = 2;
 /// Starting wallet stake, in cents ($75,000.00). The starter front is bought
@@ -76,11 +76,11 @@ pub const CREW_FOUNDING_CENTS: i64 = 4_000_000;
 /// Starting XP so a new character is a made Associate of their own crew.
 pub const STARTING_XP: u64 = 250;
 
-const CITY_ID: &str = "vesper_bay";
-const HOME_DISTRICT: &str = "lantern_quarter";
+pub(crate) const CITY_ID: &str = "vesper_bay";
+pub(crate) const HOME_DISTRICT: &str = "lantern_quarter";
 const RIVAL_DISTRICT: &str = "harbor_row";
 const WALLET_SOURCE: &str = "source:mint";
-const CITY_ACCOUNT: &str = "city:vesper_bay";
+pub(crate) const CITY_ACCOUNT: &str = "city:vesper_bay";
 
 /// Portrait ids the engine accepts for a new character.
 pub const PORTRAITS: [(&str, &str); 4] = [
@@ -220,6 +220,34 @@ pub struct WorldSave {
     /// Times the police jailed the character after a failed job.
     #[serde(default)]
     pub arrests: u32,
+    /// Skill id -> rank (1..=max rank); a missing id is untrained.
+    #[serde(default)]
+    pub skills: BTreeMap<String, u8>,
+    /// Hired crew helpers, oldest first.
+    #[serde(default)]
+    pub helpers: Vec<HelperSave>,
+    /// Counter for helper ids and names.
+    #[serde(default)]
+    pub helper_counter: u64,
+    /// Counter for bought property ids.
+    #[serde(default)]
+    pub property_counter: u64,
+}
+
+/// One hired crew helper. Skill rank trains over time (tick pipeline) or with
+/// pay (`train_helper`). `assigned_crime` names the job the helper works on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HelperSave {
+    pub id: String,
+    pub def_id: String,
+    pub name: String,
+    pub role: String,
+    pub skill_id: String,
+    pub skill_rank: u8,
+    pub training_ticks: u32,
+    pub assigned_crime: Option<String>,
+    pub hired_tick: u64,
 }
 
 /// One finished job attempt, kept for the job log on screen.
@@ -1781,6 +1809,10 @@ fn create_solo_world_inner(
             crimes_done: 0,
             crimes_failed: 0,
             arrests: 0,
+            skills: BTreeMap::new(),
+            helpers: Vec::new(),
+            helper_counter: 0,
+            property_counter: 0,
         };
 
         let _hash = write_world(&store, &save, conn)?;
@@ -2092,6 +2124,17 @@ pub struct LoadedWorld {
     pub load: LoadInfo,
 }
 
+/// JSON field that starts the fields added after the given older payload
+/// shape. Older shapes are the same bytes with everything from this marker on
+/// removed (plus the closing brace).
+pub(crate) fn legacy_strip_marker(payload_version: u32) -> Option<&'static str> {
+    match payload_version {
+        2 => Some(",\"jobCounter\":"),
+        3 => Some(",\"skills\":"),
+        _ => None,
+    }
+}
+
 fn parse_saved_world(
     envelope: &SaveEnvelope,
     expected_hash: Option<&str>,
@@ -2115,7 +2158,8 @@ fn parse_saved_world(
         let bytes = serde_json::to_vec(&save)?;
         let text =
             String::from_utf8(bytes).map_err(|error| WorldError::Content(error.to_string()))?;
-        let marker = ",\"jobCounter\":";
+        let marker = legacy_strip_marker(save.payload_version)
+            .ok_or_else(|| WorldError::Content("legacy save shape not found".to_owned()))?;
         let index = text
             .find(marker)
             .ok_or_else(|| WorldError::Content("legacy save shape not found".to_owned()))?;

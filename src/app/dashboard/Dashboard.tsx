@@ -440,7 +440,8 @@ function CenterColumn({ view, load, onNotice }: DashboardProps) {
             </ul>
           )}
           <p className="mt-2 text-[11px] leading-[15px] text-ink-3">
-            {counts.businesses} owned · {counts.properties} properties · {counts.crimesDone} crimes done
+            {counts.businesses} owned · {counts.properties} {counts.properties === 1 ? "property" : "properties"} ·{" "}
+            {counts.crimesDone} {counts.crimesDone === 1 ? "crime" : "crimes"} done
           </p>
         </section>
       </div>

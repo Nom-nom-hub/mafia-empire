@@ -3,8 +3,10 @@
 use std::path::PathBuf;
 
 use me_app::{
-    AppInfo, BusinessesScreen, CollectIncomeRequest, CollectResult, CreateWorldRequest,
-    DashboardState, JobRunView, JobsScreen, SqliteProbe, StartJobRequest,
+    AppInfo, AssignHelperRequest, BusinessesScreen, BuyPropertyRequest, BuyPropertyResult,
+    CollectIncomeRequest, CollectResult, CreateWorldRequest, CrewActionResult, CrewScreen,
+    DashboardState, HireHelperRequest, JobRunView, JobsScreen, PropertiesScreen, SqliteProbe,
+    StartJobRequest, TrainHelperRequest, TrainSkillRequest,
 };
 use tauri::Manager;
 
@@ -129,6 +131,119 @@ async fn collect_income(
         .map_err(|error| error.to_string())
 }
 
+/// Crew screen: helper roster, character skills and assignments.
+#[tauri::command]
+async fn crew(app: tauri::AppHandle) -> Result<CrewScreen, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::get_crew_screen(&data_dir))
+        .await
+        .map_err(|error| format!("crew task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Hire one helper through the ledger.
+#[tauri::command]
+async fn hire_helper(
+    app: tauri::AppHandle,
+    request: HireHelperRequest,
+) -> Result<CrewActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::hire_helper(&data_dir, &request))
+        .await
+        .map_err(|error| format!("hire task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Train one character skill rank through the ledger.
+#[tauri::command]
+async fn train_skill(
+    app: tauri::AppHandle,
+    request: TrainSkillRequest,
+) -> Result<CrewActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::train_skill(&data_dir, &request))
+        .await
+        .map_err(|error| format!("skill task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Train one helper skill rank at once through the ledger.
+#[tauri::command]
+async fn train_helper(
+    app: tauri::AppHandle,
+    request: TrainHelperRequest,
+) -> Result<CrewActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::train_helper(&data_dir, &request))
+        .await
+        .map_err(|error| format!("helper training task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Assign a helper to a job, or take the helper off the job.
+#[tauri::command]
+async fn assign_helper(
+    app: tauri::AppHandle,
+    request: AssignHelperRequest,
+) -> Result<CrewActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::assign_helper(&data_dir, &request))
+        .await
+        .map_err(|error| format!("assign task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Properties screen: the property market and owned properties.
+#[tauri::command]
+async fn properties(app: tauri::AppHandle) -> Result<PropertiesScreen, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::get_properties_screen(&data_dir))
+        .await
+        .map_err(|error| format!("properties task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Buy one property through the ledger.
+#[tauri::command]
+async fn buy_property(
+    app: tauri::AppHandle,
+    request: BuyPropertyRequest,
+) -> Result<BuyPropertyResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::buy_property(&data_dir, &request))
+        .await
+        .map_err(|error| format!("property purchase task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -140,7 +255,14 @@ fn main() {
             jobs,
             start_job,
             businesses,
-            collect_income
+            collect_income,
+            crew,
+            hire_helper,
+            train_skill,
+            train_helper,
+            assign_helper,
+            properties,
+            buy_property
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mafia Empire");

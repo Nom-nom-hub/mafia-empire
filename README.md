@@ -7,7 +7,7 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
-## Current status: Phase 1 rules, Phase 2 storage, Phase 3 dashboard and Phase 4 tick + jobs + businesses done
+## Current status: Phases 0-4 done, plus Phase 5 crew helpers, skills and properties
 
 Phase 0 delivered the documents, the six-crate workspace, the SQLite storage
 proof, the Tauri 2 shell and the React front end (commit `8050077`).
@@ -154,18 +154,64 @@ Phase 4 adds the tick pipeline and the first two real actions:
   `businesses-1440.png`, `businesses-1280.png`,
   `businesses-collected-1440.png`, `businesses-capped-1440.png`.
 
+Phase 5 opens the second half of the game loop in a fresh world:
+
+- Crew helpers and skills (`crates/me-app/src/crew.rs`, `/crew`): two helper
+  types (Muscle with Intimidation, Lookout with Lockpicking). Hiring costs
+  money through the ledger and adds a crew member. A helper's skill rank
+  trains over time in the tick pipeline (+1 rank every 360 ticks / 6h of work)
+  or at once with pay through the ledger. A helper can be assigned to a job
+  that needs crew; assigned helpers count toward `min_crew` and add 1.5% crew
+  bonus per skill rank to the job's success chance. Character skills train by
+  paying through the ledger (rank cost $250 x rank); each rank adds 2.5% to
+  the success chance of jobs that use it (the `me-core::crime` formula).
+- Locked jobs say exactly what is missing and how to get it. Dock Shakedown
+  opens by training Intimidation rank 1 ($250), hiring a Muscle helper
+  ($1,500) and assigning them (rank Associate already held). Wire Transfer
+  Scam opens by reaching Runner rank (900 XP from jobs) with $500 upfront.
+  Tests prove both paths through real play and the real ledger.
+- Properties (`crates/me-app/src/properties.rs`, `/properties`): the market
+  lists the content pack properties with price, daily income, districts,
+  class and requirements (rank, district type, cash). The seed pack gains one
+  income property, Lantern Rentals ($12,000, $180/day, Nightlife/Residential/
+  Suburb, Associate). Buying posts the price from the wallet to the city
+  account through the ledger, records the property, and it appears on
+  Properties, on Manage Business and in the dashboard property count. Daily
+  income posts through the tick pipeline into the property holding account
+  and collects through the ledger the same way as a business. Locked
+  purchases return the same plain reason.
+- Save payload is now version 4 (skills, helpers, helper counter, property
+  counter, appended at the end); version 2 and 3 saves still load, upgrade
+  and keep their verified legacy hash.
+- New screens Crew and Properties use the same nav, resource strip, panels
+  and crimson/gold tokens. The top nav now has Properties (replacing the
+  placeholder My Empire tab) and Crew wired to the new screens. All numbers
+  and labels come from the engine.
+- Honest limits: only two helper types and two skills exist (the seed pack
+  content); helpers do not draw daily wages; skill content bonus is the
+  fixed rules-engine 2.5% per rank; the market has three properties, only one
+  is open in the starter city; property classes that need Residential or
+  Suburb districts cannot be bought until the content pack has such districts;
+  helper assignments are one job per helper. The Tauri shell was not compiled
+  on this Linux VM; screens were checked in the browser preview only.
+  Phase 5 screenshots (not committed, under `out/`): `crew-fresh-1440.png`,
+  `crew-fresh-1280.png`, `crew-after-1440.png`, `jobs-open-1440.png`,
+  `properties-fresh-1440.png`, `properties-fresh-1280.png`,
+  `properties-bought-1440.png`, `properties-bought-1280.png`,
+  `businesses-with-property-1440.png`.
+
 | Check | Result on 2026-12-23 (Linux cloud workspace) |
 | --- | --- |
 | `cargo fmt --all --check` | Pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| `cargo test --workspace` | Pass: 263 tests (me-core 154, me-content 40, me-store 31, me-net 9, me-sim 9, me-app 20, incl. 8 new tick/job/business tests) |
+| `cargo test --workspace` | Pass: 268 tests (me-core 154, me-content 40, me-store 31, me-net 9, me-sim 9, me-app 25, incl. 5 new crew/property tests) |
 | `me-simctl prove` | Pass: schema version 2, save round-trip and integrity OK |
 | `me-simctl run-script --seed 7` | Pass: 43,200 ticks, hash `d4ab7a23...c88f2`, ledger total 0, stable on rerun |
 | `npm run typecheck` (tsc strict) | Pass |
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
-| `npm run test` (Vitest) | Pass: 30 tests in 6 files (dashboard 11, jobs 5, businesses 4, system 3, format 5, ipc 2) |
+| `npm run test` (Vitest) | Pass: 42 tests in 8 files (dashboard 13, jobs 5, businesses 4, crew 5, properties 5, system 3, format 5, ipc 2) |
 | `npm run build` (Vite production) | Pass |
-| Windows CI run, Windows installer, Tauri window | Not run: the workflow waits for the first push to `main`; the Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing) |
+| Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). The first Windows CI run failed in `cargo test` because `tests/proof.rs` checked a path with a forward slash; fixed with `Path::ends_with` and re-run. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing) |
 
 ## Commands
 

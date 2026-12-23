@@ -92,10 +92,10 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 - [ ] F1 Session actor and command/query dispatch
 - [ ] F2 Solo world create/load/delete, character creation
 - [ ] F3 Crimes: catalogue query, preview, start, cancel, resolve, active ops — done: solo catalogue with rank/cooldown gates, preview data, start and immediate rules-engine resolve with ledger, heat, XP, jail and notification (`me-app::jobs`, `tests/tick_and_actions.rs`); open: cancel, timed active ops, discoveries, crew helpers
-- [ ] F4 Businesses and properties: buy, staff, upgrade, collect, sell, lease — done: daily income to holding accounts, status pill, Collect via ledger (`me-app::businesses`); open: buy, staff, upgrade, sell, lease
+- [ ] F4 Businesses and properties: buy, staff, upgrade, collect, sell, lease — done: daily income to holding accounts, status pill, Collect via ledger (`me-app::businesses`); property market and buying through the ledger (`me-app::properties`); open: buy/staff/upgrade/sell businesses, sell and lease properties
 - [ ] F5 Territory: map read model, invest, contest, defend, ally, negotiate, tax, policy
 - [ ] F6 Organizations: create, roster, ranks, treasury, upgrades, announcements, succession, recruitment
-- [ ] F7 Crew: hire pool, hire, train, dismiss, assign
+- [ ] F7 Crew: hire pool, hire, train, dismiss, assign — done: two helper types, hire through the ledger, train over time (tick pipeline) or with pay, assign/unassign to jobs (`me-app::crew`, `tests/crew_and_properties.rs`); open: dismiss, larger hire pool, wages
 - [ ] F8 War: declare, plan, assign, cancel, reports, diplomacy offers, treaties, ceasefire
 - [ ] F9 Economy: wallet, bank, deposit, withdraw, transfer, loans, repay, treasury moves
 - [ ] F10 Market: listing, offer, buy, cancel, auction create, bid, settle, direct trade
@@ -174,13 +174,13 @@ primary action calls the engine, no hardcoded game data, smoke test passes,
 desktop check on Windows `[Win]`.
 
 ### Economy and character
-- [ ] J01 Dashboard — live screen built 2026-12-23 (`src/app/dashboard/`, wired to `get_dashboard`, screenshots at 1440×900 and 1280×800; Phase 4 adds the live tick chip with a 5s refresh, the 8h cap banner and links to the jobs and business screens); open: secondary tabs and links open later-phase notices, Windows check
+- [ ] J01 Dashboard — live screen built 2026-12-23 (`src/app/dashboard/`, wired to `get_dashboard`, screenshots at 1440×900 and 1280×800; Phase 4 adds the live tick chip with a 5s refresh, the 8h cap banner and links to the jobs and business screens; Phase 5 wires Properties and Crew in the top nav and shows the real owned property count); open: secondary tabs and links open later-phase notices, Windows check
 - [x] J02 Character Creation. 2026-12-23, Linux VM + browser preview (name, portrait, background, 45-point attribute budget, engine-validated; `CreateWorldPage`, `crates/me-app/tests/world.rs`)
 - [ ] J03 Profile
 - [ ] J04 Inventory
-- [ ] J05 Skills
+- [ ] J05 Skills — partial: character skills train by paying through the ledger on the Crew & Skills screen; open: skill points spend, the full 24-skill pack
 - [ ] J06 Criminal Career
-- [x] J07 Crime Catalogue. 2026-12-23, Linux VM + browser preview (`JobsPage` at `/crimes`, `me-app::jobs`: real crime list with risk, payout range, requirements, locked reasons)
+- [x] J07 Crime Catalogue. 2026-12-23, Linux VM + browser preview (`JobsPage` at `/crimes`, `me-app::jobs`: real crime list with risk, payout range, requirements, locked reasons that name the missing skill, helper or rank and how to get it; Dock Shakedown and Wire Transfer Scam open by real play)
 - [ ] J08 Crime Details
 - [ ] J09 Active Ops
 - [ ] J10 Garage
@@ -190,11 +190,11 @@ desktop check on Windows `[Win]`.
 
 ### Empire and world
 - [x] J14 Businesses. 2026-12-23, Linux VM + browser preview (`BusinessesPage` at `/businesses`, `me-app::businesses`: real income, status pill, Collect via ledger)
-- [ ] J15 Properties — partial: owned properties listed in the Manage Business screen with pending balance and Collect; starter world owns none and no seed property pays income
+- [x] J15 Properties. 2026-12-23, Linux VM + browser preview (`PropertiesPage` at `/properties`, `me-app::properties`: market with price, income, districts and requirements, buy through the ledger, owned list, daily income via tick pipeline and Collect; `tests/crew_and_properties.rs`)
 - [ ] J16 City Map
 - [ ] J17 District
 - [ ] J18 Territory
-- [ ] J19 Organization
+- [ ] J19 Organization — partial: helper roster on the Crew screen shows crew helpers and the dashboard counts them; open: full org management
 - [ ] J20 Roster
 - [ ] J21 Member
 - [ ] J22 Recruitment

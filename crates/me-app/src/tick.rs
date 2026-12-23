@@ -51,6 +51,8 @@ pub struct AdvanceInfo {
     pub jail_released: bool,
     /// Heat removed by daily decay during this update.
     pub heat_decayed: u32,
+    /// Helpers that gained a skill rank during this update.
+    pub helpers_trained: u32,
 }
 
 impl AdvanceInfo {
@@ -66,6 +68,7 @@ impl AdvanceInfo {
             cooldowns_expired: 0,
             jail_released: false,
             heat_decayed: 0,
+            helpers_trained: 0,
         }
     }
 
@@ -101,6 +104,7 @@ struct TickDelta {
     cooldowns_expired: u32,
     jail_released: bool,
     heat_decayed: u32,
+    helpers_trained: u32,
 }
 
 /// Advance `save` toward `target_now_ms`, one tick at a time, applying every
@@ -147,6 +151,7 @@ pub fn advance_with_conn(
             info.cooldowns_expired += delta.cooldowns_expired;
             info.jail_released |= delta.jail_released;
             info.heat_decayed += delta.heat_decayed;
+            info.helpers_trained += delta.helpers_trained;
         }
         save.tick = clock.tick().ticks();
         save.now_ms = clock.now_ms().ms();
@@ -214,6 +219,10 @@ fn apply_tick(conn: &Connection, save: &mut WorldSave, tick: u64) -> Result<Tick
         )
         .map_err(me_store::StoreError::from)?;
     }
+
+    // 2b. Helpers train on the job: one skill rank per training period.
+    let trained = crate::crew::advance_helper_training(save, tick);
+    delta.helpers_trained = trained;
 
     // 3. Day boundary: daily income through the ledger and daily heat decay.
     if tick.is_multiple_of(TICKS_PER_DAY) {

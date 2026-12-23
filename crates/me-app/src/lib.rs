@@ -5,15 +5,22 @@
 //! model, the job catalogue and the business income actions.
 
 pub mod businesses;
+pub mod crew;
 pub mod jobs;
 pub mod ledger_ops;
 pub mod proof;
+pub mod properties;
 pub mod tick;
 pub mod world;
 
 pub use businesses::{
     BusinessesScreen, CollectIncomeRequest, CollectNotice, CollectResult, collect_income,
     get_businesses_screen,
+};
+pub use crew::{
+    AssignHelperRequest, CrewActionResult, CrewNotice, CrewScreen, HireHelperRequest,
+    TrainHelperRequest, TrainSkillRequest, assign_helper, get_crew_screen, hire_helper,
+    train_helper, train_skill,
 };
 pub use jobs::{
     JobOutcomeView, JobRunView, JobsScreen, StartJobRequest, get_jobs_screen, start_job,
@@ -22,10 +29,14 @@ pub use ledger_ops::persist_world;
 pub use proof::{
     AppError, AppInfo, PROOF_SAVE_ID, PROOF_WORLD_ID, SqliteProbe, app_info, prove_sqlite,
 };
+pub use properties::{
+    BuyPropertyRequest, BuyPropertyResult, PropertiesScreen, PropertyPurchaseNotice, buy_property,
+    get_properties_screen,
+};
 pub use tick::{AdvanceInfo, OFFLINE_CAP_TICKS, advance_and_persist, advance_world};
 pub use world::{
     AttributeOption, AttributeValue, BackgroundOption, ChatView, CreateWorldRequest,
-    CreationOptions, DashboardState, DashboardView, JobLogSave, LoadInfo, LoadedWorld, WorldError,
-    WorldSave, backup_dir, create_solo_world, creation_options, format_cents, get_dashboard,
-    load_and_advance, load_world, world_path,
+    CreationOptions, DashboardState, DashboardView, HelperSave, JobLogSave, LoadInfo, LoadedWorld,
+    WorldError, WorldSave, backup_dir, create_solo_world, creation_options, format_cents,
+    get_dashboard, load_and_advance, load_world, world_path,
 };

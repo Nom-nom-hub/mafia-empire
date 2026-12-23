@@ -22,6 +22,7 @@ use me_core::time::Tick;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use crate::crew::{crew_for, skill_rank_for};
 use crate::ledger_ops::{
     TransferRequest, balance_or_zero, ensure_income_source, persist_world, post_transfer,
     push_activity, push_notification,
@@ -251,13 +252,21 @@ pub(crate) fn check_for(save: &WorldSave, def: &CrimeDef) -> Result<CrimeCheck, 
     let heat_penalty_bps = i32::try_from(save.character.heat / 4)
         .unwrap_or(0)
         .min(5_000);
+    // Skill rank comes from the trained character skill for this job.
+    let skill_rank = def
+        .required_skill
+        .as_deref()
+        .map(|skill_id| skill_rank_for(save, skill_id))
+        .unwrap_or(0);
+    // Helpers assigned to this job add a crew bonus from their skill ranks.
+    let (_, crew_bonus_bps) = crew_for(save, &def.id);
     Ok(CrimeCheck {
         base_bps: def.base_success_bps,
         attribute_value,
         difficulty: def.difficulty,
-        skill_rank: 0,
+        skill_rank,
         item_bonus_bps: 0,
-        crew_bonus_bps: 0,
+        crew_bonus_bps,
         heat_penalty_bps,
     })
 }
@@ -321,11 +330,6 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
         None
     };
     let cash = balance_or_zero(&save.ledger, &save.character.cash_account);
-    let crew_helpers = save
-        .organization
-        .as_ref()
-        .map(|org| u32::try_from(org.members.len().saturating_sub(1)).unwrap_or(0))
-        .unwrap_or(0);
 
     let mut jobs: Vec<JobView> = Vec::new();
     for def in &pack.crimes {
@@ -350,7 +354,7 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
                 )
             } else {
                 format!(
-                    "Rank: needs {} (you are {})",
+                    "Rank: needs {} — earn XP from jobs on the Start a Job screen (you are {})",
                     rank_display(tier.map_or(rank, |t| t.min_rank())),
                     rank_display(rank)
                 )
@@ -389,16 +393,43 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
             met: district_ok,
         });
 
+        let mut skill_ok = true;
+        if let Some(skill_id) = def.required_skill.as_deref() {
+            let skill_label = pack
+                .skills
+                .iter()
+                .find(|skill| skill.id == skill_id)
+                .map(|skill| skill.name.clone())
+                .unwrap_or_else(|| skill_id.to_owned());
+            let have = skill_rank_for(save, skill_id);
+            skill_ok = have >= 1;
+            requirements.push(RequirementView {
+                key: "skill".to_owned(),
+                label: if skill_ok {
+                    format!("Skill: {skill_label} rank {have} (job needs rank 1)")
+                } else {
+                    format!(
+                        "Skill: needs {skill_label} rank 1 — train it on the Crew screen (you have {have})"
+                    )
+                },
+                met: skill_ok,
+            });
+        }
+
+        let (crew_helpers, _) = crew_for(save, &def.id);
         let crew_ok = crew_helpers >= u32::from(def.min_crew);
         if def.min_crew > 0 {
             requirements.push(RequirementView {
                 key: "crew".to_owned(),
                 label: if crew_ok {
-                    format!("Crew: {} helper(s) ready", def.min_crew)
+                    format!(
+                        "Crew: {} helper(s) assigned to {}",
+                        crew_helpers, def.name
+                    )
                 } else {
                     format!(
-                        "Crew: needs {} helper(s), you have {}",
-                        def.min_crew, crew_helpers
+                        "Crew: needs {} helper(s) assigned to {} — hire and assign a helper on the Crew screen (you have {})",
+                        def.min_crew, def.name, crew_helpers
                     )
                 },
                 met: crew_ok,
@@ -413,7 +444,7 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
                     format!("Upfront cost: {}", format_cents(def.cash_cost_cents))
                 } else {
                     format!(
-                        "Upfront cost: {} (you have {})",
+                        "Upfront cost: {} — you have {}. Do jobs or collect income first",
                         format_cents(def.cash_cost_cents),
                         format_cents(cash)
                     )
@@ -451,7 +482,8 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
         };
         let risk_label = format!("{} arrest risk", percent(arrest_bps));
 
-        let available = rank_ok && district_ok && crew_ok && cash_ok && cooldown_ok && !jailed;
+        let available =
+            rank_ok && district_ok && skill_ok && crew_ok && cash_ok && cooldown_ok && !jailed;
         let unavailable_reason = if jailed {
             jail_notice.clone()
         } else if !available {
@@ -668,14 +700,25 @@ pub(crate) fn run_job(
         .map(|d| d.name.clone())
         .unwrap_or_else(|| district_id.clone());
 
-    let crew_helpers = save
-        .organization
-        .as_ref()
-        .map(|org| u32::try_from(org.members.len().saturating_sub(1)).unwrap_or(0))
-        .unwrap_or(0);
+    if let Some(skill_id) = def.required_skill.as_deref() {
+        let have = skill_rank_for(save, skill_id);
+        if have < 1 {
+            let skill_label = pack
+                .skills
+                .iter()
+                .find(|skill| skill.id == skill_id)
+                .map(|skill| skill.name.clone())
+                .unwrap_or_else(|| skill_id.to_owned());
+            return Err(AppError::World(WorldError::Plain(format!(
+                "{} needs the {skill_label} skill at rank 1. Train it on the Crew screen (you have {have}).",
+                def.name
+            ))));
+        }
+    }
+    let (crew_helpers, _) = crew_for(save, &def.id);
     if crew_helpers < u32::from(def.min_crew) {
         return Err(AppError::World(WorldError::Plain(format!(
-            "{} needs {} helper(s). You have {}.",
+            "{} needs {} helper(s) assigned to it. Hire and assign a helper on the Crew screen (you have {} assigned).",
             def.name, def.min_crew, crew_helpers
         ))));
     }

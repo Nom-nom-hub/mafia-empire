@@ -196,6 +196,28 @@ pub fn seed_pack() -> ContentPack {
         ],
         properties: vec![
             PropertyDef {
+                id: "lantern_rentals".to_owned(),
+                name: "Lantern Rentals".to_owned(),
+                description:
+                    "Two floors of rented rooms above a noisy bar. The rent arrives every night."
+                        .to_owned(),
+                class: PropertyClass::Apartment,
+                min_rank: CriminalRank::Associate,
+                purchase_cost_cents: 1_200_000,
+                district_types: vec![
+                    DistrictType::Nightlife,
+                    DistrictType::Residential,
+                    DistrictType::Suburb,
+                ],
+                storage_units: 8,
+                garage_slots: 0,
+                crew_bunks: 0,
+                upgrade_tiers: 3,
+                income_cents_per_day: 18_000,
+                district_bonus_bps: 0,
+                police_resistance_bps: 0,
+            },
+            PropertyDef {
                 id: "walkup_apartment".to_owned(),
                 name: "Walk-up Apartment".to_owned(),
                 description: "A cheap starter home with a little storage.".to_owned(),

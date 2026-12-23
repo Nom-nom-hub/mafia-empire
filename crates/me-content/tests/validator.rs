@@ -932,6 +932,16 @@ fn every_property_class_is_available_in_the_schema() {
         .collect();
     assert_eq!(ids.len(), 9);
     let pack = seed_pack();
-    assert_eq!(pack.properties[0].class, PropertyClass::Apartment);
-    assert_eq!(pack.properties[1].class, PropertyClass::Safehouse);
+    let class_of = |id: &str| {
+        pack.properties
+            .iter()
+            .find(|property| property.id == id)
+            .map(|property| property.class)
+    };
+    assert_eq!(class_of("lantern_rentals"), Some(PropertyClass::Apartment));
+    assert_eq!(class_of("walkup_apartment"), Some(PropertyClass::Apartment));
+    assert_eq!(
+        class_of("waterfront_safehouse"),
+        Some(PropertyClass::Safehouse)
+    );
 }

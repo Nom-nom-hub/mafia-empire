@@ -486,8 +486,15 @@ fn jobs_screen_shows_real_catalogue_filtered_by_what_the_player_can_do() {
             .unavailable_reason
             .as_deref()
             .unwrap_or("")
-            .contains("Crew")
+            .contains("Intimidation")
     );
+    let crew_req = shakedown
+        .requirements
+        .iter()
+        .find(|r| r.key == "crew")
+        .expect("crew requirement");
+    assert!(!crew_req.met);
+    assert!(crew_req.label.contains("Crew screen"));
 }
 
 #[test]
@@ -721,13 +728,18 @@ fn job_cooldown_blocks_repeat_and_expires_with_the_tick_pipeline() {
         .expect("dock shakedown");
     let tick = real_tick() + 2_000_000;
     pin_clock(dir.path(), tick, |save| {
-        if let Some(org) = save.organization.as_mut() {
-            org.members.push(me_app::world::OrgMemberSave {
-                name: "Test Helper".to_owned(),
-                rank_name: "Associate".to_owned(),
-                leader: false,
-            });
-        }
+        save.skills.insert("intimidation".to_owned(), 1);
+        save.helpers.push(me_app::HelperSave {
+            id: "helper-1".to_owned(),
+            def_id: "muscle".to_owned(),
+            name: "Nico Falco".to_owned(),
+            role: "Muscle".to_owned(),
+            skill_id: "intimidation".to_owned(),
+            skill_rank: 1,
+            training_ticks: 0,
+            assigned_crime: Some("dock_shakedown".to_owned()),
+            hired_tick: tick,
+        });
     });
 
     let JobsScreen::Ready { jobs, .. } = get_jobs_screen(dir.path()).expect("jobs screen") else {

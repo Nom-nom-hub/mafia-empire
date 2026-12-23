@@ -48,6 +48,13 @@ export function engineBridge() {
             start_job: { cli: "start-job", needsRequest: true },
             businesses: { cli: "businesses", needsRequest: false },
             collect_income: { cli: "collect-income", needsRequest: true },
+            crew: { cli: "crew", needsRequest: false },
+            hire_helper: { cli: "hire-helper", needsRequest: true },
+            train_skill: { cli: "train-skill", needsRequest: true },
+            train_helper: { cli: "train-helper", needsRequest: true },
+            assign_helper: { cli: "assign-helper", needsRequest: true },
+            properties: { cli: "properties", needsRequest: false },
+            buy_property: { cli: "buy-property", needsRequest: true },
           };
           const entry = commands[payload.command];
           const command = entry ? entry.cli : null;
