@@ -1,0 +1,17 @@
+[package]
+name = "me-net"
+description = "Peer-to-peer protocol types, version handshake and frame limits."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

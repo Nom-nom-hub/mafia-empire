@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Main window. Core APIs only. Every game command is validated in Rust and called through me-app.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

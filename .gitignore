@@ -1,0 +1,42 @@
+# --- Rust / Tauri ---
+target/
+**/target/
+Cargo.lock.bak
+*.pdb
+src-tauri/gen/schemas/
+
+# --- Node / front end ---
+node_modules/
+dist/
+dist-ssr/
+*.local
+.vite/
+coverage/
+playwright-report/
+test-results/
+
+# --- Game data and secrets (never commit) ---
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+/data/
+/e2e-data/
+*.key
+*.pem
+identity*.json
+.env
+.env.*
+
+# --- Local previews and scratch output ---
+out/
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp

@@ -1,0 +1,268 @@
+# Implementation Checklist
+
+Living checklist. Every item is **unchecked** in Stage 1. Check an item only
+when its acceptance check ran and passed, and add a short note: command, date,
+environment (Linux VM / Windows runner / real network).
+
+Tags: `[Win]` needs Windows 10/11; `[Net]` needs two real machines or
+volunteer peers. The reference image was received on 2026-12-23 and applied to
+the tokens (see `docs/DESIGN_REFERENCE.md`).
+
+---
+
+## A. Repository and toolchain
+
+- [x] A1 Rust toolchain pinned (`rust-toolchain.toml` = 1.100.1 with rustfmt, clippy), Tauri CLI 2.13.1 installed (npm). 2026-12-23, Linux VM
+- [x] A2 Six-crate Rust workspace (`me-core`, `me-content`, `me-sim`, `me-store`, `me-net`, `me-app`) with `me-simctl` binary in `me-app` compiles; `cargo clippy --workspace --all-targets -- -D warnings` clean. 2026-12-23, Linux VM
+- [x] A3 Source guard test blocks `f32`/`f64`, `HashMap`/`HashSet`, clock, RNG, filesystem, network, threads, unsafe in `me-core` and `me-sim`; passes. 2026-12-23, Linux VM
+- [x] A4 Front end scaffold (Vite 8, React 19, TS 6 strict, Tailwind v4, router, ESLint 10, Vitest 5) typechecks, lints, passes 10 unit tests and builds. 2026-12-23, Linux VM
+- [ ] A5 Tauri 2 shell builds and opens a window on Windows 10 and 11 `[Win]` (on Linux it fails at `glib-2.0` / WebKitGTK, not installed; manifest and dependencies resolve)
+- [ ] A6 IPC smoke command works end to end in the Tauri window (`app.version`, `app.health`, `sqlite_proof`); commands are written and `me-app::prove_sqlite` passes headless tests
+- [ ] A7 CI: Linux lint/unit/contract jobs pass
+- [ ] A8 CI: Windows build + smoke launch job passes `[Win]`
+- [ ] A9 `npm run package:win` produces NSIS installer, MSI and portable ZIP `[Win]`
+- [ ] A10 Key ADRs recorded in `ARCHITECTURE.md` (done in Stage 1; update per change)
+- [x] A11 Headless SQLite proof: `me-simctl prove` opens `worlds/proof.db`, applies `0001_init`, writes a versioned save, reads it back, integrity check OK, idempotent on rerun. 2026-12-23, Linux VM
+
+## B. Deterministic rules core (`me-core`)
+
+- [ ] B1 IDs, newtypes (PlayerId, CharacterId, OrgId, MoneyCents, BasisPoints, Tick, UtcMs)
+- [ ] B2 Money math: add, sub, checked mul by bps, rounding rule documented and tested
+- [ ] B3 Seeded RNG streams keyed by (seed, tick, domain, entity)
+- [ ] B4 Checksummed canonical serialization and state hash (BLAKE3)
+- [ ] B5 Character: 9 attributes, caps, background presets, attribute point spend
+- [ ] B6 XP curve, levels, skill points
+- [ ] B7 11 criminal ranks, thresholds and full permission matrix
+- [ ] B8 Crime resolution: chance formula, modifiers, success, failure consequences, cooldowns, discoveries, group/crew contribution
+- [ ] B9 Business rules: tiers, staff roles, capacity, revenue interval, upkeep, wages, understaffing, status changes
+- [ ] B10 Property rules: ownership, lease, upgrades, upkeep, capacity, valuation
+- [ ] B11 Vehicle and equipment rules: condition, slots, role bonuses, upkeep
+- [ ] B12 Organization rules: ranks, permission checks, treasury limits, succession, invitations
+- [ ] B13 War rules: declaration, battle resolution, roles, losses, victory conditions, treaties, ceasefires
+- [ ] B14 Politics rules: influence, elections, support, policies, favours, corruption risk
+- [ ] B15 Police rules: wanted levels, evidence, case progress, arrest risk, jail, seizure, recovery
+- [ ] B16 Ledger posting builder with balance assertions
+- [ ] B17 Achievement trigger evaluation
+- [ ] B18 Time rules: tick, day/week/season boundaries, cooldown expiry, offline cap, rollback guard
+- [ ] B19 Unit tests for every rule area above pass
+
+## C. Content system (`me-content`)
+
+- [ ] C1 Typed schemas for cities, districts, crimes, businesses, properties, items, vehicles, skills, ranks, achievements, events, org rank templates, AI org templates
+- [ ] C2 Loader with clear error paths and line/file references
+- [ ] C3 Validator: unique IDs, reference integrity, ranges, reachability, no unused required fields
+- [ ] C4 Content version and content hash
+- [ ] C5 Invalid-case tests for the validator
+- [ ] C6 Content count test enforces every GDD target
+- [ ] C7 Reachability test: every content item is referenced by engine tests
+- [ ] C8 Content migration map for ID changes
+
+## D. Persistence (`me-store`)
+
+- [ ] D1 Migration runner and `migrations/world/0001_init.sql`, `migrations/profile/0001_init.sql`
+- [ ] D2 Full schema per `DATABASE_SCHEMA.md` with indexes and constraints
+- [ ] D3 Ledger repository and balance cache with same-transaction updates
+- [ ] D4 Ownership repositories (items, vehicles, businesses, properties) with version checks
+- [ ] D5 Snapshot encode/decode/compress/hash
+- [ ] D6 Integrity check command (schema, hash, ledger, references, chain)
+- [ ] D7 Backup rotation and restore with previous-DB safety copy
+- [ ] D8 Migration tests from previous versions with fixtures
+- [ ] D9 Persistence round-trip hash equality test
+- [ ] D10 Corruption detection and backup restore test
+- [ ] D11 Query-plan tests for hot queries
+- [ ] D12 Profile DB repositories (settings, friends, blocks, known worlds, outbox)
+
+## E. World simulation (`me-sim`)
+
+- [ ] E1 Tick pipeline with ordered phases and no interleaving
+- [ ] E2 AI organizations with real state, personalities, goals and memory
+- [ ] E3 AI economy actions: buy, build, staff, upgrade, sell
+- [ ] E4 AI territory and war actions, diplomacy, peace
+- [ ] E5 AI political actions and elections
+- [ ] E6 Police investigation simulation (cases, warrants, arrests, seizures)
+- [ ] E7 100+ world events wired to state triggers, cooldowns, scopes and modifiers
+- [ ] E8 Market price drift and district demand
+- [ ] E9 Season scoring and leaderboard rebuild
+- [ ] E10 Determinism test: one simulated year twice gives the same hash
+- [ ] E11 Invariant tests after ticks
+- [ ] E12 Tick performance budget test `[Win]`
+
+## F. Application service (`me-app`)
+
+- [ ] F1 Session actor and command/query dispatch
+- [ ] F2 Solo world create/load/delete, character creation
+- [ ] F3 Crimes: catalogue query, preview, start, cancel, resolve, active ops
+- [ ] F4 Businesses and properties: buy, staff, upgrade, collect, sell, lease
+- [ ] F5 Territory: map read model, invest, contest, defend, ally, negotiate, tax, policy
+- [ ] F6 Organizations: create, roster, ranks, treasury, upgrades, announcements, succession, recruitment
+- [ ] F7 Crew: hire pool, hire, train, dismiss, assign
+- [ ] F8 War: declare, plan, assign, cancel, reports, diplomacy offers, treaties, ceasefire
+- [ ] F9 Economy: wallet, bank, deposit, withdraw, transfer, loans, repay, treasury moves
+- [ ] F10 Market: listing, offer, buy, cancel, auction create, bid, settle, direct trade
+- [ ] F11 Garage and inventory: equip, use, transfer, vehicle assign
+- [ ] F12 Politics: offices, elections, run, campaign, vote, policies, favours
+- [ ] F13 Police: wanted read model, cases, bribe, lawyer, bail, appeal, recovery
+- [ ] F14 Events, notifications, achievements, leaderboards, reports, records
+- [ ] F15 Social model: friends, blocks, profiles, org chat and DMs in Solo
+- [ ] F16 Time: background tick task, offline catch-up, rollback guard
+- [ ] F17 DTOs with `ts-rs` bindings and `export_bindings` test
+- [ ] F18 Stable error codes for every rule and service error
+- [ ] F19 Read models per screen return complete data without client-side rules
+- [ ] F20 Service integration tests for every use case pass
+
+## G. Networking, discovery and replication (`me-net`)
+
+- [ ] G1 Identity: Ed25519 key in Windows Credential Manager, public record on disk `[Win]`
+- [ ] G2 libp2p node wrapper: QUIC transport, identify, ping, connection limits
+- [ ] G3 Hello/HelloAck handshake with protocol, rules, content hash, feature and signature checks
+- [ ] G4 Framing with length caps, depth limits, strict decode; fuzz targets clean
+- [ ] G5 Commit chain: signing, digest, verification, gap and epoch checks
+- [ ] G6 Intent submission: signing, session nonce, intent_id dedup, validation order, rate limits
+- [ ] G7 Visibility filtering of events per recipient
+- [ ] G8 Snapshot transfer in chunks with hash verification
+- [ ] G9 Join flow with password hash, ban list, character binding
+- [ ] G10 Reconnect and backfill; snapshot fallback on large gap or epoch change
+- [ ] G11 GossipSub world chat and presence; org chat with member key wrapping
+- [ ] G12 Direct messages, friends presence, outbox
+- [ ] G13 mDNS LAN discovery and direct invite codes
+- [ ] G14 Kademlia DHT for bootstrap, relay candidates and world providers
+- [ ] G15 Relay client, relay server mode in node, AutoRelay, DCUtR hole punching
+- [ ] G16 World directory announcements with signing, expiry and validation
+- [ ] G17 Reputation events and per-world reputation
+- [ ] G18 Checkpoints, replica storage, handover record, majority co-signing, election
+- [ ] G19 Pause when no replica holds the verified head; conflict detection
+- [ ] G20 Two-process loopback test: join, crime, trade, chat, identical state
+- [ ] G21 Host kill and migration test (three processes) passes
+- [ ] G22 LAN two-machine test with the real app `[Win]`
+- [ ] G23 NAT matrix test: direct, DCUtR, relayed, failed, documented `[Net]`
+- [ ] G24 Self-hosted node mode (`me-node` or host-node toggle) runs and relays on Linux
+
+## H. Security and hardening
+
+- [ ] H1 Private key never in logs, DB, snapshots, payloads (clean-room test)
+- [ ] H2 Tampered signature, broken chain, wrong epoch rejected
+- [ ] H3 Replayed intent, nonce reuse, duplicate intent id handled
+- [ ] H4 Oversized, nested, malformed frames rejected before large allocation
+- [ ] H5 Illegal commands rejected with typed codes and no state change
+- [ ] H6 Forged or minority handover ignored; lagging peer refused
+- [ ] H7 Org chat ciphertext unreadable by non-member host
+- [ ] H8 Tauri capability and CSP review; no remote content, no shell plugin
+- [ ] H9 Every network failure and reject reason maps to a UI state; no raw peer text is shown or logged unsafely
+- [ ] H10 Key recovery export (Argon2id + XChaCha20-Poly1305) tested `[Win]`
+- [ ] H11 `SECURITY.md` claims checked against tests or marked as limits
+- [ ] H12 Dependency review and lockfiles committed
+
+## I. Design system and shell
+
+- [x] I1 Tokens file with the full palette, type scale, spacing, radii, motion (`src/styles/tokens.css`, from the reference image). 2026-12-23, Linux VM
+- [x] I2 Fonts bundled locally, no CDN (Cinzel, Cormorant Garamond, Inter, JetBrains Mono through `@fontsource`). 2026-12-23, Linux VM
+- [ ] I3 Primitives: Button, IconButton, Panel, StatTile, ResourcePill, DataTable, Tabs, FilterBar, Modal, Drawer, ConfirmDialog, Toast, ProgressBar, Timer, Badge, Field, EmptyState, ErrorState, Skeleton, Sparkline, BarChart, Donut, CityMap, LedgerTable, Chat, RankInsignia, Emblem, Portrait
+- [ ] I4 Component tests for primitives
+- [ ] I5 Top nav, resource bar, left sidebar, right sidebar, content area
+- [ ] I6 World status pill for all modes and states
+- [ ] I7 Sidebar collapse, window size persistence, minimum size behavior
+- [ ] I8 Command palette (Ctrl+K) and search
+- [ ] I9 Shell matches the reference image in a side-by-side visual review by Teck (tokens and frame are built from the image; preview checked at 1440 × 900 in the browser)
+- [ ] I10 Audio engine with separate sliders, opt-in default, pause on hidden
+- [ ] I11 Reduced motion and text scale settings work
+- [ ] I12 City and district imagery bundled with credits
+
+## J. Screens (42) — all must be real, connected, mouse-only
+
+Each screen: routed, reachable in two clicks, loading/empty/error states,
+primary action calls the engine, no hardcoded game data, smoke test passes,
+desktop check on Windows `[Win]`.
+
+### Economy and character
+- [ ] J01 Dashboard
+- [ ] J02 Character Creation
+- [ ] J03 Profile
+- [ ] J04 Inventory
+- [ ] J05 Skills
+- [ ] J06 Criminal Career
+- [ ] J07 Crime Catalogue
+- [ ] J08 Crime Details
+- [ ] J09 Active Ops
+- [ ] J10 Garage
+- [ ] J11 Achievements
+- [ ] J12 Banking
+- [ ] J13 Financial History
+
+### Empire and world
+- [ ] J14 Businesses
+- [ ] J15 Properties
+- [ ] J16 City Map
+- [ ] J17 District
+- [ ] J18 Territory
+- [ ] J19 Organization
+- [ ] J20 Roster
+- [ ] J21 Member
+- [ ] J22 Recruitment
+- [ ] J23 Warfare
+- [ ] J24 Battle Planning
+- [ ] J25 Reports
+- [ ] J26 Diplomacy
+- [ ] J27 Politics
+- [ ] J28 Police
+- [ ] J29 World Events
+- [ ] J30 Marketplace
+- [ ] J31 Auction
+- [ ] J32 Trade
+- [ ] J33 Leaderboards
+
+### Social, system and multiplayer
+- [ ] J34 Notifications
+- [ ] J35 Friends
+- [ ] J36 Messages
+- [ ] J37 Global Chat
+- [ ] J38 Player Profile
+- [ ] J39 Settings
+- [ ] J40 Multiplayer Browser
+- [ ] J41 World Creation
+- [ ] J42 World Administration
+
+Screen count check: 13 + 20 + 9 = 42.
+
+## K. Content pack
+
+- [ ] K1 5 cities and 52 districts with stats, adjacency and map polygons
+- [ ] K2 110 crimes across 10 categories (solo and group, all fields)
+- [ ] K3 32 businesses across 8 industries with upgrade tiers
+- [ ] K4 54 properties across 9 classes with upgrade tiers
+- [ ] K5 110 equipment items
+- [ ] K6 44 vehicles
+- [ ] K7 24 skills across 4 trees, each changes engine numbers
+- [ ] K8 11 criminal ranks with permission changes
+- [ ] K9 10+ org ranks per template
+- [ ] K10 56 achievements
+- [ ] K11 120 world events
+- [ ] K12 8 AI organization templates and 8 industry definitions
+- [ ] K13 Economy balance report and progression report reviewed
+- [ ] K14 Every content item reachable and tested
+
+## L. Testing and quality gates
+
+- [ ] L1 All Rust unit tests pass
+- [ ] L2 All Rust integration tests pass (persistence, migrations, P2P, sync, migration, trades, orgs, combat)
+- [ ] L3 Two-process network tests pass with separate data dirs
+- [ ] L4 Desktop E2E solo suite passes `[Win]`
+- [ ] L5 Desktop E2E two-instance Friends suite passes `[Win]`
+- [ ] L6 Desktop E2E host migration suite passes `[Win]`
+- [ ] L7 Desktop E2E public world suite passes `[Win]`
+- [ ] L8 Fuzz targets pass 60 s each
+- [ ] L9 Regression tests exist for every fixed bug
+- [ ] L10 Performance budgets measured and met `[Win]`
+- [ ] L11 Manual QA checklist passed on Windows 10 and 11 `[Win]`
+
+## M. Packaging and release
+
+- [ ] M1 App icon, version info, product name
+- [ ] M2 NSIS per-user installer (no admin) `[Win]`
+- [ ] M3 MSI installer `[Win]`
+- [ ] M4 Portable ZIP `[Win]`
+- [ ] M5 First-run WebView2 handling `[Win]`
+- [ ] M6 Uninstall behavior and user data prompt `[Win]`
+- [ ] M7 SHA-256 checksums and release notes with unsigned warning
+- [ ] M8 Clean install test on Windows 10 and Windows 11 `[Win]`
+- [ ] M9 README and docs updated to final state
+- [ ] M10 Release candidate tagged and verified from a clean tree

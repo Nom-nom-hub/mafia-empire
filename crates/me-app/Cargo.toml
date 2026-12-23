@@ -1,0 +1,26 @@
+[package]
+name = "me-app"
+description = "Application service for MAFIA EMPIRE: session, use cases and read models."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "me-simctl"
+path = "src/bin/me-simctl.rs"
+
+[dependencies]
+me-content = { workspace = true }
+me-core = { workspace = true }
+me-net = { workspace = true }
+me-store = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

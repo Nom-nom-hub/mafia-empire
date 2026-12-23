@@ -1,0 +1,295 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@theme inline {
+  --color-void: var(--bg-void);
+  --color-base: var(--bg-base);
+  --color-nav: var(--bg-nav);
+  --color-panel: var(--bg-panel);
+  --color-panel-raised: var(--bg-panel-raised);
+  --color-inset: var(--bg-inset);
+  --color-hover: var(--bg-hover);
+
+  --color-line-subtle: var(--line-subtle);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-gold-line: var(--line-gold);
+
+  --color-crimson-deep: var(--crimson-600);
+  --color-crimson: var(--crimson-500);
+  --color-crimson-bright: var(--crimson-400);
+  --color-crimson-text: var(--crimson-text);
+
+  --color-gold-dim: var(--gold-600);
+  --color-gold: var(--gold-500);
+  --color-gold-bright: var(--gold-400);
+
+  --color-cash: var(--cash);
+  --color-green-pill: var(--green-600);
+  --color-cyan: var(--cyan);
+  --color-rank: var(--rank);
+
+  --color-ink: var(--text-primary);
+  --color-ink-2: var(--text-secondary);
+  --color-ink-3: var(--text-muted);
+  --color-ink-4: var(--text-label);
+
+  --font-brand: var(--font-brand);
+  --font-display: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --radius-panel: 6px;
+  --radius-control: 5px;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg-void);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 19px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--gold-400);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2a2a30 transparent;
+  }
+}
+
+@layer components {
+  /* Rectangle panels with a small radius and a 1px muted border. */
+  .panel {
+    background: var(--bg-panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    box-shadow: inset 0 1px 0 0 var(--inner-light);
+  }
+
+  .panel-gradient {
+    background: var(--grad-panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    box-shadow: inset 0 1px 0 0 var(--inner-light);
+  }
+
+  .panel-card {
+    background: var(--grad-card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    box-shadow: inset 0 1px 0 0 var(--inner-light);
+  }
+
+  .panel-gold {
+    background: var(--grad-gold);
+    border: 1px solid var(--line-gold);
+    border-radius: var(--radius-panel);
+    box-shadow: inset 0 1px 0 0 var(--inner-light);
+  }
+
+  .label-caps {
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--text-label);
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .link-gold {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--gold-500);
+    transition: color var(--dur-fast) var(--ease);
+  }
+
+  .link-gold:hover {
+    color: var(--gold-400);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    transition:
+      background-color var(--dur-fast) var(--ease),
+      border-color var(--dur-fast) var(--ease),
+      color var(--dur-fast) var(--ease);
+  }
+
+  .btn:disabled {
+    opacity: 0.45;
+  }
+
+  .btn-primary {
+    background: var(--crimson-500);
+    border-color: var(--line-crimson);
+    color: #fff;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: #d02035;
+  }
+
+  .btn-primary:active:not(:disabled) {
+    background: #a81626;
+  }
+
+  .btn-secondary {
+    background: var(--bg-panel-raised);
+    border-color: var(--line-strong);
+    color: var(--text-primary);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+
+  .btn-ghost {
+    background: transparent;
+    color: var(--text-secondary);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--bg-panel-raised);
+    color: var(--text-primary);
+  }
+
+  .btn-danger {
+    background: transparent;
+    border-color: var(--line-crimson);
+    color: var(--crimson-300);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: rgba(224, 36, 58, 0.12);
+  }
+
+  .btn-gold {
+    background: var(--gold-500);
+    color: #1a1305;
+  }
+
+  .btn-gold:hover:not(:disabled) {
+    background: var(--gold-400);
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--bg-panel-raised);
+    color: var(--text-secondary);
+    transition:
+      background-color var(--dur-fast) var(--ease),
+      color var(--dur-fast) var(--ease);
+  }
+
+  .icon-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .icon-btn:disabled {
+    opacity: 0.45;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .pill-active {
+    background: var(--green-600);
+    color: #fff;
+  }
+
+  .pill-neutral {
+    background: var(--bg-panel-raised);
+    border-color: var(--line);
+    color: var(--text-secondary);
+  }
+
+  .pill-crimson {
+    background: rgba(224, 36, 58, 0.14);
+    border-color: rgba(224, 36, 58, 0.35);
+    color: var(--crimson-300);
+  }
+
+  .pill-gold {
+    background: rgba(210, 165, 72, 0.14);
+    border-color: rgba(210, 165, 72, 0.35);
+    color: var(--gold-400);
+  }
+
+  .progress {
+    height: 5px;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: #2a2a30;
+  }
+
+  .progress > span {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: var(--crimson-400);
+  }
+}

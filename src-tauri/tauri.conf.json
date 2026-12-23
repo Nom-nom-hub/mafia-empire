@@ -1,0 +1,44 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Mafia Empire",
+  "version": "0.1.0",
+  "identifier": "com.mafiaempire.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Mafia Empire",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1280,
+        "minHeight": 780,
+        "resizable": true,
+        "center": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset: http://asset.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "publisher": "Mafia Empire",
+    "category": "Game",
+    "shortDescription": "Peer-to-peer mafia empire strategy game",
+    "longDescription": "MAFIA EMPIRE is a peer-to-peer mafia strategy MMORPG. Run a criminal empire through a strategic interface: crime, businesses, territory, crew, wars, politics and trade."
+  }
+}

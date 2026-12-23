@@ -1,0 +1,114 @@
+/*
+ * MAFIA EMPIRE design tokens.
+ * Source: docs/UI_DESIGN_SYSTEM.md and the official reference image
+ * "Neon Mafia Empire Command Center.png". Do not use raw hex values in components.
+ */
+
+:root {
+  /* Surfaces */
+  --bg-void: #050506;
+  --bg-base: #0a0a0c;
+  --bg-nav: #0b0b0d;
+  --bg-panel: #0f0f12;
+  --bg-panel-raised: #16161a;
+  --bg-inset: #08080a;
+  --bg-hover: #1c1c21;
+  --bg-overlay: rgba(5, 5, 7, 0.74);
+
+  /* Gradients */
+  --grad-card: linear-gradient(180deg, #2b0e17 0%, #160c11 48%, #0b0b0d 100%);
+  --grad-scrim: linear-gradient(
+    180deg,
+    rgba(8, 8, 10, 0.1) 0%,
+    rgba(8, 8, 10, 0.5) 55%,
+    rgba(8, 8, 10, 0.96) 100%
+  );
+  --grad-crimson: linear-gradient(180deg, #8f1422 0%, #6e0f1c 100%);
+  --grad-gold: linear-gradient(135deg, #1f1810 0%, #0e0e11 72%);
+  --grad-panel: linear-gradient(180deg, #131317 0%, #0d0d10 100%);
+
+  /* Lines */
+  --line-subtle: #1b1b1f;
+  --line: #26262b;
+  --line-strong: #38383f;
+  --line-gold: #6b5124;
+  --inner-light: rgba(255, 255, 255, 0.04);
+  --line-crimson: rgba(224, 36, 58, 0.45);
+
+  /* Signal: crimson */
+  --crimson-700: #6e0f1c;
+  --crimson-600: #8f1422;
+  --crimson-500: #c21a2c;
+  --crimson-400: #e0243a;
+  --crimson-300: #ff4d5e;
+  --crimson-text: #f0465a;
+
+  /* Burgundy */
+  --burgundy-900: #2b0e17;
+  --burgundy-800: #160c11;
+  --burgundy-700: #3e1120;
+
+  /* Gold */
+  --gold-700: #6b5124;
+  --gold-600: #a17c36;
+  --gold-500: #d2a548;
+  --gold-400: #e9c572;
+  --gold-900: #1f1810;
+
+  /* Status and resource colors */
+  --cash: #4ed27a;
+  --green-600: #2f9e57;
+  --green-300: #7be29b;
+  --cyan: #45c6e8;
+  --cyan-dim: #2a8fb0;
+  --warn: #d2a548;
+  --danger: #e0243a;
+  --info: #45c6e8;
+  --police: #5b7fa6;
+  --rank: #b45cf0;
+
+  /* Text */
+  --text-primary: #f3f1ec;
+  --text-secondary: #a8a5a0;
+  --text-muted: #74727a;
+  --text-label: #b9b5ae;
+
+  /* Chat name palette */
+  --chat-1: #b45cf0;
+  --chat-2: #58d97c;
+  --chat-3: #45c6e8;
+  --chat-4: #e9c572;
+  --chat-5: #f08a3c;
+  --chat-6: #ff4d5e;
+
+  /* Shape: panels are rectangles with small radii (max 10px) */
+  --radius-panel: 6px;
+  --radius-control: 5px;
+  --radius-modal: 8px;
+  --radius-pill: 999px;
+
+  /* Layout */
+  --nav-h: 64px;
+  --resource-h: 44px;
+  --left-w: 280px;
+  --right-w: 320px;
+  --gap: 10px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-fast: 110ms;
+  --dur-med: 180ms;
+
+  /* Fonts (bundled through @fontsource) */
+  --font-brand: "Cinzel", "Times New Roman", serif;
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, monospace;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-med: 0ms;
+  }
+}
