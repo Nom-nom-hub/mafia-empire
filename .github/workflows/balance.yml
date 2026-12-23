@@ -1,0 +1,38 @@
+name: Nightly Balance
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-balance
+  cancel-in-progress: false
+
+jobs:
+  balance:
+    name: Three 60-day seed 7 balance runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: ${{ runner.os }}-rust-1.100.1
+
+      - name: Slow 60-day balance test
+        run: cargo test -p me-app --test run_lifecycle three_sixty_day_reports_aggressive_boss_careful_profit_and_rival_loss -- --nocapture

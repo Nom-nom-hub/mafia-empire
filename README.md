@@ -617,6 +617,7 @@ Phase 14 gives the game real stakes and a finish line (dev milestone, no release
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+# PR CI skips the slow 60-day balance test; the Nightly Balance workflow runs it on a schedule and on manual dispatch.
 cargo run -p me-app --bin me-simctl -- prove --data-dir ./data
 cargo run -p me-app --bin me-simctl -- version
 cargo run -p me-app --bin me-simctl -- run-script --seed 7
