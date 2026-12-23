@@ -4,11 +4,12 @@ use std::path::PathBuf;
 
 use me_app::{
     AppInfo, AssignHelperRequest, BusinessActionResult, BusinessIdRequest, BusinessesScreen,
-    BuyBusinessRequest, BuyPropertyRequest, BuyPropertyResult, CollectIncomeRequest, CollectResult,
-    CreateWorldRequest, CrewActionResult, CrewScreen, DashboardState, DismissHelperRequest,
-    HireHelperRequest, JobRunView, JobsScreen, PropertiesScreen, PropertyActionRequest,
-    PropertyActionResult, SqliteProbe, StaffBusinessRequest, StartJobRequest, TrainHelperRequest,
-    TrainSkillRequest, UpgradeBusinessRequest,
+    BuyBusinessRequest, BuyPropertyRequest, BuyPropertyResult, ClaimDistrictRequest,
+    ClaimDistrictResult, CollectIncomeRequest, CollectResult, CreateWorldRequest,
+    CrewActionResult, CrewScreen, DashboardState, DismissHelperRequest, DistrictDetailRequest,
+    DistrictDetailView, HireHelperRequest, JobRunView, JobsScreen, PropertiesScreen,
+    PropertyActionRequest, PropertyActionResult, SqliteProbe, StaffBusinessRequest,
+    StartJobRequest, TrainHelperRequest, TrainSkillRequest, UpgradeBusinessRequest,
 };
 use tauri::Manager;
 
@@ -399,6 +400,40 @@ async fn end_property_lease(
         .map_err(|error| error.to_string())
 }
 
+/// Claim one district for the player crew through the ledger.
+#[tauri::command]
+async fn claim_district(
+    app: tauri::AppHandle,
+    request: ClaimDistrictRequest,
+) -> Result<ClaimDistrictResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::claim_district(&data_dir, &request))
+        .await
+        .map_err(|error| format!("claim task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// District detail: local businesses, properties, adjacency bonus and history.
+#[tauri::command]
+async fn district_detail(
+    app: tauri::AppHandle,
+    request: DistrictDetailRequest,
+) -> Result<DistrictDetailView, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::get_district_detail(&data_dir, &request))
+        .await
+        .map_err(|error| format!("district detail task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -426,7 +461,9 @@ fn main() {
             buy_property,
             sell_property,
             lease_property,
-            end_property_lease
+            end_property_lease,
+            claim_district,
+            district_detail
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mafia Empire");

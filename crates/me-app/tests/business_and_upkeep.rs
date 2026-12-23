@@ -738,14 +738,14 @@ fn helper_leaves_when_the_daily_wage_cannot_be_paid() {
 }
 
 #[test]
-fn payload_v6_upgrades_v2_to_v5_saves_and_keeps_their_legacy_hash() {
+fn payload_v7_upgrades_v2_to_v6_saves_and_keeps_their_legacy_hash() {
     let reference = tempfile::tempdir().expect("temp dir");
     new_world(reference.path());
     let reference_save = load_world(reference.path())
         .expect("load")
         .expect("world")
         .save;
-    assert_eq!(reference_save.payload_version, 6);
+    assert_eq!(reference_save.payload_version, 7);
     assert_eq!(
         reference_save.business_staff.get("biz-corner-bar"),
         Some(&4)
@@ -758,6 +758,7 @@ fn payload_v6_upgrades_v2_to_v5_saves_and_keeps_their_legacy_hash() {
         (3, ",\"skills\":"),
         (4, ",\"businessStaff\":"),
         (5, ",\"businessRoleStaff\":"),
+        (6, ",\"districtHistory\":"),
     ];
     for (version, marker) in markers {
         let mut legacy = reference_save.clone();
@@ -797,7 +798,7 @@ fn payload_v6_upgrades_v2_to_v5_saves_and_keeps_their_legacy_hash() {
         let loaded = load_world(dir.path())
             .unwrap_or_else(|error| panic!("v{version} should load: {error}"))
             .expect("world exists");
-        assert_eq!(loaded.save.payload_version, 6, "v{version} upgraded");
+        assert_eq!(loaded.save.payload_version, 7, "v{version} upgraded");
         assert_eq!(
             loaded.save.business_staff.get("biz-corner-bar"),
             Some(&4),
@@ -822,7 +823,7 @@ fn payload_v6_upgrades_v2_to_v5_saves_and_keeps_their_legacy_hash() {
         assert_eq!(shop_roles.get("driver"), Some(&2));
         assert_eq!(
             loaded.load.state_hash, fresh_hash,
-            "v{version} upgrades to the same v6 state"
+            "v{version} upgrades to the same v7 state"
         );
         // With the legacy fields cut, no skills or helpers exist in v2/v3.
         if version <= 3 {

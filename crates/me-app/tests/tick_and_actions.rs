@@ -519,7 +519,11 @@ fn start_job_resolves_through_rules_and_posts_real_money() {
         if saw_success && saw_failure {
             break;
         }
-        pin_clock(dir.path(), tick, |_| {});
+        // Clear any jail from an earlier arrest so one failed roll does not stop
+        // the remaining rolls in this loop. The outcome assertions still run.
+        pin_clock(dir.path(), tick, |save| {
+            save.character.jail_until_tick = 0;
+        });
         let JobsScreen::Ready { dashboard, .. } = get_jobs_screen(dir.path()).expect("jobs screen")
         else {
             panic!("expected ready jobs screen");

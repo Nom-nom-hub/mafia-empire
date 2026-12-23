@@ -199,6 +199,12 @@ export function dashboardView(overrides: Partial<DashboardView> = {}): Dashboard
           opportunityBps: 8_200,
           baseOutputDisplay: "$2,400.00/day",
           adjacentNames: ["Harbor Row", "Maple Heights"],
+          baseOpportunityBps: 8_200,
+          adjacencyBonusBps: 0,
+          adjacentControlledNames: [],
+          adjacencyLabel: "Your crew controls no bordering district. No adjacency bonus.",
+          canClaim: false,
+          claimBlockReason: "Your crew already controls Lantern Quarter.",
         },
         {
           id: "harbor_row",
@@ -212,9 +218,16 @@ export function dashboardView(overrides: Partial<DashboardView> = {}): Dashboard
           claimCostDisplay: "$45,000.00",
           cityShareBps: 1_100,
           cityShareDisplay: "11.0%",
-          opportunityBps: 7_400,
+          opportunityBps: 7_650,
           baseOutputDisplay: "$1,800.00/day",
           adjacentNames: ["Lantern Quarter", "Old Town Row"],
+          baseOpportunityBps: 7_400,
+          adjacencyBonusBps: 250,
+          adjacentControlledNames: ["Lantern Quarter"],
+          adjacencyLabel:
+            "Your crew controls 1 bordering district (Lantern Quarter): +2.5% business opportunity.",
+          canClaim: true,
+          claimBlockReason: null,
         },
       ],
     },
@@ -263,8 +276,8 @@ export function dashboardView(overrides: Partial<DashboardView> = {}): Dashboard
   };
 }
 
-export function readyState(): DashboardState {
-  return { kind: "ready", dashboard: dashboardView(), load: loadInfo() };
+export function readyState(overrides: Partial<DashboardView> = {}): DashboardState {
+  return { kind: "ready", dashboard: dashboardView(overrides), load: loadInfo() };
 }
 
 export function jobsReadyScreen(): Extract<JobsScreen, { kind: "ready" }> {

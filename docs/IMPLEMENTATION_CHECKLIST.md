@@ -191,9 +191,9 @@ desktop check on Windows `[Win]`.
 ### Empire and world
 - [x] J14 Businesses. 2026-12-23, Linux VM + browser preview (`BusinessesPage` at `/businesses`, `me-app::businesses`: real income, status pill, Collect via ledger; Phase 6 adds staff/tier pills, status detail, payroll and blocked wording and a Business Market with five-listing rules; Phase 7 adds named role rows with Hire, signing fees, caps and effects, per-role payroll, Sell with a two-step confirm that shows fair value and pending income, and Close with a confirm and no payout; screenshots at 1440x900 and 1280x800)
 - [x] J15 Properties. 2026-12-23, Linux VM + browser preview (`PropertiesPage` at `/properties`, `me-app::properties`: market with price, income, districts and requirements, buy through the ledger, owned list, daily income via tick pipeline and Collect; Phase 6 adds Residential/Suburb districts so Walk-up and Maple Heights Duplex are reachable, plus Old Town Lock-up and a five-listing fresh market aligned with Manage Business; Phase 7 adds Lease out for 7 days with rent at the day boundary, End lease, Sell at 75% of purchase with a confirm, sale blocked while leased, lease status and rent on owned cards, and shared blocked wording; `tests/crew_and_properties.rs`, `tests/business_and_upkeep.rs`)
-- [ ] J16 City Map
-- [ ] J17 District
-- [ ] J18 Territory — partial: Districts page at `/territory` shows all 12 districts from the content pack with type, flavour, controller and control share, claim cost, city share, base output, opportunity and borders; open: claim action, map polygons
+- [ ] J16 City Map — partial: City Map at `/territory` (Phase 9) shows near-black ground, crimson accents, gold highlights, dense briefing sidebar (rules, legend, your districts, recent territory actions), header counts and city share, and 12 district tiles with type, controller pill, description, controller, control share bar, claim cost, city share, effective opportunity, adjacency badge, borders and a working claim button with a confirm dialog that states the cost; open: map polygons, pan and zoom
+- [ ] J17 District — partial: District detail at `/territory/:districtId` (Phase 9) shows overview and control share, `Adjacency Effect` in plain words with base/bonus/total and controlled borders, allowed businesses and properties with `Owned here`, `Control History` newest first with from → to, cost, tick and time, `District Brief`, `Claim Rules`, `Legend`, claim action and error/retry states; open: richer district management actions, upgrades and building slots
+- [ ] J18 Territory — partial: claim loop in the engine (Phase 9) pays the claim cost through the ledger to the city account, sets the player as controller at 100%, updates city and district share, writes the `districts` row, logs the activity tick feed and saves payload version 7 with history and last claim tick; guards refuse unknown, already-owned, same-tick and short-of-cash claims with a plain reason; adjacency bonus of +2.5% per controlled bordering district capped at +10% lives in `me-content`; open: rival claim AI, wars, trade and long-term adjacency effects
 - [ ] J19 Organization — partial: helper roster on the Crew screen shows crew helpers and the dashboard counts them; open: full org management
 - [ ] J20 Roster
 - [ ] J21 Member
@@ -225,7 +225,7 @@ Screen count check: 13 + 20 + 9 = 42.
 
 ## K. Content pack
 
-- [ ] K1 5 cities and 52 districts with stats, adjacency and map polygons
+- [ ] K1 5 cities and 52 districts with stats, adjacency and map polygons — partial: 1 city with 12 districts, stats, claim costs, city shares, borders and data-driven adjacency constants in `me-content` (Phase 9); open: 4 more cities, 40 more districts and map polygons
 - [ ] K2 110 crimes across 10 categories (solo and group, all fields)
 - [x] K3 32 businesses across 8 industries with upgrade tiers. 2026-12-23, Linux VM (`crates/me-content/src/catalogue.rs`: 4 per industry, 3 upgrade tiers each at 25/50/75% cost and 1.25/1.55/1.90 revenue, 3-4 named roles per business, data-driven tiers in `me-core`; lint and mutation tests in `tests/catalogue.rs`; reachability and fresh-world progression proof in `tests/progression.rs`; 12 districts covering all 12 types; 12 property listings incl. 2 safehouses and 8 income properties)
 - [ ] K4 54 properties across 9 classes with upgrade tiers

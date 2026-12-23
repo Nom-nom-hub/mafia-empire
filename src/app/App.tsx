@@ -6,6 +6,7 @@ import { DashboardPage } from "./dashboard/DashboardPage";
 import { JobsPage } from "./dashboard/JobsPage";
 import { PropertiesPage } from "./dashboard/PropertiesPage";
 import { SystemPage } from "./SystemPage";
+import { DistrictDetailPage } from "./dashboard/DistrictDetailPage";
 import { TerritoryPage } from "./dashboard/TerritoryPage";
 
 /** Routes: Home, Start a Job, Manage Business, Crew, Properties, Districts and the `/system` check. */
@@ -19,6 +20,7 @@ export function App() {
         <Route path="/crew" element={<CrewPage />} />
         <Route path="/properties" element={<PropertiesPage />} />
         <Route path="/territory" element={<TerritoryPage />} />
+        <Route path="/territory/:districtId" element={<DistrictDetailPage />} />
         <Route path="/system" element={<SystemPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

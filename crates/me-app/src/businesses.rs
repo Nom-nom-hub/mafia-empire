@@ -34,7 +34,7 @@ use crate::wording::{
 use crate::world::{
     CITY_ACCOUNT, CITY_ID, DashboardView, LoadInfo, LoadedWorld, WorldError, WorldSave,
     build_dashboard, business_net_with_roles, business_role_income, business_tier_bps,
-    business_upgrade_cost, business_wages_for_roles, district_opportunity_bps,
+    business_upgrade_cost, business_wages_for_roles, district_opportunity_with_adjacency,
     effective_business_status, format_cents, format_duration, load_and_advance, role_counts_for,
     role_total, starter_role_counts,
 };
@@ -503,7 +503,7 @@ fn build_market(save: &WorldSave) -> Vec<BusinessListingView> {
         };
         let opportunity = selected
             .as_deref()
-            .map(|id| district_opportunity_bps(&pack, id))
+            .map(|id| district_opportunity_with_adjacency(&pack, save, id))
             .unwrap_or(10_000);
         let full_counts = starter_role_counts(def, def.required_staff);
         let full_income = business_net_with_roles(def, 0, &full_counts, opportunity).unwrap_or(0);
@@ -1016,7 +1016,7 @@ fn buy_inner(
             actor_id: &save.character.id,
         },
     )?;
-    let opportunity = district_opportunity_bps(&pack, &district_id);
+    let opportunity = district_opportunity_with_adjacency(&pack, save, &district_id);
     let empty_roles = std::collections::BTreeMap::new();
     let net = business_net_with_roles(def, 0, &empty_roles, opportunity)?;
     insert_business(
@@ -1189,7 +1189,8 @@ fn staff_inner(
     let next_total = role_total(&counts);
     save.business_staff
         .insert(business_id.to_owned(), next_total);
-    let opportunity = district_opportunity_bps(&pack, &save.businesses[index].district_id);
+    let opportunity =
+        district_opportunity_with_adjacency(&pack, save, &save.businesses[index].district_id);
     let income = business_role_income(&def, tier, &counts, opportunity)?;
     save.businesses[index].net_cents_per_day = income.net_cents;
     let cost_display = format_cents(cost);
@@ -1312,7 +1313,8 @@ fn upgrade_inner(
     )?;
     save.businesses[index].tier = next_tier;
     let counts = role_counts_for(save, &save.businesses[index], &def);
-    let opportunity = district_opportunity_bps(&pack, &save.businesses[index].district_id);
+    let opportunity =
+        district_opportunity_with_adjacency(&pack, save, &save.businesses[index].district_id);
     let income = business_role_income(&def, next_tier, &counts, opportunity)?;
     save.businesses[index].net_cents_per_day = income.net_cents;
     let cost_display = format_cents(cost);

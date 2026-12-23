@@ -1,13 +1,15 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as ipc from "../../lib/ipc";
+import type { ClaimDistrictResult, DashboardView } from "../../lib/ipc";
 import { TerritoryPage } from "./TerritoryPage";
-import { readyState } from "./testFixtures";
+import { dashboardView, readyState } from "./testFixtures";
 
 vi.mock("../../lib/ipc", () => ({
   dashboard: vi.fn(),
+  claimDistrict: vi.fn(),
 }));
 
 const mocked = vi.mocked(ipc);
@@ -20,45 +22,142 @@ function renderPage() {
   );
 }
 
-describe("TerritoryPage", () => {
+function claimedHarborDashboard(): DashboardView {
+  const base = dashboardView();
+  return dashboardView({
+    territory: {
+      ...base.territory,
+      shareBps: 3_000,
+      shareDisplay: "30.0%",
+      controlledDistricts: 2,
+      summary: "Your crew controls 2 of 2 districts in Vesper Bay. Rival crews hold the rest.",
+      districts: base.territory.districts.map((district) =>
+        district.id === "harbor_row"
+          ? {
+              ...district,
+              controllerName: "Vito Moretti Family",
+              controlledByPlayer: true,
+              controlBps: 10_000,
+              canClaim: false,
+              claimBlockReason: "Your crew already controls Harbor Row.",
+            }
+          : district,
+      ),
+    },
+  });
+}
+
+describe("TerritoryPage city map", () => {
   beforeEach(() => {
     vi.resetAllMocks();
   });
 
-  it("lists every district with type, flavour, claim cost, city share and control", async () => {
+  it("shows district tiles with controller, share, legend and claim state", async () => {
     mocked.dashboard.mockResolvedValue(readyState());
     renderPage();
 
-    expect(await screen.findByRole("heading", { name: "Districts" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "City Map" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Territory" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByText("2 districts in Vesper Bay. Claims open in a later phase; costs and shares are live from the content pack.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "How Territory Works" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Legend" })).toBeInTheDocument();
+    expect(screen.getByText("Your crew controls the district")).toBeInTheDocument();
 
-    const lantern = screen.getByRole("region", { name: "District: Lantern Quarter" });
+    const lantern = screen.getByRole("region", { name: "District tile: Lantern Quarter" });
     expect(within(lantern).getByRole("heading", { name: "Lantern Quarter" })).toBeInTheDocument();
     expect(within(lantern).getByText("Nightlife")).toBeInTheDocument();
-    expect(
-      within(lantern).getByText("Bars, clubs and late-night money on the old waterfront."),
-    ).toBeInTheDocument();
+    expect(within(lantern).getByText("Your crew")).toBeInTheDocument();
+    expect(within(lantern).getByText("Vito Moretti Family")).toBeInTheDocument();
+    expect(within(lantern).getByText("50%")).toBeInTheDocument();
     expect(within(lantern).getByText("$55,000.00")).toBeInTheDocument();
     expect(within(lantern).getByText("12.0%")).toBeInTheDocument();
-    expect(within(lantern).getByText("$2,400.00/day")).toBeInTheDocument();
-    expect(within(lantern).getByText("Vito Moretti Family · 50%")).toBeInTheDocument();
     expect(within(lantern).getByText("Borders: Harbor Row, Maple Heights")).toBeInTheDocument();
+    expect(within(lantern).getByRole("button", { name: "Claim" })).toBeDisabled();
+    expect(
+      within(lantern).getByText("Your crew already controls Lantern Quarter."),
+    ).toBeInTheDocument();
 
-    const harbor = screen.getByRole("region", { name: "District: Harbor Row" });
+    const harbor = screen.getByRole("region", { name: "District tile: Harbor Row" });
     expect(within(harbor).getByText("Docks")).toBeInTheDocument();
-    expect(within(harbor).getByText("Vesper Dockers · 65%")).toBeInTheDocument();
+    expect(within(harbor).getByText("Rival crew")).toBeInTheDocument();
+    expect(within(harbor).getByText("Vesper Dockers")).toBeInTheDocument();
+    expect(within(harbor).getByText("65%")).toBeInTheDocument();
     expect(within(harbor).getByText("$45,000.00")).toBeInTheDocument();
     expect(within(harbor).getByText("11.0%")).toBeInTheDocument();
+    expect(within(harbor).getByText("+2.5%")).toBeInTheDocument();
+    expect(within(harbor).getByRole("button", { name: "Claim · $45,000.00" })).toBeEnabled();
+  });
+
+  it("claims a district after a confirm dialog that states the cost", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    const result: ClaimDistrictResult = {
+      notice: {
+        action: "claim",
+        districtId: "harbor_row",
+        districtName: "Harbor Row",
+        title: "District claimed",
+        message: "Harbor Row is now under your crew's control for $45,000.00.",
+        costCents: 4_500_000,
+        costDisplay: "$45,000.00",
+        ledgerTxId: "district-claim-20360360-harbor_row",
+        ledgerMemo: "District claim: Harbor Row",
+        stateHash: "a".repeat(64),
+      },
+      dashboard: claimedHarborDashboard(),
+    };
+    mocked.claimDistrict.mockResolvedValue(result);
+    renderPage();
+
+    const harbor = await screen.findByRole("region", { name: "District tile: Harbor Row" });
+    fireEvent.click(within(harbor).getByRole("button", { name: "Claim · $45,000.00" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Confirm district claim" });
+    expect(within(dialog).getByRole("heading", { name: "Claim Harbor Row?" })).toBeInTheDocument();
+    expect(within(dialog).getAllByText("$45,000.00").length).toBeGreaterThan(0);
+    expect(within(dialog).getByText(/moves from Vesper Dockers to your crew/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/One district claim is allowed per tick/)).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm claim · $45,000.00" }));
+
+    await waitFor(() => {
+      expect(mocked.claimDistrict).toHaveBeenCalledWith({ districtId: "harbor_row" });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Confirm district claim" })).not.toBeInTheDocument();
+    });
+    const updated = screen.getByRole("region", { name: "District tile: Harbor Row" });
+    expect(within(updated).getByText("Your crew")).toBeInTheDocument();
+    expect(within(updated).getByRole("button", { name: "Claim" })).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Harbor Row is now under your crew's control for $45,000.00.",
+    );
+  });
+
+  it("shows the engine refusal inside the dialog and keeps the map unchanged", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    mocked.claimDistrict.mockRejectedValue(
+      new Error(
+        "world error: Harbor Row can not be claimed yet. Claim cost: $45,000.00 — you have $25,000.00. Collect income or do jobs first",
+      ),
+    );
+    renderPage();
+
+    const harbor = await screen.findByRole("region", { name: "District tile: Harbor Row" });
+    fireEvent.click(within(harbor).getByRole("button", { name: "Claim · $45,000.00" }));
+    const dialog = screen.getByRole("dialog", { name: "Confirm district claim" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm claim · $45,000.00" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("can not be claimed yet");
+    expect(screen.getByRole("dialog", { name: "Confirm district claim" })).toBeInTheDocument();
+    expect(within(harbor).getByText("Rival crew")).toBeInTheDocument();
   });
 
   it("offers a clear error and retry when the engine call fails", async () => {
     mocked.dashboard.mockRejectedValueOnce(new Error("engine offline"));
     renderPage();
     expect(await screen.findByText("engine offline")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "We could not open the districts" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "We could not open the city map" })).toBeInTheDocument();
     mocked.dashboard.mockResolvedValue(readyState());
-    screen.getByRole("button", { name: "Try again" }).click();
-    expect(await screen.findByRole("heading", { name: "Districts" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "City Map" })).toBeInTheDocument();
   });
 });

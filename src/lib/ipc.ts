@@ -251,7 +251,73 @@ export interface TerritoryView {
     opportunityBps: number;
     baseOutputDisplay: string;
     adjacentNames: string[];
+    baseOpportunityBps: number;
+    adjacencyBonusBps: number;
+    adjacentControlledNames: string[];
+    adjacencyLabel: string;
+    canClaim: boolean;
+    claimBlockReason: string | null;
   }[];
+}
+
+export interface ClaimDistrictRequest {
+  districtId: string;
+}
+
+export interface ClaimDistrictNotice {
+  action: string;
+  districtId: string;
+  districtName: string;
+  title: string;
+  message: string;
+  costCents: number;
+  costDisplay: string;
+  ledgerTxId: string;
+  ledgerMemo: string;
+  stateHash: string;
+}
+
+export interface ClaimDistrictResult {
+  notice: ClaimDistrictNotice;
+  dashboard: DashboardView;
+}
+
+export interface DistrictDetailRequest {
+  districtId: string;
+}
+
+export interface DistrictBusinessView {
+  defId: string;
+  name: string;
+  industryLabel: string;
+  minRankLabel: string;
+  priceDisplay: string;
+  ownedHere: boolean;
+}
+
+export interface DistrictPropertyView {
+  defId: string;
+  name: string;
+  classLabel: string;
+  priceDisplay: string;
+  incomeDisplay: string;
+  ownedHere: boolean;
+}
+
+export interface DistrictHistoryView {
+  atTick: number;
+  timeLabel: string;
+  fromController: string;
+  toController: string;
+  costDisplay: string;
+}
+
+export interface DistrictDetailView {
+  district: TerritoryView["districts"][number];
+  businesses: DistrictBusinessView[];
+  properties: DistrictPropertyView[];
+  history: DistrictHistoryView[];
+  historySummary: string;
 }
 
 export interface EventView {
@@ -873,7 +939,9 @@ type EngineCommand =
   | "buy_property"
   | "sell_property"
   | "lease_property"
-  | "end_property_lease";
+  | "end_property_lease"
+  | "claim_district"
+  | "district_detail";
 
 interface EngineBridgePayload {
   command: EngineCommand;
@@ -891,7 +959,9 @@ interface EngineBridgePayload {
     | AssignHelperRequest
     | DismissHelperRequest
     | BuyPropertyRequest
-    | PropertyActionRequest;
+    | PropertyActionRequest
+    | ClaimDistrictRequest
+    | DistrictDetailRequest;
 }
 
 async function bridge<T>(payload: EngineBridgePayload): Promise<T> {
@@ -1088,6 +1158,22 @@ export function endPropertyLease(request: PropertyActionRequest): Promise<Proper
     return invoke<PropertyActionResult>("end_property_lease", { request });
   }
   return bridge<PropertyActionResult>({ command: "end_property_lease", request });
+}
+
+/** Claim one district for the player crew through the ledger. */
+export function claimDistrict(request: ClaimDistrictRequest): Promise<ClaimDistrictResult> {
+  if (isTauriRuntime()) {
+    return invoke<ClaimDistrictResult>("claim_district", { request });
+  }
+  return bridge<ClaimDistrictResult>({ command: "claim_district", request });
+}
+
+/** District detail: local businesses, properties, adjacency bonus and history. */
+export function districtDetail(request: DistrictDetailRequest): Promise<DistrictDetailView> {
+  if (isTauriRuntime()) {
+    return invoke<DistrictDetailView>("district_detail", { request });
+  }
+  return bridge<DistrictDetailView>({ command: "district_detail", request });
 }
 
 /** Version and contract numbers of the running build. */

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use me_content::catalogue::{ADJACENCY_OPPORTUNITY_BONUS_BPS, ADJACENCY_OPPORTUNITY_BONUS_CAP_BPS};
 use me_content::kinds::{
     AiOrgTemplateDef, AiPersonality, BusinessDef, BusinessRoleEffect, DistrictDef, EventDef,
     OrgRankTemplateDef,
@@ -56,7 +57,7 @@ use crate::tick::{AdvanceInfo, advance_with_conn};
 /// Save id of the live world state inside the world database.
 pub const WORLD_SAVE_ID: &str = "current";
 /// Payload shape version of `WorldSave`.
-pub const WORLD_PAYLOAD_VERSION: u32 = 6;
+pub const WORLD_PAYLOAD_VERSION: u32 = 7;
 /// Oldest payload shape this build can still open (upgraded on load).
 pub const MIN_WORLD_PAYLOAD_VERSION: u32 = 2;
 /// Starting wallet stake, in cents ($75,000.00). The starter front is bought
@@ -248,6 +249,23 @@ pub struct WorldSave {
     /// Property id -> active lease contract.
     #[serde(default)]
     pub property_leases: BTreeMap<String, PropertyLeaseSave>,
+    /// Claimed districts in claim order (oldest first).
+    #[serde(default)]
+    pub district_history: Vec<DistrictHistorySave>,
+    /// Tick of the most recent district claim; one claim per tick.
+    #[serde(default)]
+    pub last_claim_tick: Option<u64>,
+}
+
+/// One recorded district control change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistrictHistorySave {
+    pub district_id: String,
+    pub at_tick: u64,
+    pub from_controller_name: String,
+    pub to_controller_name: String,
+    pub cost_cents: i64,
 }
 
 /// One active property lease. Rent posts to the property holding account at
@@ -749,6 +767,18 @@ pub struct DistrictView {
     pub opportunity_bps: i32,
     pub base_output_display: String,
     pub adjacent_names: Vec<String>,
+    /// Base opportunity from the content pack, before adjacency effects.
+    pub base_opportunity_bps: i32,
+    /// Opportunity bonus from bordering districts the player crew controls.
+    pub adjacency_bonus_bps: i32,
+    /// Names of bordering districts the player crew controls.
+    pub adjacent_controlled_names: Vec<String>,
+    /// Plain words about the adjacency effect for this district.
+    pub adjacency_label: String,
+    /// True when the player crew can claim this district now.
+    pub can_claim: bool,
+    /// Plain reason when the district cannot be claimed now.
+    pub claim_block_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -946,7 +976,7 @@ pub(crate) fn format_duration(seconds: u64) -> String {
     }
 }
 
-fn format_ago(now_tick: u64, at_tick: u64) -> String {
+pub(crate) fn format_ago(now_tick: u64, at_tick: u64) -> String {
     let seconds = now_tick.saturating_sub(at_tick).saturating_mul(60);
     if seconds < 60 {
         "just now".to_owned()
@@ -1326,6 +1356,90 @@ pub(crate) fn district_opportunity_bps(
         .find(|d| d.id == district_id)
         .map(|d| d.opportunity_bps)
         .unwrap_or(10_000)
+}
+
+/// Adjacency bonus for one district and the names of the bordering districts
+/// the player crew controls. The rate and cap come from `me-content`.
+fn adjacency_bonus_from_districts(
+    pack: &me_content::kinds::ContentPack,
+    districts: &[DistrictSave],
+    district_id: &str,
+) -> (i32, Vec<String>) {
+    let Some(def) = pack.districts.iter().find(|d| d.id == district_id) else {
+        return (0, Vec::new());
+    };
+    let mut names: Vec<String> = Vec::new();
+    for neighbor in &def.adjacent {
+        if let Some(saved) = districts
+            .iter()
+            .find(|saved| saved.district_id == *neighbor)
+            && saved.controller_type == "org"
+            && saved.control_bps >= 5_000
+        {
+            names.push(saved.name.clone());
+        }
+    }
+    let count = i32::try_from(names.len()).unwrap_or(i32::MAX);
+    let bonus = count
+        .saturating_mul(ADJACENCY_OPPORTUNITY_BONUS_BPS)
+        .min(ADJACENCY_OPPORTUNITY_BONUS_CAP_BPS);
+    (bonus, names)
+}
+
+/// Adjacency bonus and bordering player-controlled district names for a save.
+pub(crate) fn adjacency_bonus_for_save(
+    pack: &me_content::kinds::ContentPack,
+    save: &WorldSave,
+    district_id: &str,
+) -> (i32, Vec<String>) {
+    adjacency_bonus_from_districts(pack, &save.districts, district_id)
+}
+
+/// Effective business opportunity for a district: content base plus the
+/// adjacency bonus from bordering districts the player crew controls.
+pub(crate) fn district_opportunity_with_adjacency(
+    pack: &me_content::kinds::ContentPack,
+    save: &WorldSave,
+    district_id: &str,
+) -> i32 {
+    let (bonus, _) = adjacency_bonus_for_save(pack, save, district_id);
+    district_opportunity_bps(pack, district_id).saturating_add(bonus)
+}
+
+/// Basis points as a short percentage, e.g. 250 -> "2.5%".
+pub(crate) fn format_bps_percent(bps: i32) -> String {
+    let whole = bps / 100;
+    let tenths = (bps % 100) / 10;
+    if tenths == 0 {
+        format!("{whole}%")
+    } else {
+        format!("{whole}.{tenths}%")
+    }
+}
+
+/// Why a district cannot be claimed now, or `None` when the claim is allowed.
+pub(crate) fn claim_block_reason(
+    save: &WorldSave,
+    def: &DistrictDef,
+    district: &DistrictSave,
+    cash_cents: i64,
+) -> Option<String> {
+    if district.controller_type == "org" {
+        return Some(format!("Your crew already controls {}.", district.name));
+    }
+    if save.last_claim_tick == Some(save.tick) {
+        return Some(
+            "You can only claim one district per tick. Wait for the next tick.".to_owned(),
+        );
+    }
+    if cash_cents < def.claim_cost_cents {
+        return Some(format!(
+            "{} can not be claimed yet. {}",
+            district.name,
+            crate::wording::cost_requirement("Claim cost", def.claim_cost_cents, cash_cents)
+        ));
+    }
+    None
 }
 
 struct OrgSeed {
@@ -1807,7 +1921,9 @@ fn create_solo_world_inner(
             "purchase",
             "Chop Shop purchase",
         )?;
-        let shop_income = business_income(&shop_def, 0, rival_district.opportunity_bps)?;
+        let rival_opportunity = rival_district.opportunity_bps
+            + adjacency_bonus_from_districts(&pack, &districts, &rival_district.id).0;
+        let shop_income = business_income(&shop_def, 0, rival_opportunity)?;
         insert_business(
             conn,
             &NewBusiness {
@@ -2052,6 +2168,8 @@ fn create_solo_world_inner(
             business_role_staff: starter_role_staff.clone(),
             business_hire_counter: 0,
             property_leases: BTreeMap::new(),
+            district_history: Vec::new(),
+            last_claim_tick: None,
         };
 
         let _hash = write_world(&store, &save, conn)?;
@@ -2372,6 +2490,7 @@ pub(crate) fn legacy_strip_marker(payload_version: u32) -> Option<&'static str> 
         3 => Some(",\"skills\":"),
         4 => Some(",\"businessStaff\":"),
         5 => Some(",\"businessRoleStaff\":"),
+        6 => Some(",\"districtHistory\":"),
         _ => None,
     }
 }
@@ -2450,7 +2569,8 @@ fn upgrade_business_staff(save: &mut WorldSave) -> Result<(), AppError> {
         let total = role_total(&counts);
         save.business_role_staff.insert(id.clone(), counts.clone());
         save.business_staff.insert(id, total);
-        let opportunity = district_opportunity_bps(&pack, &save.businesses[index].district_id);
+        let opportunity =
+            district_opportunity_with_adjacency(&pack, save, &save.businesses[index].district_id);
         let tier = save.businesses[index].tier;
         save.businesses[index].net_cents_per_day =
             business_net_with_roles(&def, tier, &counts, opportunity)?;
@@ -2867,6 +2987,24 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
         .map(|d| {
             let def = pack.districts.iter().find(|def| def.id == d.district_id);
             let share = def.map(|def| def.city_share_bps).unwrap_or(0);
+            let base_opportunity_bps = def.map(|def| def.opportunity_bps).unwrap_or(10_000);
+            let (adjacency_bonus_bps, adjacent_controlled_names) =
+                adjacency_bonus_for_save(&pack, save, &d.district_id);
+            let adjacency_label = if adjacent_controlled_names.is_empty() {
+                "Your crew controls no bordering district. No adjacency bonus.".to_owned()
+            } else {
+                let count = adjacent_controlled_names.len();
+                format!(
+                    "Your crew controls {count} bordering {} ({}): +{} business opportunity.",
+                    if count == 1 { "district" } else { "districts" },
+                    adjacent_controlled_names.join(", "),
+                    format_bps_percent(adjacency_bonus_bps)
+                )
+            };
+            let block_reason = match def {
+                Some(def) => claim_block_reason(save, def, d, cash_cents),
+                None => Some("This district is not in the content pack.".to_owned()),
+            };
             DistrictView {
                 id: d.district_id.clone(),
                 name: d.name.clone(),
@@ -2881,7 +3019,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 claim_cost_display: format_cents(def.map(|def| def.claim_cost_cents).unwrap_or(0)),
                 city_share_bps: share,
                 city_share_display: format!("{}.{}%", share / 100, (share % 100) / 10),
-                opportunity_bps: def.map(|def| def.opportunity_bps).unwrap_or(10_000),
+                opportunity_bps: base_opportunity_bps.saturating_add(adjacency_bonus_bps),
                 base_output_display: format!(
                     "{}/day",
                     format_cents(def.map(|def| def.base_output_cents_per_day).unwrap_or(0))
@@ -2889,6 +3027,12 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 adjacent_names: def
                     .map(|def| def.adjacent.iter().map(|id| district_name(id)).collect())
                     .unwrap_or_default(),
+                base_opportunity_bps,
+                adjacency_bonus_bps,
+                adjacent_controlled_names,
+                adjacency_label,
+                can_claim: block_reason.is_none(),
+                claim_block_reason: block_reason,
             }
         })
         .collect();

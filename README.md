@@ -7,7 +7,7 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
-## Current status: Phases 0-7 done, plus Phase 8 content catalogue and districts view
+## Current status: Phases 0-8 done, plus Phase 9 territory claim loop and City Map (dev milestone)
 
 Phase 0 delivered the documents, the six-crate workspace, the SQLite storage
 proof, the Tauri 2 shell and the React front end (commit `8050077`).
@@ -418,16 +418,112 @@ Phase 8 makes the content pack its own phase: the full catalogue is authored as 
   `p8-territory-1440-top.png`, `p8-territory-1440-bottom.png`,
   `p8-territory-1280-top.png`, `p8-territory-1280-bottom.png`.
 
+Phase 9 adds the territory claim loop, adjacency effects and the City Map with district detail (dev milestone, no release step; Wars and Marketplace are untouched):
+
+- Claim in the engine (`crates/me-app/src/territory.rs`, `claim_district`, IPC
+  command `claim-district`, bridge `claim_district`): the claim pays the
+  district claim cost from the player wallet to `city:vesper_bay` through the
+  ledger (`district-claim-{tick}-{district_id}`, kind `district_claim`, memo
+  `District claim: {name}`), sets the controller to the player org at 10,000
+  bps control (100%), recomputes the city control share and per-district
+  share, writes the `districts` row, logs a territory entry in the activity
+  tick log, adds a notification, recalculates stored business net income for
+  the new adjacency bonus and appends a control-history entry. Guard order and
+  refusal reasons: unknown district (`Unknown district: {id}.`), district
+  already held by the player (`Your crew already controls {name}.`), second
+  claim on the same tick (`You can only claim one district per tick. Wait for
+  the next tick.`), then cash (`{name} can not be claimed yet. Claim cost: $X
+  — you have $Y. Collect income or do jobs first`). The result carries the
+  refusal as a clear message and changes nothing.
+- Save payload version 7: two appended fields, `district_history` (serde
+  default, camelCase; district id, tick, from/to controller names and cost in
+  cents) and `last_claim_tick`. The v2 to v6 migration strips the trailing
+  `districtHistory` marker (v6; older markers unchanged) so existing saves
+  stay loadable and upgraded worlds hash-equal fresh worlds. The round-trip,
+  v6 upgrade and scripted claim tests live in `crates/me-app/tests/territory_claim.rs`
+  and the updated migration test in `tests/business_and_upkeep.rs`.
+- Adjacency effects: the numbers live in `crates/me-content/src/catalogue.rs`:
+  `ADJACENCY_OPPORTUNITY_BONUS_BPS = 250` (+2.5% business opportunity per
+  bordering district the player org controls at 5000 bps or more) and
+  `ADJACENCY_OPPORTUNITY_BONUS_CAP_BPS = 1_000` (+10% cap). Effective
+  opportunity is content base plus bonus and drives business net income and
+  the district detail. The detail states the effect in plain words, for
+  example `Your crew controls 1 bordering district (Lantern Quarter): +2.5%
+  business opportunity.` or `Your crew controls no bordering district. No
+  adjacency bonus.` In a fresh world Harbor Row has +2.5% from bordering
+  Lantern Quarter (Chop Shop income includes it) and Lantern Quarter has no
+  bonus; claiming The Undercity gives Lantern Quarter +2.5% (Corner Bar net
+  80,880 to 84,480 cents/day) and raises Harbor Row and Old Town Row to +5%.
+- City Map at `/territory` (nav tab Territory): near-black ground with crimson
+  accents and gold highlights, dense briefing sidebar (`How Territory Works`,
+  `Legend`, `Your Districts`, `Recent Territory Actions`), a header with the
+  district counts and city share, and 12 district tiles with type, controller
+  pill, description, controller name, control share bar, claim cost, city
+  share, effective opportunity, adjacency badge, borders and links. Claimable
+  tiles show a gold `Claim · $cost` button; blocked tiles show a disabled
+  Claim button with the engine reason. The confirm dialog (`role="dialog"`,
+  `aria-modal`) states the exact cost, who holds the district now, the ledger
+  transfer to the city account, the one-claim-per-tick rule, the adjacency
+  rule and the history note before the player confirms. The page updates from
+  the claim result, shows the notice and surfaces engine refusals in the
+  dialog. Loading, error and retry states are included.
+- District detail at `/territory/:districtId` (opened by `District details →`
+  on a tile or from `Your Districts`): overview with controller, control bar,
+  control share, claim cost, city share, base output, base opportunity and
+  effective opportunity; `Adjacency Effect` panel with base, bonus and total
+  plus controlled borders; the district's allowed businesses (industry, min
+  rank, price, `Owned here`) and properties (class, price, daily income,
+  `Owned here`); `Control History` newest first with from → to, cost, tick and
+  time; `District Brief`, `Claim Rules` and `Legend` sidebar; claim button,
+  confirm dialog and live refresh after a claim; error and retry states.
+- Tests: 5 new Rust tests cover claim success, ledger payment, tick log,
+  history and save round-trip; each refusal (unknown, already owned, same
+  tick, cash) with advance-one-tick unlock; adjacency maths, data constants and
+  labels; district detail; and a scripted sequence (fund, claim The Undercity,
+  +1 tick Emerald Park, +1 tick Maple Heights) under a fixed clock with pinned
+  hash `06fdbfc6d0b1bf0de19bfd5b325743053d26ef6c4212fc75812e4c04a693af83`.
+  `me-simctl run-script --seed 7` keeps hash `d4ab7a23...c88f2` (no claims).
+  The pre-existing real-clock loop in `tick_and_actions.rs` was flaky when a
+  failed pickpocket roll jailed the character before the loop saw both
+  outcomes; the loop now clears jail each pinned tick while keeping all
+  outcome assertions. Front-end tests: 55 across 10 files, including City Map
+  tile/legend/claim/refusal/error and District detail render/claim/error.
+- Look check (Linux VM + browser preview, dark only): a fresh dev world was
+  loaded (v6 save auto-upgraded to payload version 7), the City Map was viewed
+  at 1440x900 and 1280x800, and The Undercity was claimed through the real UI
+  at $18,000.00. Before the claim: wallet $25,000.00, 1 of 12 districts,
+  4.2% share. After: wallet $7,000.00, 2 of 12 districts, 12.5% share,
+  The Undercity at 100% with +2.5% adjacency, Harbor Row and Old Town Row at
+  +5%, recent territory action and toast shown, and the claim persisted after
+  a page reload. District detail was opened from the tile, viewed at both
+  sizes (top and bottom), and showed the adjacency panel, businesses,
+  properties and `Unclaimed → Vito Moretti Family`, `Claim paid $18,000.00`;
+  after reload the same history entry was present. No horizontal overflow and
+  no browser console messages at either size. Payload version 7 was confirmed
+  in the saved world (`out/dev-world/worlds/solo.db`).
+- Honest limits: this is a dev milestone with no release step. Claims are a
+  player action only; rivals do not claim districts yet. Adjacency applies to
+  districts bordered by player-controlled districts; trade and other
+  long-term adjacency effects wait for later phases. History stores claims
+  only. The map is a responsive tile grid, not map polygons, and covers the
+  one city (12 districts) in the content pack. Tauri was not compiled on this
+  Linux VM; screens were checked in the browser preview only.
+  Phase 9 screenshots (not committed, under `out/`): `phase9-map-1440.png`,
+  `phase9-map-1280.png`, `phase9-claim-dialog-1440.png`,
+  `phase9-map-claimed-top-1440.png`, `phase9-detail-1440.png`,
+  `phase9-detail-1280.png`, `phase9-detail-bottom-1440.png`,
+  `phase9-detail-bottom-1280.png`.
+
 | Check | Result on 2026-12-23 (Linux cloud workspace) |
 | --- | --- |
 | `cargo fmt --all --check` | Pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| `cargo test --workspace` | Pass: 285 tests (me-core 154, me-content 44, me-store 31, me-net 9, me-sim 9, me-app 38, incl. 11 business/upkeep tests, 5 crew/property tests, new catalogue lint/reachability tests, progression proof and balance report) |
+| `cargo test --workspace` | Pass: 290 tests (me-core 154, me-content 44, me-store 31, me-net 9, me-sim 9, me-app 43, incl. 5 territory claim tests, 11 business/upkeep tests, 5 crew/property tests, catalogue lint/reachability tests, progression proof and balance report) |
 | `me-simctl prove` | Pass: schema version 2, save round-trip and integrity OK |
-| `me-simctl run-script --seed 7` | Pass: 43,200 ticks, hash `d4ab7a23...c88f2`, ledger total 0, stable on rerun |
+| `me-simctl run-script --seed 7` | Pass: 43,200 ticks, hash `d4ab7a23...c88f2`, ledger total 0, unchanged in Phase 9; scripted claim sequence hash `06fdbfc6...af83` pinned in `tests/territory_claim.rs` |
 | `npm run typecheck` (tsc strict) | Pass |
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
-| `npm run test` (Vitest) | Pass: 50 tests in 9 files (dashboard 13, jobs 5, businesses 8, crew 6, properties 6, territory 2, system 3, format 5, ipc 2) |
+| `npm run test` (Vitest) | Pass: 55 tests in 10 files (dashboard 13, jobs 5, businesses 8, crew 6, properties 6, territory 4, district detail 3, system 3, format 5, ipc 2) |
 | `npm run build` (Vite production) | Pass |
 | Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). Phase 5 run 51245226745 on `main` at `0d0751b` passed. Phase 6 run 51252073942 on `main` at `d9288dc` passed all steps: fmt, clippy, the 274 Rust tests, front-end typecheck, lint, 45 tests and build, the Tauri 2 Windows bundle and artifact upload. Phase 7 run 51262870728 on `main` at `6c38c40` passed all steps: fmt, clippy, the 280 Rust tests, front-end typecheck, lint, 47 tests and build, the Tauri 2 Windows bundle and artifact upload. The first Phase 7 run 51261627502 failed on one real-clock cooldown test; the fix (a fixed future tick) is in `6c38c40`. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check. Phase 8 run 51271997782 on `main` at `76e911b` passed all steps: fmt, clippy, the 285 Rust tests, front-end typecheck, lint, 50 tests and build, the Tauri 2 Windows bundle and artifact upload |
 

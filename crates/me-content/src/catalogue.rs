@@ -2213,6 +2213,12 @@ pub fn properties() -> Vec<PropertyDef> {
     ]
 }
 
+/// Business opportunity bonus for each bordering district the player crew
+/// controls, in basis points (2.5% per bordering district).
+pub const ADJACENCY_OPPORTUNITY_BONUS_BPS: i32 = 250;
+/// Cap on the summed adjacency opportunity bonus, in basis points (10%).
+pub const ADJACENCY_OPPORTUNITY_BONUS_CAP_BPS: i32 = 1_000;
+
 /// Price and base-revenue band for one industry, in cents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IndustryBand {

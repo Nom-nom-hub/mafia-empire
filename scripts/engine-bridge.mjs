@@ -64,6 +64,8 @@ export function engineBridge() {
             sell_property: { cli: "sell-property", needsRequest: true },
             lease_property: { cli: "lease-property", needsRequest: true },
             end_property_lease: { cli: "end-property-lease", needsRequest: true },
+            claim_district: { cli: "claim-district", needsRequest: true },
+            district_detail: { cli: "district-detail", needsRequest: true },
           };
           const entry = commands[payload.command];
           const command = entry ? entry.cli : null;

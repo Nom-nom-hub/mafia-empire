@@ -25,7 +25,7 @@ use crate::ledger_ops::{
 };
 use crate::proof::AppError;
 use crate::world::{
-    WorldError, WorldSave, business_role_income, district_opportunity_bps, format_cents,
+    WorldError, WorldSave, business_role_income, district_opportunity_with_adjacency, format_cents,
     format_duration, role_counts_for, role_total,
 };
 
@@ -325,7 +325,7 @@ fn post_daily_income(conn: &Connection, save: &mut WorldSave, tick: u64) -> Resu
         if role_total(&counts) == 0 {
             continue;
         }
-        let opportunity = district_opportunity_bps(&pack, &business.district_id);
+        let opportunity = district_opportunity_with_adjacency(&pack, save, &business.district_id);
         let income = business_role_income(def, business.tier, &counts, opportunity)?;
         if income.income_posted_cents <= 0 {
             continue;
@@ -596,7 +596,8 @@ fn pay_business_payroll(
             save.business_role_staff
                 .insert(business_id.clone(), counts.clone());
             save.business_staff.insert(business_id.clone(), total_staff);
-            let opportunity = district_opportunity_bps(&pack, &business.district_id);
+            let opportunity =
+                district_opportunity_with_adjacency(&pack, save, &business.district_id);
             let net = business_role_income(&def, business.tier, &counts, opportunity)?.net_cents;
             save.businesses[index].net_cents_per_day = net;
         }
