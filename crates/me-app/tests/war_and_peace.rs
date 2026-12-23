@@ -1030,7 +1030,7 @@ fn save_version_10_migrates_v9_guards_and_round_trips_war_state() {
     let migrated = load_world(legacy_dir.path())
         .expect("v9 loads")
         .expect("world exists");
-    assert_eq!(migrated.save.payload_version, 10);
+    assert_eq!(migrated.save.payload_version, 11);
     assert_eq!(migrated.save.guard_officers.len(), 2);
     assert!(
         migrated
@@ -1084,7 +1084,7 @@ fn save_version_10_migrates_v9_guards_and_round_trips_war_state() {
     )
     .expect("attack");
     let saved = save_of(funded);
-    assert_eq!(saved.payload_version, 10);
+    assert_eq!(saved.payload_version, 11);
     assert_eq!(saved.guard_officers.len(), 3);
     assert!(saved.guard_officers.iter().any(|officer| officer.tier == 2));
     assert!(saved.war_history.len() >= 2);

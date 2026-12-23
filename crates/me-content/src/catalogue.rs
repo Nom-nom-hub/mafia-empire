@@ -2593,3 +2593,106 @@ pub fn catalogue_lint(pack: &ContentPack) -> Vec<String> {
 
     issues
 }
+
+// ---------------------------------------------------------------------------
+// Phase 13: district heat, police investigations, jail actions and notoriety
+// ---------------------------------------------------------------------------
+
+/// Highest district heat value.
+pub const DISTRICT_HEAT_MAX: u32 = 1_000;
+/// Heat at which a district becomes watched.
+pub const DISTRICT_HEAT_WATCHED_AT: u32 = 150;
+/// Heat at which a district becomes hot and an investigation starts.
+pub const DISTRICT_HEAT_HOT_AT: u32 = 300;
+/// Heat at which a district is in crackdown.
+pub const DISTRICT_HEAT_CRACKDOWN_AT: u32 = 600;
+/// District heat lost per clean day.
+pub const DISTRICT_HEAT_DECAY_PER_DAY: u32 = 25;
+/// Extra district heat lost per day while the player lays low.
+pub const DISTRICT_HEAT_LAY_LOW_DECAY_PER_DAY: u32 = 150;
+/// Multiplier from a crime's character heat gain to district heat.
+pub const DISTRICT_HEAT_CRIME_MULTIPLIER: u32 = 10;
+/// District heat added when the player declares war on a rival.
+pub const DISTRICT_HEAT_WAR_DECLARE: u32 = 30;
+/// District heat added to the target when the player attacks a rival district.
+pub const DISTRICT_HEAT_WAR_ATTACK: u32 = 80;
+/// Extra district heat added when the player takes a rival district.
+pub const DISTRICT_HEAT_WAR_TAKEN: u32 = 120;
+/// District heat added when a rival raids a player district.
+pub const DISTRICT_HEAT_RIVAL_RAID: u32 = 60;
+/// Extra district heat added when guards shoot it out during a raid.
+pub const DISTRICT_HEAT_GUARD_SHOOTOUT: u32 = 50;
+/// Heat at which a district investigation starts.
+pub const INVESTIGATION_START_HEAT: u32 = DISTRICT_HEAT_HOT_AT;
+/// Days the patrols stage lasts before a warrant is issued.
+pub const INVESTIGATION_PATROL_DAYS: u64 = 2;
+/// Days the warrant stage lasts before a raid squad is assigned.
+pub const INVESTIGATION_WARRANT_DAYS: u64 = 2;
+/// Days the raid squad stage lasts before the raid hits.
+pub const INVESTIGATION_RAID_SQUAD_DAYS: u64 = 1;
+/// Days a lay-low order lasts.
+pub const LAY_LOW_DAYS: u64 = 3;
+/// Days before a new lay-low order can be given.
+pub const LAY_LOW_COOLDOWN_DAYS: u64 = 5;
+/// District heat cut immediately when the player starts laying low.
+pub const LAY_LOW_HEAT_CUT: u32 = 200;
+/// Days a lawyer retainer softens charges.
+pub const LAWYER_RETAINER_DAYS: u64 = 5;
+/// Days before another lawyer retainer can be paid.
+pub const LAWYER_COOLDOWN_DAYS: u64 = 5;
+/// Base cost of a lawyer retainer in cents.
+pub const LAWYER_RETAINER_BASE_CENTS: i64 = 200_000;
+/// Extra lawyer retainer cost per criminal rank step.
+pub const LAWYER_RETAINER_RANK_CENTS: i64 = 40_000;
+/// Extra lawyer retainer cost per notoriety point.
+pub const LAWYER_RETAINER_NOTORIETY_CENTS: i64 = 8_000;
+/// Days before another bribe can be paid.
+pub const BRIBE_COOLDOWN_DAYS: u64 = 5;
+/// Bribe cost per district heat point.
+pub const BRIBE_HEAT_CENTS: i64 = 300;
+/// Bribe cost per criminal rank step.
+pub const BRIBE_RANK_CENTS: i64 = 60_000;
+/// Bribe cost per notoriety point.
+pub const BRIBE_NOTORIETY_CENTS: i64 = 8_000;
+/// Base bribe cost for patrols, warrant and raid-squad officials.
+pub const BRIBE_STAGE_BASE_CENTS: [i64; 3] = [150_000, 300_000, 500_000];
+/// Lowest criminal rank index that can bribe each stage's official.
+pub const BRIBE_STAGE_MIN_RANK_INDEX: [u8; 3] = [1, 2, 3];
+/// Base cost of a jail lawyer motion.
+pub const JAIL_LAWYER_BASE_CENTS: i64 = 120_000;
+/// Extra jail lawyer cost per remaining jail day.
+pub const JAIL_LAWYER_DAY_CENTS: i64 = 50_000;
+/// Extra jail lawyer cost per criminal rank step.
+pub const JAIL_LAWYER_RANK_CENTS: i64 = 20_000;
+/// Extra jail lawyer cost per notoriety point.
+pub const JAIL_LAWYER_NOTORIETY_CENTS: i64 = 5_000;
+/// Days before another jail lawyer motion.
+pub const JAIL_LAWYER_COOLDOWN_DAYS: u64 = 1;
+/// Base cost of a fixer for early release.
+pub const JAIL_FIXER_BASE_CENTS: i64 = 200_000;
+/// Extra fixer cost per remaining jail day.
+pub const JAIL_FIXER_DAY_CENTS: i64 = 100_000;
+/// Extra fixer cost per notoriety point.
+pub const JAIL_FIXER_NOTORIETY_CENTS: i64 = 10_000;
+/// Days before another fixer payment.
+pub const JAIL_FIXER_COOLDOWN_DAYS: u64 = 3;
+/// Fixed cost to order the crew to keep businesses running while jailed.
+pub const JAIL_CREW_COST_CENTS: i64 = 50_000;
+/// Share of normal business income posted while jailed with the crew order.
+pub const JAIL_CREW_INCOME_SHARE_BPS: i32 = 5_000;
+/// Most recent police records kept.
+pub const POLICE_LOG_CAP: usize = 30;
+/// Notoriety needed to open tier 3 crimes.
+pub const NOTORIETY_TIER3_MIN: u32 = 8;
+/// Notoriety added when the player is arrested.
+pub const NOTORIETY_ARREST_GAIN: u32 = 8;
+/// Notoriety added when the player declares war.
+pub const NOTORIETY_WAR_DECLARE_GAIN: u32 = 6;
+/// Notoriety added when the player attacks a rival district.
+pub const NOTORIETY_WAR_ATTACK_GAIN: u32 = 4;
+/// Notoriety added when the player takes a rival district.
+pub const NOTORIETY_WAR_TAKEN_GAIN: u32 = 6;
+/// Notoriety added when a rival takes a player district.
+pub const NOTORIETY_DISTRICT_LOST_GAIN: u32 = 5;
+/// Highest notoriety value used for prices and gates.
+pub const NOTORIETY_MAX: u32 = 100;

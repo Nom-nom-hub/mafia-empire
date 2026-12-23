@@ -74,6 +74,13 @@ export function engineBridge() {
             attack_district: { cli: "attack-district", needsRequest: true },
             offer_truce: { cli: "offer-truce", needsRequest: true },
             demand_tribute: { cli: "demand-tribute", needsRequest: true },
+            bribe_official: { cli: "bribe-official", needsRequest: true },
+            lay_low: { cli: "lay-low", needsRequest: true },
+            hire_lawyer: { cli: "hire-lawyer", needsRequest: true },
+            jail_lawyer: { cli: "jail-lawyer", needsRequest: true },
+            pay_fixer: { cli: "pay-fixer", needsRequest: true },
+            order_crew: { cli: "order-crew", needsRequest: true },
+            serve_jail_day: { cli: "serve-jail-day", needsRequest: true },
           };
           const entry = commands[payload.command];
           const command = entry ? entry.cli : null;

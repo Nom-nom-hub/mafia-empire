@@ -2177,6 +2177,9 @@ fn plan_raid(
     tick: u64,
     player_districts: usize,
 ) -> Option<RaidPlan> {
+    if crate::police::is_laying_low(save, tick) {
+        return None;
+    }
     let mut best: Option<RaidPlan> = None;
     for ai in &save.ai_organizations {
         let Some(state) = state_for(save, &ai.id) else {
@@ -2392,6 +2395,14 @@ fn run_rival_raid(
         cost_label: "No cash moved".to_owned(),
         reason: history.reason.clone(),
     });
+    match plan.outcome {
+        RaidOutcome::Lost => {
+            crate::police::on_district_lost(save, &plan.district_id, tick);
+        }
+        _ => {
+            crate::police::on_rival_raid(save, &plan.district_id, plan.guards, tick);
+        }
+    }
     match plan.outcome {
         RaidOutcome::Repelled => {
             push_activity(
@@ -3241,6 +3252,19 @@ fn declare_war_inner(
         return Err(WorldError::Plain(format!("You are already at war with {}.", ai.name)).into());
     }
     let tick = save.tick;
+    if save.character.jail_until_tick > tick {
+        return Err(WorldError::Plain(
+            "You are in jail. You cannot declare war until you are released.".to_owned(),
+        )
+        .into());
+    }
+    if crate::police::is_laying_low(save, tick) {
+        return Err(WorldError::Plain(format!(
+            "You are laying low until Day {}. You cannot declare war while laying low.",
+            day_of(Tick::from_ticks(save.lay_low_until_tick)) + 1
+        ))
+        .into());
+    }
     if war.truce_until_tick.is_some_and(|until| until > tick) {
         let left = days_until(war.truce_until_tick.unwrap_or(0), tick);
         return Err(WorldError::Plain(format!(
@@ -3286,6 +3310,7 @@ fn declare_war_inner(
         war.declared_at_tick = Some(tick);
     }
     refresh_stances(save);
+    crate::police::on_war_declared(save, tick);
     let cost_display = format_cents(WAR_DECLARATION_COST_CENTS);
     let reason = format!(
         "Your crew declared war on {} for {cost_display}. {} is hostile, may counter-raid one of your districts each day, and its districts can now be attacked from district detail.",
@@ -3410,6 +3435,19 @@ fn attack_inner(
         .into());
     }
     let tick = save.tick;
+    if save.character.jail_until_tick > tick {
+        return Err(WorldError::Plain(
+            "You are in jail. You cannot attack until you are released.".to_owned(),
+        )
+        .into());
+    }
+    if crate::police::is_laying_low(save, tick) {
+        return Err(WorldError::Plain(format!(
+            "You are laying low until Day {}. You cannot attack while laying low.",
+            day_of(Tick::from_ticks(save.lay_low_until_tick)) + 1
+        ))
+        .into());
+    }
     if war.truce_until_tick.is_some_and(|until| until > tick) {
         let left = days_until(war.truce_until_tick.unwrap_or(0), tick);
         return Err(WorldError::Plain(format!(
@@ -3490,6 +3528,10 @@ fn attack_inner(
         },
     )?;
     save.last_player_raid_tick = Some(tick);
+    crate::police::on_player_attack(save, district_id, tick);
+    if matches!(outcome, WarOutcome::Taken) {
+        crate::police::on_district_taken(save, district_id, tick);
+    }
     let control_after = match outcome {
         WarOutcome::Softened => {
             (district_before.control_bps - WAR_SOFTENED_CONTROL_LOSS_BPS).max(WAR_MIN_CONTROL_BPS)

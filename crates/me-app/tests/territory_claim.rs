@@ -543,11 +543,12 @@ fn scripted_claim_sequence_under_fixed_clock_has_stable_hash() {
     let hash_b = claim_script_hash(second.path());
     assert_eq!(hash_a, hash_b, "same claim script under the same clock");
     assert_eq!(hash_a.len(), 64);
-    // v10 adds guard officers, war state and war history to the saved payload,
-    // so the canonical save hash moved with the save shape. The seed 7 me-sim
-    // replay hash is separate and unchanged.
+    // v11 adds district heat, investigations, the police log, notoriety and
+    // jail/legal timers to the saved payload, so the canonical save hash moved
+    // with the save shape. The seed 7 me-sim replay hash is separate and
+    // unchanged.
     assert_eq!(
         hash_a,
-        "8b7b933cb138a5a4a7da928b432f21f89c8359dd1328dd0c1009cb17e1063a5c"
+        "7f3d8b7bdc12d4e7ca4227dfb69b4b48927bd67cc3ed9dde21f3ef6aa9487b84"
     );
 }

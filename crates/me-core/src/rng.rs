@@ -28,6 +28,8 @@ pub enum RngDomain {
     Loot = 6,
     /// Rival daily claim decisions.
     Rival = 7,
+    /// Police investigations and raid outcomes.
+    Police = 8,
 }
 
 impl RngDomain {

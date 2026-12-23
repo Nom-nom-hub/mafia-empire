@@ -4,14 +4,14 @@
 //!   me-simctl version
 //!   me-simctl prove [--data-dir <dir>]
 //!   me-simctl run-script [--seed N] [--days N] [--script <file>]
-//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute> --data-dir <dir> [--request <json>]
+//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute | bribe-official | lay-low | hire-lawyer | jail-lawyer | pay-fixer | order-crew | serve-jail-day> --data-dir <dir> [--request <json>]
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn print_usage() {
     eprintln!(
-        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>] | ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute> --data-dir <dir> [--request <json>]>"
+        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>] | ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute | bribe-official | lay-low | hire-lawyer | jail-lawyer | pay-fixer | order-crew | serve-jail-day> --data-dir <dir> [--request <json>]>"
     );
 }
 
@@ -515,6 +515,40 @@ fn run_ipc(args: &mut impl Iterator<Item = String>) -> ExitCode {
             };
             match serde_json::from_str::<me_app::AttackDistrictRequest>(&text) {
                 Ok(body) => json_of(me_app::attack_district(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "bribe-official" => {
+            let Some(text) = request else {
+                eprintln!("bribe-official needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::PoliceDistrictRequest>(&text) {
+                Ok(body) => json_of(me_app::bribe_official(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "lay-low" | "hire-lawyer" | "jail-lawyer" | "pay-fixer" | "order-crew"
+        | "serve-jail-day" => {
+            let text = request.unwrap_or_else(|| "{}".to_owned());
+            match serde_json::from_str::<me_app::PoliceEmptyRequest>(&text) {
+                Ok(body) => {
+                    let result = match command.as_str() {
+                        "lay-low" => me_app::lay_low(&dir, &body),
+                        "hire-lawyer" => me_app::hire_lawyer(&dir, &body),
+                        "jail-lawyer" => me_app::jail_lawyer(&dir, &body),
+                        "pay-fixer" => me_app::pay_fixer(&dir, &body),
+                        "order-crew" => me_app::order_crew(&dir, &body),
+                        _ => me_app::serve_jail_day(&dir, &body),
+                    };
+                    json_of(result)
+                }
                 Err(error) => {
                     eprintln!("The request could not be read: {error}");
                     return ExitCode::FAILURE;

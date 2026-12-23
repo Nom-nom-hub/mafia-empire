@@ -98,6 +98,18 @@ function DistrictTile({
             >
               {district.controlledByPlayer ? "Your crew" : rival ? "Rival crew" : "Unclaimed"}
             </span>
+            <span
+              className={
+                district.heatLevel === "crackdown" || district.heatLevel === "hot"
+                  ? "pill pill-crimson"
+                  : district.heatLevel === "watched"
+                    ? "pill pill-gold"
+                    : "pill pill-neutral"
+              }
+              title={`Police heat: ${district.heatLabel}. Quiet under 150 · Watched 150+ · Hot 300+ · Crackdown 600+.`}
+            >
+              {district.heatLabel}
+            </span>
           </div>
         </div>
         <div

@@ -8,6 +8,7 @@ import {
   Home,
   MapPin,
   MoreHorizontal,
+  ShieldAlert,
   ShoppingCart,
   Swords,
   Users,
@@ -18,7 +19,7 @@ import { useNavigate } from "react-router-dom";
 
 import type { DashboardView } from "../../lib/ipc";
 
-export type NavTabId = "home" | "crimes" | "businesses" | "crew" | "properties" | "territory" | "wars";
+export type NavTabId = "home" | "crimes" | "businesses" | "crew" | "properties" | "territory" | "wars" | "police";
 
 interface NavTab {
   id: string;
@@ -35,6 +36,7 @@ const NAV_TABS: NavTab[] = [
   { id: "territory", label: "Territory", icon: MapPin, route: "/territory" },
   { id: "crew", label: "Crew", icon: Users, route: "/crew" },
   { id: "wars", label: "Wars", icon: Swords, route: "/wars" },
+  { id: "police", label: "Police", icon: ShieldAlert, route: "/police" },
   { id: "marketplace", label: "Marketplace", icon: ShoppingCart },
   { id: "more", label: "More", icon: MoreHorizontal },
 ];

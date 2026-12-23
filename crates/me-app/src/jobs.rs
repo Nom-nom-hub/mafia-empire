@@ -66,6 +66,9 @@ pub struct JobsView {
     pub recent: Vec<JobLogView>,
     /// Plain sentence when the character is in jail and cannot work.
     pub jail_notice: Option<String>,
+    /// Plain sentence when the character is laying low and cannot work.
+    #[serde(default)]
+    pub lay_low_notice: Option<String>,
     /// Cash in the wallet, shown next to costs.
     pub cash_display: String,
     pub heat: u32,
@@ -329,6 +332,16 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
     } else {
         None
     };
+    let lay_low = crate::police::is_laying_low(save, tick);
+    let lay_low_notice = if lay_low {
+        Some(format!(
+            "You are laying low until Day {}. Crimes are blocked until then.",
+            me_core::time::day_of(Tick::from_ticks(save.lay_low_until_tick)) + 1
+        ))
+    } else {
+        None
+    };
+    let notoriety = save.notoriety;
     let cash = balance_or_zero(&save.ledger, &save.character.cash_account);
 
     let mut jobs: Vec<JobView> = Vec::new();
@@ -350,6 +363,27 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
             label: crate::wording::rank_requirement(tier.map_or(rank, |t| t.min_rank()), rank),
             met: rank_ok,
         });
+        let mut notoriety_ok = true;
+        if def.tier >= 3 {
+            notoriety_ok = notoriety >= me_content::catalogue::NOTORIETY_TIER3_MIN;
+            requirements.push(RequirementView {
+                key: "notoriety".to_owned(),
+                label: if notoriety_ok {
+                    format!(
+                        "Notoriety: {} (needs {} for tier 3 crimes)",
+                        notoriety,
+                        me_content::catalogue::NOTORIETY_TIER3_MIN
+                    )
+                } else {
+                    format!(
+                        "Notoriety: needs {} for tier 3 crimes — heat, arrests and wars raise it (you have {})",
+                        me_content::catalogue::NOTORIETY_TIER3_MIN,
+                        notoriety
+                    )
+                },
+                met: notoriety_ok,
+            });
+        }
 
         let (districts, selected) = allowed_districts(save, &pack, def, None);
         let district_names: Vec<String> = districts.iter().map(|d| d.name.clone()).collect();
@@ -466,10 +500,19 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
         };
         let risk_label = format!("{} arrest risk", percent(arrest_bps));
 
-        let available =
-            rank_ok && district_ok && skill_ok && crew_ok && cash_ok && cooldown_ok && !jailed;
+        let available = rank_ok
+            && district_ok
+            && skill_ok
+            && crew_ok
+            && cash_ok
+            && cooldown_ok
+            && notoriety_ok
+            && !jailed
+            && !lay_low;
         let unavailable_reason = if jailed {
             jail_notice.clone()
+        } else if lay_low {
+            lay_low_notice.clone()
         } else if !available {
             requirements
                 .iter()
@@ -561,6 +604,7 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
         summary,
         recent,
         jail_notice,
+        lay_low_notice,
         cash_display: format_cents(cash),
         heat: save.character.heat,
         wanted_level: wanted_level(save.character.heat),
@@ -649,6 +693,12 @@ pub(crate) fn run_job(
             format_duration((save.character.jail_until_tick - tick) * 60)
         ))));
     }
+    if crate::police::is_laying_low(save, tick) {
+        return Err(AppError::World(WorldError::Plain(format!(
+            "You are laying low until Day {}. Crimes are blocked until then.",
+            me_core::time::day_of(Tick::from_ticks(save.lay_low_until_tick)) + 1
+        ))));
+    }
     let rank = CriminalRank::from_xp(save.character.xp);
     let Some(tier) = CrimeTier::from_number(def.tier) else {
         return Err(WorldError::Content(format!("bad crime tier: {}", def.tier)).into());
@@ -658,6 +708,14 @@ pub(crate) fn run_job(
             "Your rank ({}) is too low for {}.",
             rank_display(rank),
             def.name
+        ))));
+    }
+    if def.tier >= 3 && save.notoriety < me_content::catalogue::NOTORIETY_TIER3_MIN {
+        return Err(AppError::World(WorldError::Plain(format!(
+            "{} is a tier 3 crime and needs notoriety {} (you have {}). Heat, arrests and wars raise notoriety.",
+            def.name,
+            me_content::catalogue::NOTORIETY_TIER3_MIN,
+            save.notoriety
         ))));
     }
     if let Some(ready) = save.crime_cooldowns.get(&def.id)
@@ -762,6 +820,14 @@ pub(crate) fn run_job(
     let heat_after = add_heat(heat_before, heat_gain, 0)
         .map_err(|error| WorldError::Content(format!("heat: {error}")))?;
     save.character.heat = heat_after;
+    // District heat and notoriety follow the crime.
+    crate::police::add_district_heat(
+        save,
+        &district_id,
+        heat_gain.saturating_mul(me_content::catalogue::DISTRICT_HEAT_CRIME_MULTIPLIER),
+        tick,
+    );
+    crate::police::add_notoriety(save, (heat_gain / 25).max(1));
 
     let mut reward_cents = 0i64;
     let mut xp_gained = 0u64;
@@ -820,11 +886,28 @@ pub(crate) fn run_job(
         let wanted = wanted_level(heat_after);
         let arrest_chance = me_core::BasisPoints::from_bps(def.arrest_chance_bps.clamp(0, 10_000));
         if arrest_rng.chance(arrest_chance) {
-            let jail_ticks = jail_ticks_for(def.evidence_points, wanted)
+            let base_ticks = jail_ticks_for(def.evidence_points, wanted)
                 .map_err(|error| WorldError::Content(format!("jail term: {error}")))?;
+            let softened = crate::police::lawyer_active(save, tick);
+            let jail_ticks = if softened {
+                let days = base_ticks.div_ceil(me_core::time::TICKS_PER_DAY).max(1);
+                days.div_ceil(2).max(1) * me_core::time::TICKS_PER_DAY
+            } else {
+                base_ticks
+            };
             let until = tick.saturating_add(jail_ticks);
             save.character.jail_until_tick = until;
             save.arrests = save.arrests.saturating_add(1);
+            let jail_days =
+                u32::try_from(jail_ticks.div_ceil(me_core::time::TICKS_PER_DAY)).unwrap_or(1);
+            crate::police::note_crime_arrest(
+                save,
+                &district_id,
+                &district_name,
+                &def.name,
+                jail_days,
+                softened,
+            );
             jailed_until_tick = Some(until);
             jail_display = Some(format_duration(jail_ticks * 60));
         }

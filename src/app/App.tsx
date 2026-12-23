@@ -4,6 +4,7 @@ import { BusinessesPage } from "./dashboard/BusinessesPage";
 import { CrewPage } from "./dashboard/CrewPage";
 import { DashboardPage } from "./dashboard/DashboardPage";
 import { JobsPage } from "./dashboard/JobsPage";
+import { PolicePage } from "./dashboard/PolicePage";
 import { PropertiesPage } from "./dashboard/PropertiesPage";
 import { SystemPage } from "./SystemPage";
 import { DistrictDetailPage } from "./dashboard/DistrictDetailPage";
@@ -23,6 +24,7 @@ export function App() {
         <Route path="/territory" element={<TerritoryPage />} />
         <Route path="/territory/:districtId" element={<DistrictDetailPage />} />
         <Route path="/wars" element={<WarsPage />} />
+        <Route path="/police" element={<PolicePage />} />
         <Route path="/system" element={<SystemPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

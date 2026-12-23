@@ -8,6 +8,7 @@ pub mod businesses;
 pub mod crew;
 pub mod jobs;
 pub mod ledger_ops;
+pub mod police;
 pub mod proof;
 pub mod properties;
 pub mod rivals;
@@ -32,6 +33,11 @@ pub use jobs::{
     JobOutcomeView, JobRunView, JobsScreen, StartJobRequest, get_jobs_screen, start_job,
 };
 pub use ledger_ops::persist_world;
+pub use police::{
+    DistrictHeatView, InvestigationView, PoliceActionResult, PoliceDistrictRequest,
+    PoliceEmptyRequest, PoliceNotice, PoliceRecordView, PoliceView, bribe_official, hire_lawyer,
+    jail_lawyer, lay_low, order_crew, pay_fixer, serve_jail_day,
+};
 pub use proof::{
     AppError, AppInfo, PROOF_SAVE_ID, PROOF_WORLD_ID, SqliteProbe, app_info, prove_sqlite,
 };
@@ -58,9 +64,9 @@ pub use tick::{AdvanceInfo, OFFLINE_CAP_TICKS, advance_and_persist, advance_worl
 pub use world::{
     AttributeOption, AttributeValue, BackgroundOption, ChatView, CreateWorldRequest,
     CreationOptions, DashboardState, DashboardView, DistrictHistorySave, ExposureView,
-    GuardOfficerSave, GuardOfficerView, GuardOptionView, HelperSave, JobLogSave, LoadInfo,
-    LoadedWorld, RaidHistorySave, RivalStateSave, RivalView, RivalWarSave, WORLD_PAYLOAD_VERSION,
-    WarRecordSave, WarRecordView, WorldError, WorldSave, backup_dir, create_solo_world,
-    creation_options, format_cents, get_dashboard, load_and_advance, load_world,
-    set_engine_clock_ms, world_path,
+    GuardOfficerSave, GuardOfficerView, GuardOptionView, HelperSave, InvestigationSave, JobLogSave,
+    LoadInfo, LoadedWorld, PoliceRecordSave, RaidHistorySave, RivalStateSave, RivalView,
+    RivalWarSave, WORLD_PAYLOAD_VERSION, WarRecordSave, WarRecordView, WorldError, WorldSave,
+    backup_dir, create_solo_world, creation_options, format_cents, get_dashboard, load_and_advance,
+    load_world, set_engine_clock_ms, world_path,
 };

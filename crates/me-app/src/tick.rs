@@ -270,6 +270,8 @@ fn apply_tick(conn: &Connection, save: &mut WorldSave, tick: u64) -> Result<Tick
         // day. This runs inside the day boundary so offline catch-up and live
         // ticks reach one state.
         crate::rivals::run_rival_day(conn, save, tick)?;
+        // District heat cools, investigations advance and due raids hit.
+        crate::police::run_police_day(conn, save, tick)?;
     }
 
     // 4. World events end at their end tick.
@@ -318,9 +320,27 @@ fn post_daily_income(conn: &Connection, save: &mut WorldSave, tick: u64) -> Resu
         gross_cents: i64,
         upkeep_cents: i64,
     }
+    let jailed = save.character.jail_until_tick > tick;
+    let crew_running = jailed && save.crew_running_until_tick > tick;
+    let crew_share_bps = if jailed {
+        if crew_running {
+            i64::from(me_content::catalogue::JAIL_CREW_INCOME_SHARE_BPS)
+        } else {
+            0
+        }
+    } else {
+        10_000
+    };
     let mut jobs: Vec<DailyBusiness> = Vec::new();
     for business in &save.businesses {
         if business.status != "operating" {
+            continue;
+        }
+        if save
+            .business_shutdowns
+            .get(&business.id)
+            .is_some_and(|until| *until > tick)
+        {
             continue;
         }
         let Some(def) = pack.businesses.iter().find(|def| def.id == business.def_id) else {
@@ -340,16 +360,21 @@ fn post_daily_income(conn: &Connection, save: &mut WorldSave, tick: u64) -> Resu
         if income.income_posted_cents <= 0 {
             continue;
         }
+        let scaled = |cents: i64| cents.saturating_mul(crew_share_bps) / 10_000;
+        let posted_cents = scaled(income.income_posted_cents);
+        if posted_cents <= 0 {
+            continue;
+        }
         jobs.push(DailyBusiness {
             business_id: business.id.clone(),
             name: business.name.clone(),
             def_id: business.def_id.clone(),
             tier: business.tier,
             district_id: business.district_id.clone(),
-            posted_cents: income.income_posted_cents,
-            wages_cents: income.wages_cents,
-            net_cents: income.net_cents,
-            gross_cents: income.gross_cents,
+            posted_cents,
+            wages_cents: scaled(income.wages_cents),
+            net_cents: scaled(income.net_cents),
+            gross_cents: scaled(income.gross_cents),
             upkeep_cents: income.upkeep_cents,
         });
     }
