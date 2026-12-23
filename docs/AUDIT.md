@@ -12,7 +12,7 @@ files except the Git worktree pointer.
 | --- | --- |
 | Working folder | `/workspace/chats/64bdee34621d4f3e6d41c430` |
 | Git repository | Present. The folder holds a `.git` file that points to a linked worktree |
-| Branch | `freebuff/64bdee34621d4f3e6d41c430` |
+| Branch | `work/phase0` |
 | Existing history | Two empty import commits (`Initial cloud project`, `Import cloud project files`) |
 | Existing source, docs, config, tests | None |
 | Existing design assets or reference image | None |
