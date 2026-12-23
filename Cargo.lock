@@ -174,7 +174,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "me-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "me-content",
  "me-core",
@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "me-content"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "me-core",
  "serde",
@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "me-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "blake3",
  "rand_chacha",
@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "me-net"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "me-sim"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "me-core",
  "serde",
@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "me-store"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "blake3",
  "rusqlite",

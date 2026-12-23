@@ -7,7 +7,19 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
-## Current status: Phases 0-12 done, plus player-vs-rival wars, named guard officers and peace offers (dev milestone)
+## Download: Mafia Empire 1.0.0 (first Windows release)
+
+Windows 10/11 x64. The builds are unsigned; on first run, click SmartScreen **More info**, then **Run anyway**.
+
+- Release page: [Mafia Empire v1.0.0](https://github.com/Nom-nom-hub/mafia-empire/releases/tag/v1.0.0)
+- Setup: [MafiaEmpire_1.0.0_x64-setup.exe](https://github.com/Nom-nom-hub/mafia-empire/releases/download/v1.0.0/MafiaEmpire_1.0.0_x64-setup.exe)
+- MSI: [MafiaEmpire_1.0.0_x64_en-US.msi](https://github.com/Nom-nom-hub/mafia-empire/releases/download/v1.0.0/MafiaEmpire_1.0.0_x64_en-US.msi)
+- Checksums: [SHA256SUMS.txt](https://github.com/Nom-nom-hub/mafia-empire/releases/download/v1.0.0/SHA256SUMS.txt)
+- Notes: [RELEASE_NOTES.md](RELEASE_NOTES.md), including install steps and where saves live.
+
+Saves live in `%APPDATA%\com.mafiaempire.desktop\worlds\solo.db` on Windows.
+
+## Current status: v1.0.0 (Phases 0-14 done)
 
 Phase 0 delivered the documents, the six-crate workspace, the SQLite storage
 proof, the Tauri 2 shell and the React front end (commit `8050077`).

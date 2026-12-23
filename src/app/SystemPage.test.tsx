@@ -18,7 +18,7 @@ function connected() {
   mocked.isTauriRuntime.mockReturnValue(true);
   mocked.appVersion.mockResolvedValue({
     name: "Mafia Empire",
-    version: "0.1.0",
+    version: "1.0.0",
     protocolVersion: "1.0.0",
     rulesVersion: 1,
     schemaVersion: 1,
@@ -68,7 +68,7 @@ describe("SystemPage", () => {
     expect(screen.getAllByText("Verified").length).toBeGreaterThan(0);
     expect(screen.getByText("v1 (migration 0001_init applied)")).toBeInTheDocument();
     expect(screen.getByText("proof-save-1")).toBeInTheDocument();
-    expect(screen.getByText("Mafia Empire 0.1.0")).toBeInTheDocument();
+    expect(screen.getByText("Mafia Empire 1.0.0")).toBeInTheDocument();
   });
 
   it("shows an honest error state when the desktop shell is not connected", async () => {

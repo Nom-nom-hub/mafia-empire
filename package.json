@@ -1,7 +1,7 @@
 {
   "name": "mafia-empire",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "MAFIA EMPIRE - peer-to-peer mafia strategy MMORPG for Windows",
   "type": "module",
   "scripts": {
