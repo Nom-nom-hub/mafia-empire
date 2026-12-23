@@ -347,18 +347,7 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
         };
         requirements.push(RequirementView {
             key: "rank".to_owned(),
-            label: if rank_ok {
-                format!(
-                    "Rank: {} or higher",
-                    rank_display(tier.map_or(rank, |t| t.min_rank()))
-                )
-            } else {
-                format!(
-                    "Rank: needs {} — earn XP from jobs on the Start a Job screen (you are {})",
-                    rank_display(tier.map_or(rank, |t| t.min_rank())),
-                    rank_display(rank)
-                )
-            },
+            label: crate::wording::rank_requirement(tier.map_or(rank, |t| t.min_rank()), rank),
             met: rank_ok,
         });
 
@@ -384,7 +373,10 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
                     types.join(" / ")
                 )
             } else {
-                format!("District: needs {} (none in this city)", types.join(" / "))
+                format!(
+                    "District: needs {} — no district of that type in this city",
+                    types.join(" / ")
+                )
             }
         };
         requirements.push(RequirementView {
@@ -440,15 +432,7 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
         if def.cash_cost_cents > 0 {
             requirements.push(RequirementView {
                 key: "cost".to_owned(),
-                label: if cash_ok {
-                    format!("Upfront cost: {}", format_cents(def.cash_cost_cents))
-                } else {
-                    format!(
-                        "Upfront cost: {} — you have {}. Do jobs or collect income first",
-                        format_cents(def.cash_cost_cents),
-                        format_cents(cash)
-                    )
-                },
+                label: crate::wording::cost_requirement("Upfront cost", def.cash_cost_cents, cash),
                 met: cash_ok,
             });
         }

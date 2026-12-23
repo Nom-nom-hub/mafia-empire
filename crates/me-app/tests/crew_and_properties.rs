@@ -544,8 +544,11 @@ fn property_market_buy_posts_ledger_and_income_collects() {
     assert!(owned.is_empty());
     assert!(summary.contains("do not own a property"));
     assert_eq!(market.len(), seed_pack().properties.len());
-    assert_eq!(market.len(), 3);
-    assert!(market_summary.contains("1 of 3 properties are open"));
+    assert_eq!(market.len(), 5);
+    assert!(
+        market_summary.contains("4 of 5 properties are open"),
+        "{market_summary}"
+    );
 
     let rentals = market
         .iter()
@@ -569,16 +572,40 @@ fn property_market_buy_posts_ledger_and_income_collects() {
     assert_eq!(rentals.requirements.iter().filter(|r| r.met).count(), 3);
     assert_eq!(rentals.buy_label, "Buy for $12,000.00");
 
+    // The new Residential and Suburb districts make Walk-up reachable.
     let walkup = market
         .iter()
         .find(|listing| listing.def_id == "walkup_apartment")
         .expect("walkup");
-    assert!(!walkup.available);
-    let reason = walkup.unavailable_reason.as_deref().unwrap_or("");
-    assert!(reason.contains("District"), "{reason}");
-    assert!(reason.contains("Residential"), "{reason}");
-    assert!(reason.contains("no district of that type"), "{reason}");
+    assert!(walkup.available, "{:?}", walkup.unavailable_reason);
     assert!(!walkup.pays_income);
+    let walkup_districts: Vec<&str> = walkup.districts.iter().map(|d| d.id.as_str()).collect();
+    assert_eq!(walkup_districts, vec!["maple_heights", "cedar_grove"]);
+    assert_eq!(
+        walkup
+            .districts
+            .iter()
+            .filter(|d| d.selected)
+            .map(|d| d.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["maple_heights"]
+    );
+
+    // The new income house and the new safehouse are open in a fresh world.
+    let duplex = market
+        .iter()
+        .find(|listing| listing.def_id == "maple_heights_duplex")
+        .expect("duplex");
+    assert!(duplex.available, "{:?}", duplex.unavailable_reason);
+    assert_eq!(duplex.price_cents, 1_800_000);
+    assert_eq!(duplex.income_per_day_cents, 9_000);
+    let lockup = market
+        .iter()
+        .find(|listing| listing.def_id == "old_town_lockup")
+        .expect("lockup");
+    assert!(lockup.available, "{:?}", lockup.unavailable_reason);
+    assert_eq!(lockup.class_label, "Safehouse");
+    assert_eq!(lockup.price_cents, 900_000);
 
     let safehouse = market
         .iter()
@@ -603,12 +630,12 @@ fn property_market_buy_posts_ledger_and_income_collects() {
     let locked = buy_property(
         dir.path(),
         &BuyPropertyRequest {
-            property_def_id: "walkup_apartment".to_owned(),
-            district_id: None,
+            property_def_id: "maple_heights_duplex".to_owned(),
+            district_id: Some("lantern_quarter".to_owned()),
         },
     )
-    .expect_err("district locked");
-    assert!(locked.to_string().contains("Residential"), "{locked}");
+    .expect_err("district not valid for this property");
+    assert!(locked.to_string().contains("not valid"), "{locked}");
 
     // Buy Lantern Rentals: the price leaves the wallet through the ledger.
     let city_before = load_world(dir.path())
@@ -768,8 +795,12 @@ fn property_market_buy_posts_ledger_and_income_collects() {
         },
     )
     .expect_err("not enough cash");
-    assert!(poor.to_string().contains("costs $12,000.00"), "{poor}");
-    assert!(poor.to_string().contains("You have $1,180.00"), "{poor}");
+    assert!(poor.to_string().contains("Price: $12,000.00"), "{poor}");
+    assert!(poor.to_string().contains("you have $1,180.00"), "{poor}");
+    assert!(
+        poor.to_string().contains("Collect income or do jobs first"),
+        "{poor}"
+    );
     let dashboard = match get_dashboard(dir.path()).expect("dashboard") {
         DashboardState::Ready { dashboard, .. } => dashboard,
         DashboardState::NeedsWorld { .. } => panic!("world exists"),

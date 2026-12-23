@@ -13,6 +13,7 @@ vi.mock("../../lib/ipc", () => ({
   hireHelper: vi.fn(),
   trainHelper: vi.fn(),
   assignHelper: vi.fn(),
+  dismissHelper: vi.fn(),
 }));
 
 const mocked = vi.mocked(ipc);
@@ -68,6 +69,14 @@ describe("CrewPage", () => {
     // Recruit options with hire buttons.
     expect(screen.getAllByRole("button", { name: "Hire Muscle" })[0]).toBeEnabled();
     expect(screen.getAllByRole("button", { name: "Hire Lookout" })[0]).toBeEnabled();
+
+    // Daily wages are shown on the overview tile, helper card and recruit cards.
+    expect(screen.getByText("Daily wages")).toBeInTheDocument();
+    expect(screen.getAllByText("$60.00/day").length).toBeGreaterThan(0);
+    expect(screen.getByText("$60.00/day wage")).toBeInTheDocument();
+    expect(screen.getByText("$45.00/day wage")).toBeInTheDocument();
+    expect(document.body).toHaveTextContent("Daily wage $60.00/day — charged from your wallet at each day boundary.");
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeEnabled();
   });
 
   it("trains a skill through the engine and shows the ledger posting", async () => {
@@ -140,6 +149,43 @@ describe("CrewPage", () => {
       helperId: "helper-1",
       crimeId: "dock_shakedown",
     });
+  });
+
+  it("dismisses a helper with a confirm step and shows the notice", async () => {
+    mocked.crew.mockResolvedValue(crewReadyScreen());
+    mocked.dismissHelper.mockResolvedValue(
+      actionResult(
+        {
+          action: "dismiss",
+          title: "Dismissed Nico Falco",
+          message: "Nico Falco (Muscle) left the crew. The $60.00/day wage stops.",
+          amountDisplay: null,
+          ledgerTxId: null,
+          ledgerMemo: null,
+          stateHash: "d".repeat(64),
+        },
+        {
+          helpers: [],
+          helperCount: 0,
+          assignedCount: 0,
+          dailyWagesCents: 0,
+          dailyWagesDisplay: "$0.00/day",
+          summary: "No helpers · 0 assigned to a job.",
+        },
+      ),
+    );
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    expect(mocked.dismissHelper).not.toHaveBeenCalled();
+    expect(screen.getByText("Dismiss Nico Falco?")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm dismiss" }));
+    expect(mocked.dismissHelper).toHaveBeenCalledWith({ helperId: "helper-1" });
+    expect(await screen.findByText("Dismissed Nico Falco")).toBeInTheDocument();
+    const panel = screen.getByRole("status", { name: "Crew action result" });
+    expect(panel).toHaveTextContent("The $60.00/day wage stops.");
+    expect(await screen.findByText("You have no helpers yet.")).toBeInTheDocument();
   });
 
   it("shows the engine error in plain words when an action is rejected", async () => {

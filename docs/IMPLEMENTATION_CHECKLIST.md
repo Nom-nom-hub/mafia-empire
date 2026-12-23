@@ -92,10 +92,10 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 - [ ] F1 Session actor and command/query dispatch
 - [ ] F2 Solo world create/load/delete, character creation
 - [ ] F3 Crimes: catalogue query, preview, start, cancel, resolve, active ops — done: solo catalogue with rank/cooldown gates, preview data, start and immediate rules-engine resolve with ledger, heat, XP, jail and notification (`me-app::jobs`, `tests/tick_and_actions.rs`); open: cancel, timed active ops, discoveries, crew helpers
-- [ ] F4 Businesses and properties: buy, staff, upgrade, collect, sell, lease — done: daily income to holding accounts, status pill, Collect via ledger (`me-app::businesses`); property market and buying through the ledger (`me-app::properties`); open: buy/staff/upgrade/sell businesses, sell and lease properties
+- [ ] F4 Businesses and properties: buy, staff, upgrade, collect, sell, lease — done: daily income to holding accounts, status pill, Collect via ledger (`me-app::businesses`); Business Market with real requirements, buy through the ledger to the city account, staff signing fee and upgrade cost through the sink, staffed net income (0 staff or net <= 0 posts nothing), all shown on Manage Business; property market with five listings and buying through the ledger (`me-app::properties`); open: sell/close businesses, sell and lease properties, staff roles beyond one pooled count
 - [ ] F5 Territory: map read model, invest, contest, defend, ally, negotiate, tax, policy
 - [ ] F6 Organizations: create, roster, ranks, treasury, upgrades, announcements, succession, recruitment
-- [ ] F7 Crew: hire pool, hire, train, dismiss, assign — done: two helper types, hire through the ledger, train over time (tick pipeline) or with pay, assign/unassign to jobs (`me-app::crew`, `tests/crew_and_properties.rs`); open: dismiss, larger hire pool, wages
+- [ ] F7 Crew: hire pool, hire, train, dismiss, assign — done: two helper types, hire through the ledger, train over time (tick pipeline) or with pay, assign/unassign to jobs, daily wages charged at the day boundary from the wallet to the sink (partial pay then the helper leaves), two-step dismiss on the Crew screen (`me-app::crew`, `tests/crew_and_properties.rs`, `tests/business_and_upkeep.rs`); open: larger hire pool, helper-specific wage scaling
 - [ ] F8 War: declare, plan, assign, cancel, reports, diplomacy offers, treaties, ceasefire
 - [ ] F9 Economy: wallet, bank, deposit, withdraw, transfer, loans, repay, treasury moves
 - [ ] F10 Market: listing, offer, buy, cancel, auction create, bid, settle, direct trade
@@ -189,8 +189,8 @@ desktop check on Windows `[Win]`.
 - [ ] J13 Financial History
 
 ### Empire and world
-- [x] J14 Businesses. 2026-12-23, Linux VM + browser preview (`BusinessesPage` at `/businesses`, `me-app::businesses`: real income, status pill, Collect via ledger)
-- [x] J15 Properties. 2026-12-23, Linux VM + browser preview (`PropertiesPage` at `/properties`, `me-app::properties`: market with price, income, districts and requirements, buy through the ledger, owned list, daily income via tick pipeline and Collect; `tests/crew_and_properties.rs`)
+- [x] J14 Businesses. 2026-12-23, Linux VM + browser preview (`BusinessesPage` at `/businesses`, `me-app::businesses`: real income, status pill, Collect via ledger; Phase 6 adds staff/tier pills, status detail, payroll, Hire staff and Upgrade with prices and shared blocked wording, and a Business Market with five-listing rules; open: sell/close)
+- [x] J15 Properties. 2026-12-23, Linux VM + browser preview (`PropertiesPage` at `/properties`, `me-app::properties`: market with price, income, districts and requirements, buy through the ledger, owned list, daily income via tick pipeline and Collect; Phase 6 adds Residential/Suburb districts so Walk-up and Maple Heights Duplex are reachable, plus Old Town Lock-up and a five-listing fresh market aligned with Manage Business; `tests/crew_and_properties.rs`)
 - [ ] J16 City Map
 - [ ] J17 District
 - [ ] J18 Territory

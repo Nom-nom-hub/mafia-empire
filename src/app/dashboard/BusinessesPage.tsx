@@ -6,6 +6,8 @@ import {
   CircleAlert,
   Home,
   RefreshCw,
+  TrendingUp,
+  UserPlus,
   Wallet,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -13,7 +15,12 @@ import { Navigate, useNavigate } from "react-router-dom";
 
 import {
   businesses as fetchBusinesses,
+  buyBusiness,
   collectIncome,
+  staffBusiness,
+  upgradeBusiness,
+  type BusinessActionResult,
+  type BusinessListingView,
   type BusinessManageView,
   type BusinessesScreen,
   type CollectNotice,
@@ -74,15 +81,34 @@ function CollectButton({
   );
 }
 
+function RequirementLine({ met, label }: { met: boolean; label: string }) {
+  return (
+    <li className="flex items-start gap-1.5 text-[11px] leading-[15px]">
+      <span
+        className={`mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full ${met ? "bg-cash" : "bg-crimson-bright"}`}
+        aria-hidden
+      />
+      <span className={met ? "text-ink-2" : "text-crimson-text"}>{label}</span>
+    </li>
+  );
+}
+
 function BusinessCard({
   business,
-  busy,
+  busyKey,
   onCollect,
+  onHireStaff,
+  onUpgrade,
 }: {
   business: BusinessManageView;
-  busy: boolean;
+  busyKey: string | null;
   onCollect: () => void;
+  onHireStaff: () => void;
+  onUpgrade: () => void;
 }) {
+  const collecting = busyKey === `collect-${business.id}`;
+  const staffing = busyKey === `staff-${business.id}`;
+  const upgrading = busyKey === `upgrade-${business.id}`;
   return (
     <section className="panel shrink-0 p-3.5" aria-label={`Business: ${business.name}`}>
       <div className="flex items-start gap-3">
@@ -94,11 +120,12 @@ function BusinessCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 className="text-[15px] font-bold leading-[20px] text-ink">{business.name}</h3>
-            <span className={business.active ? "pill pill-active" : "pill pill-neutral"}>
+            <span className={business.statusLabel === "Active" ? "pill pill-active" : "pill pill-gold"}>
               {business.statusLabel}
             </span>
             <span className="pill pill-neutral">{business.ownerLabel}</span>
             <span className="pill pill-gold">Tier {business.tier}</span>
+            <span className="pill pill-neutral">{business.staffDisplay}</span>
           </div>
           <p className="mt-0.5 line-clamp-2 text-[12px] leading-[17px] text-ink-2">{business.description}</p>
           <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -108,6 +135,7 @@ function BusinessCard({
               {business.districtName} · bought for {business.purchaseDisplay}
             </span>
           </div>
+          <p className="mt-1 text-[11px] leading-[15px] text-ink-3">{business.statusDetail}</p>
         </div>
       </div>
 
@@ -131,7 +159,7 @@ function BusinessCard({
           <CollectButton
             label={business.collectLabel}
             canCollect={business.canCollect}
-            busy={busy}
+            busy={collecting}
             title={
               business.canCollect
                 ? `Collect ${business.pendingDisplay} through the ledger into your ${business.destinationLabel.toLowerCase()}`
@@ -143,6 +171,154 @@ function BusinessCard({
             To {business.destinationLabel}
           </div>
         </div>
+      </div>
+
+      <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="rounded-[5px] border border-line-subtle bg-inset/70 px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="label-caps text-[9.5px] text-ink-3">Staff</div>
+              <div className="text-[11.5px] leading-[16px] text-ink-2">
+                {business.staffDisplay} · {business.payrollDisplay}
+              </div>
+            </div>
+            <button
+              type="button"
+              className={business.canHireStaff ? "btn btn-gold h-[30px] shrink-0 px-3 text-[11.5px] font-bold" : "btn btn-secondary h-[30px] shrink-0 px-3 text-[11.5px]"}
+              disabled={!business.canHireStaff || staffing}
+              title={business.canHireStaff ? `${business.hireStaffLabel} (${business.hireStaffCostDisplay})` : (business.hireStaffBlockedReason ?? business.hireStaffLabel)}
+              onClick={onHireStaff}
+            >
+              {staffing ? (
+                <>
+                  <RefreshCw size={12} className="animate-spin" aria-hidden />
+                  Hiring…
+                </>
+              ) : (
+                <>
+                  <UserPlus size={13} strokeWidth={2} aria-hidden />
+                  {business.hireStaffLabel}
+                </>
+              )}
+            </button>
+          </div>
+          <div className="mt-1 text-[10.5px] leading-[14px] text-ink-3">
+            {business.canHireStaff ? business.hireStaffCostDisplay : (business.hireStaffBlockedReason ?? business.hireStaffCostDisplay)}
+          </div>
+        </div>
+        <div className="rounded-[5px] border border-line-subtle bg-inset/70 px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="label-caps text-[9.5px] text-ink-3">Upgrades</div>
+              <div className="text-[11.5px] leading-[16px] text-ink-2">{business.tierMultiplierDisplay}</div>
+            </div>
+            <button
+              type="button"
+              className={business.canUpgrade ? "btn btn-gold h-[30px] shrink-0 px-3 text-[11.5px] font-bold" : "btn btn-secondary h-[30px] shrink-0 px-3 text-[11.5px]"}
+              disabled={!business.canUpgrade || upgrading}
+              title={business.canUpgrade ? `${business.upgradeLabel}${business.upgradeCostDisplay ? ` for ${business.upgradeCostDisplay}` : ""}` : (business.upgradeBlockedReason ?? business.upgradeLabel)}
+              onClick={onUpgrade}
+            >
+              {upgrading ? (
+                <>
+                  <RefreshCw size={12} className="animate-spin" aria-hidden />
+                  Upgrading…
+                </>
+              ) : (
+                <>
+                  <TrendingUp size={13} strokeWidth={2} aria-hidden />
+                  {business.upgradeLabel}
+                </>
+              )}
+            </button>
+          </div>
+          <div className="mt-1 text-[10.5px] leading-[14px] text-ink-3">
+            {business.canUpgrade
+              ? `${business.upgradeCostDisplay ?? ""} paid from your ${business.destinationLabel.toLowerCase() === "wallet" ? "wallet" : "crew treasury"}`
+              : (business.upgradeBlockedReason ?? business.upgradeLabel)}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function BusinessListingCard({
+  listing,
+  busy,
+  onBuy,
+}: {
+  listing: BusinessListingView;
+  busy: boolean;
+  onBuy: () => void;
+}) {
+  const selectedDistrict = listing.districts.find((district) => district.selected);
+  return (
+    <section className="panel shrink-0 p-3.5" aria-label={`Business listing: ${listing.name}`}>
+      <div className="flex items-start gap-3">
+        <div className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-[5px] border border-line bg-inset">
+          <Briefcase size={22} strokeWidth={1.75} className={listing.available ? "text-gold" : "text-ink-3"} aria-hidden />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="text-[15px] font-bold leading-[20px] text-ink">{listing.name}</h3>
+            <span className="pill pill-gold">{listing.industryLabel}</span>
+            {listing.ownedCount > 0 ? (
+              <span className="pill pill-active">Owned ×{listing.ownedCount}</span>
+            ) : null}
+            <span className="pill pill-neutral">{listing.districtTypesLabel}</span>
+          </div>
+          <p className="mt-0.5 text-[12px] leading-[17px] text-ink-2">{listing.description}</p>
+          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="tabular text-[14px] font-bold text-gold">{listing.priceDisplay}</span>
+            <span className={`tabular text-[12.5px] font-semibold ${listing.incomePerDayCents > 0 ? "text-cash" : "text-ink-3"}`}>
+              {listing.incomePerDayDisplay}
+            </span>
+            <span className="text-[11px] text-ink-3">
+              {listing.staffNote} ·{" "}
+              {selectedDistrict ? `in ${selectedDistrict.name}` : "no valid district in this city"}
+            </span>
+          </div>
+        </div>
+        <div className="flex w-[196px] shrink-0 flex-col items-stretch justify-center gap-1">
+          <button
+            type="button"
+            className={listing.available ? "btn btn-gold h-[32px] w-full text-[12px] font-bold" : "btn btn-secondary h-[32px] w-full text-[12px]"}
+            disabled={!listing.available || busy}
+            title={
+              listing.available
+                ? `Buy ${listing.name}${selectedDistrict ? ` in ${selectedDistrict.name}` : ""} through the ledger`
+                : (listing.unavailableReason ?? "Not open to you yet")
+            }
+            onClick={onBuy}
+          >
+            {busy ? (
+              <>
+                <RefreshCw size={13} className="animate-spin" aria-hidden />
+                Buying…
+              </>
+            ) : (
+              listing.buyLabel
+            )}
+          </button>
+          <div className="text-center text-[10.5px] leading-[14px] text-ink-3">
+            {listing.available
+              ? `Opens with 0 staff · ${selectedDistrict ? `in ${selectedDistrict.name}` : "any district"}`
+              : "Locked by requirements"}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-3 rounded-[5px] border border-line-subtle bg-inset/70 px-3 py-2">
+        <div className="label-caps text-[9.5px] text-ink-3">Requirements</div>
+        <ul className="mt-1 space-y-1">
+          {listing.requirements.map((req) => (
+            <RequirementLine key={req.key} met={req.met} label={req.label} />
+          ))}
+        </ul>
+        {!listing.available && listing.unavailableReason ? (
+          <p className="mt-1.5 text-[10.5px] leading-[14px] text-crimson-text">{listing.unavailableReason}</p>
+        ) : null}
       </div>
     </section>
   );
@@ -225,7 +401,8 @@ export function BusinessesPage() {
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [collectNotice, setCollectNotice] = useState<CollectNotice | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<BusinessActionResult["notice"] | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -264,8 +441,9 @@ export function BusinessesPage() {
   }, []);
 
   const collect = useCallback((targetKind: "business" | "property", targetId: string) => {
-    setBusyId(targetId);
+    setBusyKey(`collect-${targetId}`);
     setActionError(null);
+    setActionNotice(null);
     collectIncome({ targetKind, targetId })
       .then((result) => {
         if (result.screen.kind === "ready") {
@@ -276,8 +454,52 @@ export function BusinessesPage() {
       .catch((cause: unknown) => {
         setActionError(cause instanceof Error ? cause.message : String(cause));
       })
-      .finally(() => setBusyId(null));
+      .finally(() => setBusyKey(null));
   }, []);
+
+  const runBusinessAction = useCallback(
+    (key: string, call: () => Promise<BusinessActionResult>) => {
+      setBusyKey(key);
+      setActionError(null);
+      setCollectNotice(null);
+      call()
+        .then((result) => {
+          if (result.screen.kind === "ready") {
+            setReady(result.screen);
+          }
+          setActionNotice(result.notice);
+        })
+        .catch((cause: unknown) => {
+          setActionError(cause instanceof Error ? cause.message : String(cause));
+        })
+        .finally(() => setBusyKey(null));
+    },
+    [],
+  );
+
+  const buy = useCallback(
+    (listing: BusinessListingView) => {
+      const selected = listing.districts.find((district) => district.selected);
+      runBusinessAction(`buy-${listing.defId}`, () =>
+        buyBusiness({ businessDefId: listing.defId, districtId: selected?.id ?? null }),
+      );
+    },
+    [runBusinessAction],
+  );
+
+  const hireStaff = useCallback(
+    (business: BusinessManageView) => {
+      runBusinessAction(`staff-${business.id}`, () => staffBusiness({ businessId: business.id }));
+    },
+    [runBusinessAction],
+  );
+
+  const upgrade = useCallback(
+    (business: BusinessManageView) => {
+      runBusinessAction(`upgrade-${business.id}`, () => upgradeBusiness({ businessId: business.id }));
+    },
+    [runBusinessAction],
+  );
 
   if (needsWorld) {
     return <Navigate to="/" replace />;
@@ -318,7 +540,7 @@ export function BusinessesPage() {
     return null;
   }
 
-  const { dashboard, load, businesses, properties, summary, totalPendingDisplay } = ready;
+  const { dashboard, load, businesses, properties, market, summary, totalPendingDisplay, marketSummary } = ready;
   const pendingCount =
     businesses.filter((b) => b.canCollect).length + properties.filter((p) => p.canCollect).length;
 
@@ -356,6 +578,7 @@ export function BusinessesPage() {
                 hint={`${dashboard.resources.cashPerHourDisplay} projected from daily income`}
               />
             </div>
+            <p className="mt-2 text-[11.5px] text-ink-3">{marketSummary}</p>
             {load.offlineCapped && load.catchUpLabel ? (
               <div
                 className="mt-3 flex items-start gap-2 rounded-[5px] border border-gold-line bg-[rgba(210,165,72,0.10)] px-3 py-2 text-[12px] leading-[17px] text-gold-bright"
@@ -366,6 +589,34 @@ export function BusinessesPage() {
               </div>
             ) : null}
           </section>
+
+          {actionNotice ? (
+            <section
+              className="panel shrink-0 border-l-[3px] border-l-cash p-3.5"
+              role="status"
+              aria-label="Business action result"
+            >
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 size={19} strokeWidth={2} className="mt-0.5 shrink-0 text-cash" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[15px] font-bold leading-[20px] text-cash">{actionNotice.title}</div>
+                  <p className="mt-0.5 text-[12.5px] leading-[18px] text-ink-2">{actionNotice.message}</p>
+                  {actionNotice.ledgerTxId ? (
+                    <div className="tabular mt-1.5 text-[11px] text-ink-3">
+                      Ledger entry {actionNotice.ledgerTxId} · {actionNotice.ledgerMemo}
+                    </div>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary h-[28px] px-2.5 text-[11px]"
+                  onClick={() => setActionNotice(null)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </section>
+          ) : null}
 
           {collectNotice ? (
             <section
@@ -421,8 +672,10 @@ export function BusinessesPage() {
               <BusinessCard
                 key={business.id}
                 business={business}
-                busy={busyId === business.id}
+                busyKey={busyKey}
                 onCollect={() => collect("business", business.id)}
+                onHireStaff={() => hireStaff(business)}
+                onUpgrade={() => upgrade(business)}
               />
             ))
           )}
@@ -448,11 +701,27 @@ export function BusinessesPage() {
               <PropertyCard
                 key={property.id}
                 property={property}
-                busy={busyId === property.id}
+                busy={busyKey === `collect-${property.id}`}
                 onCollect={() => collect("property", property.id)}
               />
             ))
           )}
+
+          <div className="mt-1 flex items-center gap-2">
+            <h2 className="flex items-center gap-1.5 text-[15px] font-bold text-gold">
+              <Briefcase size={16} strokeWidth={2} aria-hidden />
+              Business Market
+            </h2>
+            <span className="text-[11.5px] text-ink-3">Real prices, staffing, tiers and requirements from the content pack</span>
+          </div>
+          {market.map((listing) => (
+            <BusinessListingCard
+              key={listing.defId}
+              listing={listing}
+              busy={busyKey === `buy-${listing.defId}`}
+              onBuy={() => buy(listing)}
+            />
+          ))}
         </main>
 
         <aside className="flex min-h-0 flex-col gap-[8px] overflow-y-auto pr-0.5" aria-label="How income works">
@@ -475,8 +744,14 @@ export function BusinessesPage() {
                 postings can accrue per absence.
               </li>
               <li>
-                <span className="font-semibold text-ink">Status.</span> Only operating businesses post
-                income. An inactive business keeps its asset value but pays nothing.
+                <span className="font-semibold text-ink">Staff and tiers.</span> A new business opens with 0
+                staff and pays nothing until you hire staff. A one-time signing fee leaves the wallet (or crew
+                treasury) through the ledger; daily wages are deducted from income. Upgrades raise output:
+                x1.00, x1.25, x1.55, x1.90, x2.30.
+              </li>
+              <li>
+                <span className="font-semibold text-ink">Status.</span> Understaffed businesses post their
+                scaled net income. A business with 0 staff, or with net at or below zero, posts nothing.
               </li>
             </ul>
           </section>
@@ -493,6 +768,8 @@ export function BusinessesPage() {
               Daily income → holding account → your wallet
               <div className="mt-1.5 font-semibold text-ink">Crew business</div>
               Daily income → holding account → crew treasury
+              <div className="mt-1.5 font-semibold text-ink">Buy · staff · upgrade</div>
+              Wallet or crew treasury → city account (buy) or sink (staff and upgrades)
             </div>
           </section>
 

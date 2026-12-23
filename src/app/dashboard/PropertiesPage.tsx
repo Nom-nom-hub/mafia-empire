@@ -130,7 +130,9 @@ function ListingCard({
           </button>
           <div className="text-center text-[10.5px] leading-[14px] text-ink-3">
             {listing.available
-              ? `Posts income daily · ${selectedDistrict ? `in ${selectedDistrict.name}` : "any district"}`
+              ? `${listing.paysIncome ? "Posts income daily" : "No income · one-time buy"} · ${
+                  selectedDistrict ? `in ${selectedDistrict.name}` : "any district"
+                }`
               : "Locked by requirements"}
           </div>
         </div>

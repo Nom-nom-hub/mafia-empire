@@ -115,9 +115,9 @@ fn zero_counts_fail_every_target() {
 fn category_gaps_name_every_missing_category() {
     let pack = seed_pack();
     let gaps = category_gaps(&pack);
-    // 10 crime categories - 3 used = 7; 8 industries - 2 used = 6;
-    // 9 property classes - 2 used = 7. Total 20.
-    assert_eq!(gaps.len(), 7 + 6 + 7, "gaps: {gaps:#?}");
+    // 10 crime categories - 3 used = 7; 8 industries - 3 used = 5;
+    // 9 property classes - 3 used = 6. Total 18.
+    assert_eq!(gaps.len(), 7 + 5 + 6, "gaps: {gaps:#?}");
     assert_eq!(
         gaps.iter()
             .filter(|gap| gap.starts_with("crime category"))
@@ -128,13 +128,13 @@ fn category_gaps_name_every_missing_category() {
         gaps.iter()
             .filter(|gap| gap.starts_with("industry"))
             .count(),
-        6
+        5
     );
     assert_eq!(
         gaps.iter()
             .filter(|gap| gap.starts_with("property class"))
             .count(),
-        7
+        6
     );
     assert!(gaps.contains(&"crime category Burglary has no crimes".to_owned()));
     assert!(gaps.contains(&"industry Finance has no businesses".to_owned()));
@@ -199,8 +199,8 @@ fn a_pack_with_full_category_coverage_has_no_gaps() {
 fn check_brief_combines_counts_and_coverage() {
     let pack = seed_pack();
     let problems = check_brief(&pack);
-    // 10 count misses + 20 category gaps.
-    assert_eq!(problems.len(), BRIEF_TARGETS.len() + 20);
+    // 10 count misses + 18 category gaps.
+    assert_eq!(problems.len(), BRIEF_TARGETS.len() + 18);
     assert!(problems[0].starts_with("cities: 1 of at least 5"));
     assert!(
         problems

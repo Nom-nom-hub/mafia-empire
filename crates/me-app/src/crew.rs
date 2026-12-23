@@ -15,16 +15,15 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::ledger_ops::{
-    TransferRequest, balance_or_zero, ensure_account, persist_world, post_transfer, push_activity,
-    push_notification,
+    SINK_ACCOUNT, TransferRequest, balance_or_zero, ensure_sink, persist_world, post_transfer,
+    push_activity, push_notification,
 };
 use crate::proof::AppError;
+use crate::wording::{cost_requirement, cost_shortfall, rank_requirement};
 use crate::world::{
     DashboardView, HelperSave, LoadInfo, LoadedWorld, WorldError, WorldSave, build_dashboard,
     format_cents, format_duration, load_and_advance, rank_display,
 };
-
-const SINK_ACCOUNT: &str = "source:sink";
 
 /// Highest skill rank a helper can reach (same cap as character skills).
 pub const MAX_HELPER_SKILL_RANK: u8 = 5;
@@ -49,6 +48,7 @@ pub struct HelperDef {
     pub role: &'static str,
     pub skill_id: &'static str,
     pub hire_cost_cents: i64,
+    pub wage_cents_per_day: i64,
     pub description: &'static str,
 }
 
@@ -59,6 +59,7 @@ pub const HELPER_DEFS: [HelperDef; 2] = [
         role: "Muscle",
         skill_id: "intimidation",
         hire_cost_cents: 150_000,
+        wage_cents_per_day: 6_000,
         description: "A heavy pair of hands. Good at making a dock crew listen.",
     },
     HelperDef {
@@ -66,6 +67,7 @@ pub const HELPER_DEFS: [HelperDef; 2] = [
         role: "Lookout",
         skill_id: "lockpicking",
         hire_cost_cents: 120_000,
+        wage_cents_per_day: 4_500,
         description: "Watches the door, counts the windows and knows the alleys.",
     },
 ];
@@ -114,6 +116,8 @@ pub struct CrewView {
     pub helper_count: u32,
     pub assigned_count: u32,
     pub wallet_display: String,
+    pub daily_wages_cents: i64,
+    pub daily_wages_display: String,
     pub train_note: String,
 }
 
@@ -146,6 +150,7 @@ pub struct HelperDefView {
     pub description: String,
     pub skill_name: String,
     pub hire_cost_display: String,
+    pub wage_display: String,
     pub can_hire: bool,
     pub hire_label: String,
     pub blocked_reason: Option<String>,
@@ -163,6 +168,8 @@ pub struct HelperView {
     pub max_rank: u8,
     pub rank_pips: Vec<bool>,
     pub bonus_display: String,
+    pub wage_cents_per_day: i64,
+    pub wage_display: String,
     pub training_ticks: u32,
     pub training_needed: u32,
     pub training_progress_bps: i32,
@@ -208,6 +215,12 @@ pub struct TrainHelperRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DismissHelperRequest {
+    pub helper_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AssignHelperRequest {
     pub helper_id: String,
     /// Job the helper works on; `None` takes the helper off the job.
@@ -218,7 +231,7 @@ pub struct AssignHelperRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CrewNotice {
-    /// `hire`, `skill`, `train` or `assign`.
+    /// `hire`, `skill`, `train`, `assign` or `dismiss`.
     pub action: String,
     pub title: String,
     pub message: String,
@@ -268,6 +281,116 @@ pub(crate) fn crew_for(save: &WorldSave, crime_id: &str) -> (u32, i32) {
         }
     }
     (count, bonus.min(MAX_CREW_BONUS_BPS))
+}
+
+/// Daily wage for a helper type, in cents (0 when the type is unknown).
+pub(crate) fn helper_daily_wage(def_id: &str) -> i64 {
+    HELPER_DEFS
+        .iter()
+        .find(|def| def.id == def_id)
+        .map(|def| def.wage_cents_per_day)
+        .unwrap_or(0)
+}
+
+/// Tick hook at the day boundary: pay each helper one daily wage from the
+/// wallet through the ledger. A helper whose wage cannot be paid in full
+/// leaves the crew. Returns (wages paid in cents, helpers that left).
+pub(crate) fn pay_helper_wages(
+    conn: &Connection,
+    save: &mut WorldSave,
+    tick: u64,
+) -> Result<(i64, u32), AppError> {
+    let wallet = save.character.cash_account.clone();
+    let actor = save.character.id.clone();
+    let now_ms = tick.saturating_mul(me_core::time::TICK_MS);
+    let helpers: Vec<(String, String, String, String, i64)> = save
+        .helpers
+        .iter()
+        .map(|helper| {
+            (
+                helper.id.clone(),
+                helper.def_id.clone(),
+                helper.name.clone(),
+                helper.role.clone(),
+                helper_daily_wage(&helper.def_id),
+            )
+        })
+        .collect();
+    let mut paid_total = 0i64;
+    let mut departed: Vec<(String, String, String, i64)> = Vec::new();
+    for (id, _def_id, name, role, wage) in helpers {
+        if wage <= 0 {
+            continue;
+        }
+        let balance = balance_or_zero(&save.ledger, &wallet);
+        let pay = balance.min(wage);
+        if pay > 0 {
+            ensure_sink(&mut save.ledger, conn)?;
+            let tx_id = format!("tick-{tick}-wage-{id}");
+            let memo = format!("Helper wage: {name}");
+            post_transfer(
+                &mut save.ledger,
+                conn,
+                &TransferRequest {
+                    tx_id: &tx_id,
+                    key: &tx_id,
+                    from: &wallet,
+                    to: SINK_ACCOUNT,
+                    cents: pay,
+                    kind: "helper_wage",
+                    memo: &memo,
+                    tick,
+                    created_utc_ms: now_ms,
+                    actor_id: &actor,
+                },
+            )?;
+            paid_total += pay;
+        }
+        if pay < wage {
+            departed.push((id, name, role, wage));
+        }
+    }
+    for (id, name, role, wage) in &departed {
+        save.helpers.retain(|helper| &helper.id != id);
+        if let Some(org) = save.organization.as_mut()
+            && let Some(position) = org
+                .members
+                .iter()
+                .position(|member| !member.leader && &member.name == name)
+        {
+            org.members.remove(position);
+        }
+        push_activity(
+            save,
+            tick,
+            "crew",
+            "users",
+            "crimson",
+            "Helper left the crew",
+            &format!(
+                "{name} ({role}) left because the {}/day wage could not be paid.",
+                format_cents(*wage)
+            ),
+        );
+    }
+    if paid_total > 0 {
+        let count = save.helpers.len();
+        push_activity(
+            save,
+            tick,
+            "crew",
+            "users",
+            "gold",
+            "Helper wages paid",
+            &format!(
+                "{} paid for {} {} at the day boundary.",
+                format_cents(paid_total),
+                count,
+                if count == 1 { "helper" } else { "helpers" }
+            ),
+        );
+    }
+    Ok((paid_total, u32::try_from(departed.len()).unwrap_or(0)))
 }
 
 /// Tick hook: helpers learn on the job. One skill rank per training period.
@@ -381,11 +504,7 @@ fn build_crew_view(save: &WorldSave) -> CrewView {
     for def in HELPER_DEFS {
         let cash_ok = wallet >= def.hire_cost_cents;
         let blocked_reason = if !cash_ok {
-            Some(format!(
-                "Needs {} to hire (you have {}). Collect income or do jobs first.",
-                format_cents(def.hire_cost_cents),
-                format_cents(wallet)
-            ))
+            Some(cost_requirement("Hiring fee", def.hire_cost_cents, wallet))
         } else {
             None
         };
@@ -395,6 +514,7 @@ fn build_crew_view(save: &WorldSave) -> CrewView {
             description: def.description.to_owned(),
             skill_name: skill_name(&pack, def.skill_id),
             hire_cost_display: format_cents(def.hire_cost_cents),
+            wage_display: format!("{}/day wage", format_cents(def.wage_cents_per_day)),
             can_hire: cash_ok,
             hire_label: format!("Hire {}", def.role),
             blocked_reason,
@@ -425,6 +545,11 @@ fn build_crew_view(save: &WorldSave) -> CrewView {
         });
     }
 
+    let daily_wages_cents: i64 = save
+        .helpers
+        .iter()
+        .map(|helper| helper_daily_wage(&helper.def_id))
+        .sum();
     let helper_count = u32::try_from(save.helpers.len()).unwrap_or(0);
     let assigned_count = u32::try_from(
         save.helpers
@@ -455,6 +580,8 @@ fn build_crew_view(save: &WorldSave) -> CrewView {
         helper_count,
         assigned_count,
         wallet_display: format_cents(wallet),
+        daily_wages_cents,
+        daily_wages_display: format!("{}/day", format_cents(daily_wages_cents)),
         train_note: format!(
             "Helpers train on the job: +1 skill rank every {} of work. You can also pay for a rank at once.",
             format_duration(u64::from(HELPER_TRAIN_TICKS_PER_RANK) * 60)
@@ -493,21 +620,14 @@ fn skill_card(
                     false,
                     format!("Train to rank {next}"),
                     Some(cost_display),
-                    Some(format!(
-                        "Needs {} rank. Earn XP from jobs on the Start a Job screen.",
-                        rank_display(def.unlock_rank)
-                    )),
+                    Some(rank_requirement(def.unlock_rank, rank)),
                 )
             } else if wallet < cost {
                 (
                     false,
                     format!("Train to rank {next}"),
                     Some(cost_display),
-                    Some(format!(
-                        "Needs {} (you have {}). Collect income or do jobs first.",
-                        format_cents(cost),
-                        format_cents(wallet)
-                    )),
+                    Some(cost_requirement("Cost", cost, wallet)),
                 )
             } else {
                 (
@@ -569,23 +689,19 @@ fn helper_card(
         Some(next) => {
             let cost = helper_training_cost_cents(next);
             let cost_display = format!("{} for rank {next}", format_cents(cost));
-            if wallet < cost {
+            if !rank.at_least(CriminalRank::Civilian) {
                 (
                     false,
                     format!("Train to rank {next}"),
                     Some(cost_display),
-                    Some(format!(
-                        "Needs {} (you have {}).",
-                        format_cents(cost),
-                        format_cents(wallet)
-                    )),
+                    Some(rank_requirement(CriminalRank::Civilian, rank)),
                 )
-            } else if !rank.at_least(CriminalRank::Civilian) {
+            } else if wallet < cost {
                 (
                     false,
                     format!("Train to rank {next}"),
                     Some(cost_display),
-                    Some("Your rank cannot train helpers yet.".to_owned()),
+                    Some(cost_requirement("Cost", cost, wallet)),
                 )
             } else {
                 (
@@ -617,6 +733,7 @@ fn helper_card(
         .assigned_crime
         .as_deref()
         .map(|crime_id| skill_name_of_crime(pack, crime_id));
+    let wage_cents_per_day = helper_daily_wage(&helper.def_id);
     HelperView {
         id: helper.id.clone(),
         name: helper.name.clone(),
@@ -631,6 +748,8 @@ fn helper_card(
             percent_from_bps(i32::from(helper.skill_rank) * HELPER_SKILL_BONUS_BPS_PER_RANK),
             percent_from_bps(HELPER_SKILL_BONUS_BPS_PER_RANK)
         ),
+        wage_cents_per_day,
+        wage_display: format!("{}/day", format_cents(wage_cents_per_day)),
         training_ticks: helper.training_ticks,
         training_needed: HELPER_TRAIN_TICKS_PER_RANK,
         training_progress_bps,
@@ -676,18 +795,6 @@ fn run_action(
     Ok(CrewActionResult { notice, screen })
 }
 
-fn ensure_sink(save: &mut WorldSave, conn: &Connection) -> Result<(), AppError> {
-    ensure_account(
-        &mut save.ledger,
-        conn,
-        SINK_ACCOUNT,
-        "sink",
-        None,
-        None,
-        i64::MAX / 2,
-    )
-}
-
 /// Hire one helper: the hire fee leaves the wallet through the ledger.
 pub fn hire_helper(
     data_dir: &Path,
@@ -711,10 +818,9 @@ fn hire_inner(
     let cash = balance_or_zero(&save.ledger, &wallet);
     if cash < def.hire_cost_cents {
         return Err(WorldError::Plain(format!(
-            "Hiring a {} costs {}. You have {}. Collect income or do jobs first.",
+            "Hiring a {}: {}",
             def.role,
-            format_cents(def.hire_cost_cents),
-            format_cents(cash)
+            cost_shortfall(def.hire_cost_cents, cash)
         ))
         .into());
     }
@@ -726,7 +832,7 @@ fn hire_inner(
         HELPER_NAMES[(usize::try_from(counter).unwrap_or(0) - 1) % HELPER_NAMES.len()].to_owned();
     let tx_id = format!("hire-{helper_id}");
     let memo = format!("Hire helper: {name}");
-    ensure_sink(save, conn)?;
+    ensure_sink(&mut save.ledger, conn)?;
     post_transfer(
         &mut save.ledger,
         conn,
@@ -824,10 +930,9 @@ fn train_skill_inner(
     let rank = CriminalRank::from_xp(save.character.xp);
     if !rank.at_least(def.unlock_rank) {
         return Err(WorldError::Plain(format!(
-            "{} needs {} rank. You are {}. Earn XP from jobs on the Start a Job screen.",
+            "{}: {}",
             def.name,
-            rank_display(def.unlock_rank),
-            rank_display(rank)
+            rank_requirement(def.unlock_rank, rank)
         ))
         .into());
     }
@@ -845,17 +950,16 @@ fn train_skill_inner(
     let cash = balance_or_zero(&save.ledger, &wallet);
     if cash < cost {
         return Err(WorldError::Plain(format!(
-            "Training {} to rank {next} costs {}. You have {}.",
+            "Training {} to rank {next}: {}",
             def.name,
-            format_cents(cost),
-            format_cents(cash)
+            cost_shortfall(cost, cash)
         ))
         .into());
     }
     let tick = save.tick;
     let tx_id = format!("skill-{}-{next}", def.id);
     let memo = format!("Skill training: {} rank {next}", def.name);
-    ensure_sink(save, conn)?;
+    ensure_sink(&mut save.ledger, conn)?;
     post_transfer(
         &mut save.ledger,
         conn,
@@ -961,10 +1065,9 @@ fn train_helper_inner(
     let cost = helper_training_cost_cents(next);
     if cash < cost {
         return Err(WorldError::Plain(format!(
-            "Training {} to rank {next} costs {}. You have {}.",
+            "Training {} to rank {next}: {}",
             save.helpers[index].name,
-            format_cents(cost),
-            format_cents(cash)
+            cost_shortfall(cost, cash)
         ))
         .into());
     }
@@ -973,7 +1076,7 @@ fn train_helper_inner(
     let skill_id = save.helpers[index].skill_id.clone();
     let tx_id = format!("helper-train-{helper_id}-{next}");
     let memo = format!("Helper training: {helper_name} rank {next}");
-    ensure_sink(save, conn)?;
+    ensure_sink(&mut save.ledger, conn)?;
     post_transfer(
         &mut save.ledger,
         conn,
@@ -1025,6 +1128,81 @@ fn train_helper_inner(
         amount_display: Some(amount),
         ledger_tx_id: Some(tx_id),
         ledger_memo: Some(memo),
+        state_hash: String::new(),
+    })
+}
+
+/// Dismiss one helper: the helper leaves the crew and the daily wage stops.
+pub fn dismiss_helper(
+    data_dir: &Path,
+    request: &DismissHelperRequest,
+) -> Result<CrewActionResult, AppError> {
+    let helper_id = request.helper_id.trim().to_owned();
+    run_action(data_dir, move |conn, save| {
+        dismiss_inner(conn, save, &helper_id)
+    })
+}
+
+fn dismiss_inner(
+    conn: &Connection,
+    save: &mut WorldSave,
+    helper_id: &str,
+) -> Result<CrewNotice, AppError> {
+    let pack = seed_pack();
+    let index = save
+        .helpers
+        .iter()
+        .position(|helper| helper.id == helper_id)
+        .ok_or_else(|| WorldError::Plain(format!("Helper {helper_id} was not found.")))?;
+    let helper = save.helpers.remove(index);
+    if let Some(org) = save.organization.as_mut()
+        && let Some(position) = org
+            .members
+            .iter()
+            .position(|member| !member.leader && member.name == helper.name)
+    {
+        org.members.remove(position);
+    }
+    let wage = helper_daily_wage(&helper.def_id);
+    let wage_display = format!("{}/day", format_cents(wage));
+    let assigned = helper
+        .assigned_crime
+        .as_deref()
+        .map(|crime_id| skill_name_of_crime(&pack, crime_id));
+    let message = format!(
+        "{name} ({role}) left the crew. The {wage_display} wage stops.{assigned_note}",
+        name = helper.name,
+        role = helper.role,
+        assigned_note = match assigned.as_deref() {
+            Some(job) => format!(" They are no longer assigned to {job}."),
+            None => String::new(),
+        }
+    );
+    let tick = save.tick;
+    push_activity(
+        save,
+        tick,
+        "crew",
+        "users",
+        "neutral",
+        "Helper dismissed",
+        &message,
+    );
+    push_notification(
+        save,
+        conn,
+        tick,
+        &format!("dismiss-{}", helper.id),
+        "crew",
+        &format!("Helper dismissed: {}", helper.name),
+    )?;
+    Ok(CrewNotice {
+        action: "dismiss".to_owned(),
+        title: format!("Dismissed {}", helper.name),
+        message,
+        amount_display: None,
+        ledger_tx_id: None,
+        ledger_memo: None,
         state_hash: String::new(),
     })
 }

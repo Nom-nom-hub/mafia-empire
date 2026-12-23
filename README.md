@@ -7,7 +7,7 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
-## Current status: Phases 0-4 done, plus Phase 5 crew helpers, skills and properties
+## Current status: Phases 0-5 done, plus Phase 6 content pack, business ownership and helper wages
 
 Phase 0 delivered the documents, the six-crate workspace, the SQLite storage
 proof, the Tauri 2 shell and the React front end (commit `8050077`).
@@ -200,16 +200,77 @@ Phase 5 opens the second half of the game loop in a fresh world:
   `properties-bought-1440.png`, `properties-bought-1280.png`,
   `businesses-with-property-1440.png`.
 
+Phase 6 opens more of the market and gives crew and businesses a running cost:
+
+- Content pack: two new districts in Vesper Bay, Maple Heights (Residential,
+  36,000 people, opportunity 6,200 bps) and Cedar Grove (Suburb, 28,000
+  people, opportunity 6,800 bps). Walk-up Apartment is now reachable, and
+  Residential and Suburb join the district types for Lantern Rentals. New
+  properties: Maple Heights Duplex (House, $18,000, $90/day, Residential /
+  Suburb) and Old Town Lock-up (Safehouse, $9,000, no income, storage 24,
+  garage 1, bunks 2, police 1,600, Docks / Industrial). New business: Sunset
+  Laundromat ($8,000, Services, base 30,000 cents/day, upkeep 5,000, wage 500
+  per staff, needs 2 staff, max 6, Nightlife / Downtown / Residential), so
+  buying, staffing and upgrading can be tried in a fresh world. The fresh
+  property market has five listings; four are open (Waterfront Safehouse still
+  needs Runner). The territory summary now covers all four districts, two of
+  which start unclaimed.
+- Business ownership (`crates/me-app/src/businesses.rs`, `/businesses`): the
+  screen now lists owned businesses with real staff counts, staff pills, tier,
+  status detail, payroll and blocked reasons, plus a Business Market below the
+  properties. Buying a business posts the price from the wallet (or crew
+  treasury for a crew business) to the city account; the business opens with
+  0 staff. Hiring staff posts a one-time signing fee of 5 x daily wage from the
+  wallet or crew treasury to the sink account and adds one staff member up to
+  the required staff count. Upgrading posts purchase price x next tier x 25%
+  to the sink and raises the output tier (x1.00, x1.25, x1.55, x1.90, x2.30).
+  Daily income still comes from the same tick pipeline: an understaffed
+  business posts its scaled net income; a business with 0 staff or net at or
+  below zero posts nothing. All effects show on the Businesses screen through
+  the real screen refresh, with the ledger entry named in the notice.
+- Helper wages (`crates/me-app/src/crew.rs`, `crates/me-app/src/tick.rs`,
+  `/crew`): every helper takes a daily wage at each day boundary (00:00 UTC)
+  through the ledger from the wallet to the sink account (Muscle $60/day,
+  Lookout $45/day). If the wallet cannot cover the full wage, the helper is
+  paid what is left and leaves the crew and organization. Dismiss helper
+  (two-step confirm on the Crew screen) removes the helper and stops the wage;
+  no ledger entry is posted. Crew overview shows daily wages, the helper card
+  shows the wage line, and the recruit cards show the daily wage.
+- Shared wording (`crates/me-app/src/wording.rs`): rank requirements, cost
+  shortfalls and cost requirements now come from one module. Jobs, properties,
+  businesses and crew all use the same words for a missing rank ("Rank: needs
+  Runner — earn XP from jobs on the Start a Job screen (you are Associate)")
+  and a missing cost ("Price: $12,000.00 — you have $5,950.00. Collect income
+  or do jobs first").
+- Save payload is now version 5 (business staff map and business counter,
+  appended after the property counter). Version 2, 3 and 4 saves still load,
+  upgrade and keep their verified legacy hash; a test covers all four legacy
+  shapes, verifies the legacy hash before upgrade, rejects a wrong hash, and
+  recomputes staffed net income on load.
+- Honest limits: the seed pack still has three businesses and four districts;
+  staffing is capped at the required staff count (max staff is shown but not
+  used beyond it); staff are a single pooled count per business; there is no
+  business sell or close yet; property sell and lease are still open; wages are
+  charged once per helper per day and per-helper assignments stay one job each.
+  The Tauri shell was not compiled on this Linux VM; screens were checked in
+  the browser preview only.
+  Phase 6 screenshots (not committed, under `out/`): `businesses-1440.png`,
+  `businesses-1280.png`, `businesses-1440-market.png`,
+  `businesses-1280-market.png`, `businesses-1440-after.png`,
+  `properties-1440.png`, `properties-1280.png`,
+  `properties-1440-owned.png`, `crew-1440-empty.png`,
+  `crew-1440-hired.png`, `crew-1440-confirm.png`, `crew-1280.png`.
+
 | Check | Result on 2026-12-23 (Linux cloud workspace) |
 | --- | --- |
 | `cargo fmt --all --check` | Pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| `cargo test --workspace` | Pass: 268 tests (me-core 154, me-content 40, me-store 31, me-net 9, me-sim 9, me-app 25, incl. 5 new crew/property tests) |
+| `cargo test --workspace` | Pass: 274 tests (me-core 154, me-content 40, me-store 31, me-net 9, me-sim 9, me-app 31, incl. 6 new business/upkeep tests) |
 | `me-simctl prove` | Pass: schema version 2, save round-trip and integrity OK |
 | `me-simctl run-script --seed 7` | Pass: 43,200 ticks, hash `d4ab7a23...c88f2`, ledger total 0, stable on rerun |
 | `npm run typecheck` (tsc strict) | Pass |
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
-| `npm run test` (Vitest) | Pass: 42 tests in 8 files (dashboard 13, jobs 5, businesses 4, crew 5, properties 5, system 3, format 5, ipc 2) |
+| `npm run test` (Vitest) | Pass: 45 tests in 8 files (dashboard 13, jobs 5, businesses 6, crew 6, properties 5, system 3, format 5, ipc 2) |
 | `npm run build` (Vite production) | Pass |
 | Windows CI run, Windows installer, Tauri window | The repo is pushed to GitHub (`main` and the work branch). The first Windows CI run failed in `cargo test` because `tests/proof.rs` checked a path with a forward slash; fixed with path joining and re-run. Run 51245226745 on `main` at `0d0751b` passed all steps: fmt, clippy, the 268 Rust tests, front-end checks and the Tauri 2 Windows bundle. The Tauri crate does not build on this Linux VM (`glib-2.0` / GTK / WebKitGTK missing), so the Windows run is its compile check |
 

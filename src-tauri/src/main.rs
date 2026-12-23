@@ -3,10 +3,11 @@
 use std::path::PathBuf;
 
 use me_app::{
-    AppInfo, AssignHelperRequest, BusinessesScreen, BuyPropertyRequest, BuyPropertyResult,
-    CollectIncomeRequest, CollectResult, CreateWorldRequest, CrewActionResult, CrewScreen,
-    DashboardState, HireHelperRequest, JobRunView, JobsScreen, PropertiesScreen, SqliteProbe,
-    StartJobRequest, TrainHelperRequest, TrainSkillRequest,
+    AppInfo, AssignHelperRequest, BusinessActionResult, BusinessesScreen, BuyBusinessRequest,
+    BuyPropertyRequest, BuyPropertyResult, CollectIncomeRequest, CollectResult, CreateWorldRequest,
+    CrewActionResult, CrewScreen, DashboardState, DismissHelperRequest, HireHelperRequest,
+    JobRunView, JobsScreen, PropertiesScreen, SqliteProbe, StaffBusinessRequest, StartJobRequest,
+    TrainHelperRequest, TrainSkillRequest, UpgradeBusinessRequest,
 };
 use tauri::Manager;
 
@@ -131,6 +132,57 @@ async fn collect_income(
         .map_err(|error| error.to_string())
 }
 
+/// Buy one business through the ledger.
+#[tauri::command]
+async fn buy_business(
+    app: tauri::AppHandle,
+    request: BuyBusinessRequest,
+) -> Result<BusinessActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::buy_business(&data_dir, &request))
+        .await
+        .map_err(|error| format!("business purchase task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Hire one staff member for a business through the ledger.
+#[tauri::command]
+async fn staff_business(
+    app: tauri::AppHandle,
+    request: StaffBusinessRequest,
+) -> Result<BusinessActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::staff_business(&data_dir, &request))
+        .await
+        .map_err(|error| format!("staffing task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+/// Upgrade one business to the next tier through the ledger.
+#[tauri::command]
+async fn upgrade_business(
+    app: tauri::AppHandle,
+    request: UpgradeBusinessRequest,
+) -> Result<BusinessActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::upgrade_business(&data_dir, &request))
+        .await
+        .map_err(|error| format!("upgrade task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
 /// Crew screen: helper roster, character skills and assignments.
 #[tauri::command]
 async fn crew(app: tauri::AppHandle) -> Result<CrewScreen, String> {
@@ -213,6 +265,23 @@ async fn assign_helper(
         .map_err(|error| error.to_string())
 }
 
+/// Dismiss one helper; the daily wage stops.
+#[tauri::command]
+async fn dismiss_helper(
+    app: tauri::AppHandle,
+    request: DismissHelperRequest,
+) -> Result<CrewActionResult, String> {
+    let data_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("no app data directory: {error}"))?;
+
+    tauri::async_runtime::spawn_blocking(move || me_app::dismiss_helper(&data_dir, &request))
+        .await
+        .map_err(|error| format!("dismiss task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
 /// Properties screen: the property market and owned properties.
 #[tauri::command]
 async fn properties(app: tauri::AppHandle) -> Result<PropertiesScreen, String> {
@@ -256,11 +325,15 @@ fn main() {
             start_job,
             businesses,
             collect_income,
+            buy_business,
+            staff_business,
+            upgrade_business,
             crew,
             hire_helper,
             train_skill,
             train_helper,
             assign_helper,
+            dismiss_helper,
             properties,
             buy_property
         ])

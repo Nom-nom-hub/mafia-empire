@@ -4,14 +4,14 @@
 //!   me-simctl version
 //!   me-simctl prove [--data-dir <dir>]
 //!   me-simctl run-script [--seed N] [--days N] [--script <file>]
-//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | crew | hire-helper | train-skill | train-helper | assign-helper | properties | buy-property> --data-dir <dir> [--request <json>]
+//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property> --data-dir <dir> [--request <json>]
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn print_usage() {
     eprintln!(
-        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>] | ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | crew | hire-helper | train-skill | train-helper | assign-helper | properties | buy-property> --data-dir <dir> [--request <json>]>"
+        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>] | ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property> --data-dir <dir> [--request <json>]>"
     );
 }
 
@@ -233,7 +233,59 @@ fn run_ipc(args: &mut impl Iterator<Item = String>) -> ExitCode {
                 }
             }
         }
+        "buy-business" => {
+            let Some(text) = request else {
+                eprintln!("buy-business needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::BuyBusinessRequest>(&text) {
+                Ok(body) => json_of(me_app::buy_business(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "staff-business" => {
+            let Some(text) = request else {
+                eprintln!("staff-business needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::StaffBusinessRequest>(&text) {
+                Ok(body) => json_of(me_app::staff_business(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "upgrade-business" => {
+            let Some(text) = request else {
+                eprintln!("upgrade-business needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::UpgradeBusinessRequest>(&text) {
+                Ok(body) => json_of(me_app::upgrade_business(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         "crew" => json_of(me_app::get_crew_screen(&dir)),
+        "dismiss-helper" => {
+            let Some(text) = request else {
+                eprintln!("dismiss-helper needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::DismissHelperRequest>(&text) {
+                Ok(body) => json_of(me_app::dismiss_helper(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         "hire-helper" => {
             let Some(text) = request else {
                 eprintln!("hire-helper needs --request with a JSON body");

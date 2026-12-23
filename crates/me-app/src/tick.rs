@@ -53,6 +53,10 @@ pub struct AdvanceInfo {
     pub heat_decayed: u32,
     /// Helpers that gained a skill rank during this update.
     pub helpers_trained: u32,
+    /// Helper wages paid from the wallet at day boundaries during this update, in cents.
+    pub wages_paid_cents: i64,
+    /// Helpers that left because their daily wage could not be paid.
+    pub helpers_departed: u32,
 }
 
 impl AdvanceInfo {
@@ -69,6 +73,8 @@ impl AdvanceInfo {
             jail_released: false,
             heat_decayed: 0,
             helpers_trained: 0,
+            wages_paid_cents: 0,
+            helpers_departed: 0,
         }
     }
 
@@ -105,6 +111,8 @@ struct TickDelta {
     jail_released: bool,
     heat_decayed: u32,
     helpers_trained: u32,
+    wages_paid_cents: i64,
+    helpers_departed: u32,
 }
 
 /// Advance `save` toward `target_now_ms`, one tick at a time, applying every
@@ -152,6 +160,8 @@ pub fn advance_with_conn(
             info.jail_released |= delta.jail_released;
             info.heat_decayed += delta.heat_decayed;
             info.helpers_trained += delta.helpers_trained;
+            info.wages_paid_cents += delta.wages_paid_cents;
+            info.helpers_departed += delta.helpers_departed;
         }
         save.tick = clock.tick().ticks();
         save.now_ms = clock.now_ms().ms();
@@ -227,6 +237,9 @@ fn apply_tick(conn: &Connection, save: &mut WorldSave, tick: u64) -> Result<Tick
     // 3. Day boundary: daily income through the ledger and daily heat decay.
     if tick.is_multiple_of(TICKS_PER_DAY) {
         delta.income_cents = post_daily_income(conn, save, tick)?;
+        let (wages_paid, helpers_departed) = crate::crew::pay_helper_wages(conn, save, tick)?;
+        delta.wages_paid_cents = wages_paid;
+        delta.helpers_departed = helpers_departed;
         let before_heat = save.character.heat;
         save.character.heat = decay_heat(save.character.heat, TICKS_PER_DAY, 0)
             .map_err(|error| WorldError::Content(format!("heat decay: {error}")))?;

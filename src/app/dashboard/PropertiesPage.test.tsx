@@ -71,11 +71,11 @@ describe("PropertiesPage", () => {
     expect(within(nav).getByRole("button", { name: "Properties" })).toHaveAttribute("aria-current", "page");
 
     expect(screen.getByText("You do not own a property yet.")).toBeInTheDocument();
-    expect(screen.getByText("1 of 3 properties are open to you right now.")).toBeInTheDocument();
+    expect(screen.getByText("4 of 5 properties are open to you right now.")).toBeInTheDocument();
     expect(screen.getByText("$12,000.00")).toBeInTheDocument();
     expect(screen.getAllByText("$180.00/day").length).toBeGreaterThan(0);
     expect(screen.getByText("+$7.50/hr")).toBeInTheDocument();
-    expect(screen.getByText("Can buy in: Lantern Quarter")).toBeInTheDocument();
+    expect(screen.getByText("Can buy in: Lantern Quarter, Maple Heights, Cedar Grove")).toBeInTheDocument();
 
     const buy = screen.getByRole("button", { name: "Buy for $12,000.00" });
     expect(buy).toBeEnabled();
@@ -84,9 +84,13 @@ describe("PropertiesPage", () => {
     expect(
       screen.getAllByText("Rank: needs Runner — earn XP from jobs on the Start a Job screen (you are Associate)").length,
     ).toBeGreaterThan(0);
-    expect(
-      screen.getAllByText("District: needs Residential / Suburb — no district of that type in this city").length,
-    ).toBeGreaterThan(0);
+    // Walk-up is reachable now that Residential and Suburb districts exist.
+    expect(screen.getByRole("button", { name: "Buy for $15,000.00" })).toBeEnabled();
+    expect(screen.getByRole("region", { name: "Property listing: Walk-up Apartment" })).toHaveTextContent(
+      "District: Maple Heights, Cedar Grove (Residential / Suburb)",
+    );
+    expect(screen.getByRole("button", { name: "Buy for $18,000.00" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Buy for $9,000.00" })).toBeEnabled();
   });
 
   it("buys a property through the engine and shows the ledger posting and owned property", async () => {
@@ -124,7 +128,7 @@ describe("PropertiesPage", () => {
     expect(screen.getAllByRole("heading", { name: "Lantern Rentals" }).length).toBeGreaterThan(0);
     expect(screen.getByText("Owned ×1")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Nothing to collect yet" })).toBeDisabled();
-    expect(screen.getByText("1 of 3 properties are open to you right now.")).toBeInTheDocument();
+    expect(screen.getByText("4 of 5 properties are open to you right now.")).toBeInTheDocument();
   });
 
   it("collects income from an owned property through the engine", async () => {

@@ -18,6 +18,9 @@ use crate::world::{ActivitySave, WorldError, WorldSave, backup_dir, write_world}
 /// against it so every posting balances.
 pub const INCOME_SOURCE: &str = "source:income";
 
+/// Sink account: money that leaves the game (fees, training, wages, upgrades).
+pub const SINK_ACCOUNT: &str = "source:sink";
+
 /// Account id that holds a business's daily income until the player collects it.
 pub fn business_pending_account(business_id: &str) -> String {
     format!("{business_id}:pending")
@@ -65,6 +68,11 @@ pub fn ensure_income_source(ledger: &mut Ledger, conn: &Connection) -> Result<()
         None,
         i64::MAX / 2,
     )
+}
+
+/// Ensure the sink account exists in the save and the database.
+pub fn ensure_sink(ledger: &mut Ledger, conn: &Connection) -> Result<(), AppError> {
+    ensure_account(ledger, conn, SINK_ACCOUNT, "sink", None, None, i64::MAX / 2)
 }
 
 /// Ensure an income holding account exists in the save and the database.

@@ -21,7 +21,7 @@ use crate::ledger_ops::{
 use crate::proof::AppError;
 use crate::world::{
     CITY_ACCOUNT, CITY_ID, DashboardView, LoadInfo, LoadedWorld, PropertySave, WorldError,
-    WorldSave, build_dashboard, format_cents, load_and_advance, rank_display,
+    WorldSave, build_dashboard, format_cents, load_and_advance,
 };
 
 // ---------------------------------------------------------------------------
@@ -222,15 +222,7 @@ fn build_market(save: &WorldSave) -> Vec<PropertyListingView> {
         let rank_ok = rank.at_least(def.min_rank);
         requirements.push(RequirementView {
             key: "rank".to_owned(),
-            label: if rank_ok {
-                format!("Rank: {} or higher", rank_display(def.min_rank))
-            } else {
-                format!(
-                    "Rank: needs {} — earn XP from jobs on the Start a Job screen (you are {})",
-                    rank_display(def.min_rank),
-                    rank_display(rank)
-                )
-            },
+            label: crate::wording::rank_requirement(def.min_rank, rank),
             met: rank_ok,
         });
         let (districts, selected) = allowed_districts(save, &pack, def, None);
@@ -267,15 +259,7 @@ fn build_market(save: &WorldSave) -> Vec<PropertyListingView> {
         let cash_ok = cash >= def.purchase_cost_cents;
         requirements.push(RequirementView {
             key: "cash".to_owned(),
-            label: if cash_ok {
-                format!("Price: {}", format_cents(def.purchase_cost_cents))
-            } else {
-                format!(
-                    "Price: {} — you have {}. Collect income or do jobs first",
-                    format_cents(def.purchase_cost_cents),
-                    format_cents(cash)
-                )
-            },
+            label: crate::wording::cost_requirement("Price", def.purchase_cost_cents, cash),
             met: cash_ok,
         });
         let available = rank_ok && district_ok && cash_ok;
@@ -378,10 +362,9 @@ fn buy_inner(
     let rank = CriminalRank::from_xp(save.character.xp);
     if !rank.at_least(def.min_rank) {
         return Err(WorldError::Plain(format!(
-            "{} needs {} rank. You are {}. Earn XP from jobs on the Start a Job screen.",
+            "{} can not be bought yet. {}",
             def.name,
-            rank_display(def.min_rank),
-            rank_display(rank)
+            crate::wording::rank_requirement(def.min_rank, rank)
         ))
         .into());
     }
@@ -412,10 +395,9 @@ fn buy_inner(
     let cash_before = balance_or_zero(&save.ledger, &wallet);
     if cash_before < def.purchase_cost_cents {
         return Err(WorldError::Plain(format!(
-            "{} costs {}. You have {}. Collect income or do jobs first.",
+            "{} can not be bought yet. {}",
             def.name,
-            format_cents(def.purchase_cost_cents),
-            format_cents(cash_before)
+            crate::wording::cost_requirement("Price", def.purchase_cost_cents, cash_before)
         ))
         .into());
     }

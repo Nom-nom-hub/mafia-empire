@@ -14,6 +14,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import {
   assignHelper,
   crew as fetchCrew,
+  dismissHelper,
   hireHelper,
   trainHelper,
   trainSkill,
@@ -154,6 +155,7 @@ function HelperCard({
   onTrain,
   onAssign,
   onUnassign,
+  onDismiss,
 }: {
   helper: HelperView;
   assignments: AssignmentOptionView[];
@@ -161,8 +163,11 @@ function HelperCard({
   onTrain: () => void;
   onAssign: (crimeId: string) => void;
   onUnassign: () => void;
+  onDismiss: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const training = busyKey === `train-${helper.id}`;
+  const dismissing = busyKey === `dismiss-${helper.id}`;
   const assigned = helper.assignedCrime !== null;
   return (
     <section className="panel shrink-0 p-3.5" aria-label={`Helper: ${helper.name}`}>
@@ -188,18 +193,22 @@ function HelperCard({
             </span>
             <span className="tabular text-[11.5px] text-cash">{helper.bonusDisplay}</span>
           </div>
-          <div className="mt-2 rounded-[5px] border border-line-subtle bg-inset/70 px-2.5 py-1.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="label-caps text-[9.5px] text-ink-3">Trains on the job</span>
-              <span className="tabular text-[11px] text-ink-2">{helper.trainingDisplay}</span>
-            </div>
-            <div className="mt-1 h-[5px] w-full overflow-hidden rounded-full bg-ink-3/25" aria-hidden>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[5px] border border-line-subtle bg-inset/70 px-2.5 py-1.5">
+            <span className="label-caps text-[9.5px] text-ink-3">Trains on the job</span>
+            <span className="tabular text-[11px] text-ink-2">{helper.trainingDisplay}</span>
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-ink-2">
+            <span>
+              Daily wage <span className="tabular font-semibold text-gold">{helper.wageDisplay}</span> — charged from
+              your wallet at each day boundary.
+            </span>
+          </div>
+            <div className="h-[5px] w-full overflow-hidden rounded-full bg-ink-3/25" aria-hidden>
               <div
                 className="h-full rounded-full bg-gold"
                 style={{ width: `${Math.max(0, Math.min(100, helper.trainingProgressBps / 100))}%` }}
               />
             </div>
-          </div>
         </div>
         <div className="flex w-[190px] shrink-0 flex-col items-stretch justify-center gap-1">
           <button
@@ -261,6 +270,46 @@ function HelperCard({
               </button>
             );
           })
+        )}
+      </div>
+
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle pt-2.5">
+        <span className="text-[11px] leading-[15px] text-ink-3">
+          Dismissing stops the {helper.wageDisplay} wage at once. Wages already paid are not refunded.
+        </span>
+        {confirming ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-[11.5px] font-semibold text-crimson-text">Dismiss {helper.name}?</span>
+            <button
+              type="button"
+              className="btn btn-primary h-[30px] px-3 text-[11.5px]"
+              disabled={dismissing}
+              onClick={() => {
+                setConfirming(false);
+                onDismiss();
+              }}
+            >
+              {dismissing ? "Dismissing…" : "Confirm dismiss"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary h-[30px] px-3 text-[11.5px]"
+              disabled={dismissing}
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-secondary h-[30px] px-3 text-[11.5px]"
+            disabled={dismissing}
+            title={`Dismiss ${helper.name}; the ${helper.wageDisplay} wage stops`}
+            onClick={() => setConfirming(true)}
+          >
+            {dismissing ? "Dismissing…" : "Dismiss"}
+          </button>
         )}
       </div>
     </section>
@@ -393,8 +442,13 @@ export function CrewPage() {
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <StatTile label="Helpers" value={String(crew.helperCount)} hint="Hired crew helpers" />
               <StatTile label="Assigned" value={String(crew.assignedCount)} valueClass={crew.assignedCount > 0 ? "text-cash" : "text-ink"} hint="Helpers working a job" />
-              <StatTile label="Crew" value={crew.helperCount === 0 ? "Solo" : `${crew.helperCount + 1} members`} hint="You and your helpers" />
-              <StatTile label="Wallet" value={crew.walletDisplay} valueClass="text-cash" hint="Buying hires and training pays from the wallet through the ledger" />
+              <StatTile
+                label="Daily wages"
+                value={crew.dailyWagesDisplay}
+                valueClass={crew.dailyWagesCents > 0 ? "text-gold" : "text-ink"}
+                hint="Charged from the wallet through the ledger at each day boundary (00:00 UTC)"
+              />
+              <StatTile label="Wallet" value={crew.walletDisplay} valueClass="text-cash" hint="Hires, training and daily wages pay from the wallet through the ledger" />
             </div>
             {load.offlineCapped && load.catchUpLabel ? (
               <div
@@ -496,6 +550,9 @@ export function CrewPage() {
                 onUnassign={() =>
                   runAction(`unassign-${helper.id}`, () => assignHelper({ helperId: helper.id, crimeId: null }))
                 }
+                onDismiss={() =>
+                  runAction(`dismiss-${helper.id}`, () => dismissHelper({ helperId: helper.id }))
+                }
               />
             ))
           )}
@@ -547,6 +604,7 @@ export function CrewPage() {
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <h3 className="text-[14.5px] font-bold leading-[20px] text-ink">{def.role}</h3>
                         <span className="pill pill-neutral">{def.skillName} rank 1</span>
+                        <span className="pill pill-gold">{def.wageDisplay}</span>
                       </div>
                       <p className="mt-0.5 text-[12px] leading-[17px] text-ink-2">{def.description}</p>
                     </div>
@@ -598,6 +656,15 @@ export function CrewPage() {
                 <span className="font-semibold text-ink">Assign.</span> Jobs that need crew only open when
                 enough helpers are assigned to that job. Assigned helpers add their skill rank to the job
                 success chance.
+              </li>
+              <li>
+                <span className="font-semibold text-ink">Wage.</span> Every helper takes a daily wage from your
+                wallet at each day boundary (00:00 UTC) through the ledger. If the wallet cannot cover the full
+                wage, the helper pays what is left and leaves the crew.
+              </li>
+              <li>
+                <span className="font-semibold text-ink">Dismiss.</span> Dismiss a helper to drop them from the
+                roster and stop the wage. Wages already paid are not refunded.
               </li>
             </ul>
           </section>

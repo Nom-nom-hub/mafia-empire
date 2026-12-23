@@ -447,6 +447,45 @@ export interface BusinessManageView {
   collectLabel: string;
   destinationLabel: string;
   nextIncomeDisplay: string;
+  staff: number;
+  requiredStaff: number;
+  maxStaff: number;
+  staffDisplay: string;
+  understaffed: boolean;
+  statusDetail: string;
+  payrollDisplay: string;
+  hireStaffCostCents: number;
+  hireStaffCostDisplay: string;
+  canHireStaff: boolean;
+  hireStaffLabel: string;
+  hireStaffBlockedReason: string | null;
+  nextTier: number | null;
+  tierMultiplierDisplay: string;
+  upgradeCostCents: number | null;
+  upgradeCostDisplay: string | null;
+  canUpgrade: boolean;
+  upgradeLabel: string;
+  upgradeBlockedReason: string | null;
+}
+
+export interface BusinessListingView {
+  defId: string;
+  name: string;
+  description: string;
+  industryLabel: string;
+  priceCents: number;
+  priceDisplay: string;
+  incomePerDayCents: number;
+  incomePerDayDisplay: string;
+  fullStaff: number;
+  staffNote: string;
+  districtTypesLabel: string;
+  districts: { id: string; name: string; selected: boolean }[];
+  requirements: RequirementView[];
+  available: boolean;
+  unavailableReason: string | null;
+  ownedCount: number;
+  buyLabel: string;
 }
 
 export interface PropertyManageView {
@@ -476,8 +515,10 @@ export type BusinessesScreen =
       load: LoadInfo;
       businesses: BusinessManageView[];
       properties: PropertyManageView[];
+      market: BusinessListingView[];
       summary: string;
       totalPendingDisplay: string;
+      marketSummary: string;
     };
 
 export interface CollectIncomeRequest {
@@ -500,6 +541,35 @@ export interface CollectNotice {
 
 export interface CollectResult {
   notice: CollectNotice;
+  screen: BusinessesScreen;
+}
+
+export interface BuyBusinessRequest {
+  businessDefId: string;
+  districtId?: string | null;
+}
+
+export interface StaffBusinessRequest {
+  businessId: string;
+}
+
+export interface UpgradeBusinessRequest {
+  businessId: string;
+}
+
+export interface BusinessNotice {
+  action: string;
+  businessId: string;
+  title: string;
+  message: string;
+  amountDisplay: string | null;
+  ledgerTxId: string | null;
+  ledgerMemo: string | null;
+  stateHash: string;
+}
+
+export interface BusinessActionResult {
+  notice: BusinessNotice;
   screen: BusinessesScreen;
 }
 
@@ -532,6 +602,7 @@ export interface HelperDefView {
   description: string;
   skillName: string;
   hireCostDisplay: string;
+  wageDisplay: string;
   canHire: boolean;
   hireLabel: string;
   blockedReason: string | null;
@@ -547,6 +618,8 @@ export interface HelperView {
   maxRank: number;
   rankPips: boolean[];
   bonusDisplay: string;
+  wageCentsPerDay: number;
+  wageDisplay: string;
   trainingTicks: number;
   trainingNeeded: number;
   trainingProgressBps: number;
@@ -579,6 +652,8 @@ export interface CrewView {
   helperCount: number;
   assignedCount: number;
   walletDisplay: string;
+  dailyWagesCents: number;
+  dailyWagesDisplay: string;
   trainNote: string;
 }
 
@@ -617,6 +692,10 @@ export interface TrainHelperRequest {
 export interface AssignHelperRequest {
   helperId: string;
   crimeId: string | null;
+}
+
+export interface DismissHelperRequest {
+  helperId: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -711,11 +790,15 @@ type EngineCommand =
   | "start_job"
   | "businesses"
   | "collect_income"
+  | "buy_business"
+  | "staff_business"
+  | "upgrade_business"
   | "crew"
   | "hire_helper"
   | "train_skill"
   | "train_helper"
   | "assign_helper"
+  | "dismiss_helper"
   | "properties"
   | "buy_property";
 
@@ -725,10 +808,14 @@ interface EngineBridgePayload {
     | CreateWorldRequest
     | StartJobRequest
     | CollectIncomeRequest
+    | BuyBusinessRequest
+    | StaffBusinessRequest
+    | UpgradeBusinessRequest
     | HireHelperRequest
     | TrainSkillRequest
     | TrainHelperRequest
     | AssignHelperRequest
+    | DismissHelperRequest
     | BuyPropertyRequest;
 }
 
@@ -800,6 +887,30 @@ export function collectIncome(request: CollectIncomeRequest): Promise<CollectRes
   return bridge<CollectResult>({ command: "collect_income", request });
 }
 
+/** Buy one business through the ledger. */
+export function buyBusiness(request: BuyBusinessRequest): Promise<BusinessActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<BusinessActionResult>("buy_business", { request });
+  }
+  return bridge<BusinessActionResult>({ command: "buy_business", request });
+}
+
+/** Hire one staff member for a business through the ledger. */
+export function staffBusiness(request: StaffBusinessRequest): Promise<BusinessActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<BusinessActionResult>("staff_business", { request });
+  }
+  return bridge<BusinessActionResult>({ command: "staff_business", request });
+}
+
+/** Upgrade one business to the next tier through the ledger. */
+export function upgradeBusiness(request: UpgradeBusinessRequest): Promise<BusinessActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<BusinessActionResult>("upgrade_business", { request });
+  }
+  return bridge<BusinessActionResult>({ command: "upgrade_business", request });
+}
+
 /** Crew screen: helper roster, character skills and job assignments. */
 export function crew(): Promise<CrewScreen> {
   if (isTauriRuntime()) {
@@ -838,6 +949,14 @@ export function assignHelper(request: AssignHelperRequest): Promise<CrewActionRe
     return invoke<CrewActionResult>("assign_helper", { request });
   }
   return bridge<CrewActionResult>({ command: "assign_helper", request });
+}
+
+/** Dismiss one helper; the daily wage stops. */
+export function dismissHelper(request: DismissHelperRequest): Promise<CrewActionResult> {
+  if (isTauriRuntime()) {
+    return invoke<CrewActionResult>("dismiss_helper", { request });
+  }
+  return bridge<CrewActionResult>({ command: "dismiss_helper", request });
 }
 
 /** Properties screen: the property market, owned properties and pending income. */

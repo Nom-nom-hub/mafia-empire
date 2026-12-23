@@ -55,7 +55,7 @@ use crate::tick::{AdvanceInfo, advance_with_conn};
 /// Save id of the live world state inside the world database.
 pub const WORLD_SAVE_ID: &str = "current";
 /// Payload shape version of `WorldSave`.
-pub const WORLD_PAYLOAD_VERSION: u32 = 4;
+pub const WORLD_PAYLOAD_VERSION: u32 = 5;
 /// Oldest payload shape this build can still open (upgraded on load).
 pub const MIN_WORLD_PAYLOAD_VERSION: u32 = 2;
 /// Starting wallet stake, in cents ($75,000.00). The starter front is bought
@@ -232,6 +232,12 @@ pub struct WorldSave {
     /// Counter for bought property ids.
     #[serde(default)]
     pub property_counter: u64,
+    /// Business id -> staff currently hired (0..=required staff).
+    #[serde(default)]
+    pub business_staff: BTreeMap<String, u32>,
+    /// Counter for bought business ids.
+    #[serde(default)]
+    pub business_counter: u64,
 }
 
 /// One hired crew helper. Skill rank trains over time (tick pipeline) or with
@@ -1095,24 +1101,50 @@ fn business_def(pack: &me_content::kinds::ContentPack, id: &str) -> Result<Busin
         .ok_or_else(|| WorldError::Content(format!("business '{id}' is missing")).into())
 }
 
-fn business_income(def: &BusinessDef, tier: u8, opportunity_bps: i32) -> Result<i64, AppError> {
-    let demand_bps = if def.demand_sensitive {
+/// District demand modifier for a business, in basis points.
+pub(crate) fn business_demand_bps(def: &BusinessDef, opportunity_bps: i32) -> i32 {
+    if def.demand_sensitive {
         opportunity_bps.clamp(5_000, 15_000)
     } else {
         10_000
-    };
+    }
+}
+
+/// Daily net income for a business at a tier and staff count, via the rules.
+pub(crate) fn business_net_with_staff(
+    def: &BusinessDef,
+    tier: u8,
+    staff: u32,
+    opportunity_bps: i32,
+) -> Result<i64, AppError> {
     let income = compute_business_income(&BusinessIncomeInput {
         base_revenue_cents: def.base_revenue_cents,
         tier,
-        staff: def.required_staff,
+        staff,
         required_staff: def.required_staff,
-        demand_bps,
+        demand_bps: business_demand_bps(def, opportunity_bps),
         status: BusinessStatus::Operating,
         upkeep_cents: def.base_upkeep_cents,
         wage_cents_per_staff: def.wage_cents_per_staff,
     })
     .map_err(|error| WorldError::Content(error.to_string()))?;
     Ok(income.net_cents)
+}
+
+fn business_income(def: &BusinessDef, tier: u8, opportunity_bps: i32) -> Result<i64, AppError> {
+    business_net_with_staff(def, tier, def.required_staff, opportunity_bps)
+}
+
+/// Opportunity rating of a district from the content pack (100% when unknown).
+pub(crate) fn district_opportunity_bps(
+    pack: &me_content::kinds::ContentPack,
+    district_id: &str,
+) -> i32 {
+    pack.districts
+        .iter()
+        .find(|d| d.id == district_id)
+        .map(|d| d.opportunity_bps)
+        .unwrap_or(10_000)
 }
 
 struct OrgSeed {
@@ -1485,27 +1517,36 @@ fn create_solo_world_inner(
             },
         )?;
 
-        // Districts from the content pack.
-        let mut districts = vec![
-            DistrictSave {
-                district_id: home.id.clone(),
-                name: home.name.clone(),
-                city_id: home.city_id.clone(),
-                controller_type: "org".to_owned(),
-                controller_org_id: Some(org_id.clone()),
-                controller_name: org_name.clone(),
-                control_bps: 5_000,
-            },
-            DistrictSave {
-                district_id: rival_district.id.clone(),
-                name: rival_district.name.clone(),
-                city_id: rival_district.city_id.clone(),
-                controller_type: "ai".to_owned(),
-                controller_org_id: None,
-                controller_name: String::new(),
-                control_bps: 6_500,
-            },
-        ];
+        // Districts from the content pack: the home district, the rival district
+        // and every other district of the city as unclaimed ground.
+        let mut districts: Vec<DistrictSave> = Vec::new();
+        for def in &pack.districts {
+            if def.city_id != CITY_ID {
+                continue;
+            }
+            let (controller_type, controller_org_id, controller_name, control_bps) =
+                if def.id == home.id {
+                    (
+                        "org".to_owned(),
+                        Some(org_id.clone()),
+                        org_name.clone(),
+                        5_000,
+                    )
+                } else if def.id == rival_district.id {
+                    ("ai".to_owned(), None, String::new(), 6_500)
+                } else {
+                    ("none".to_owned(), None, "Unclaimed".to_owned(), 0)
+                };
+            districts.push(DistrictSave {
+                district_id: def.id.clone(),
+                name: def.name.clone(),
+                city_id: def.city_id.clone(),
+                controller_type,
+                controller_org_id,
+                controller_name,
+                control_bps,
+            });
+        }
 
         // Player crew.
         insert_org_rows(conn, &player_org, "player", tick, Some(&character_id))?;
@@ -1513,6 +1554,8 @@ fn create_solo_world_inner(
         // Player's starter front bought from the wallet.
         let bar_def = business_def(&pack, "corner_bar")?;
         let bar_cost = STARTER_FRONT_COST_CENTS;
+        let mut starter_staff: BTreeMap<String, u32> = BTreeMap::new();
+        starter_staff.insert("biz-corner-bar".to_owned(), bar_def.required_staff);
         tx.transfer(
             WALLET_SOURCE,
             "wallet:char-1",
@@ -1559,6 +1602,7 @@ fn create_solo_world_inner(
         // The crew's chop shop, bought from the crew treasury.
         let shop_def = business_def(&pack, "chop_shop")?;
         let shop_cost = CREW_FRONT_COST_CENTS;
+        starter_staff.insert("biz-chop-shop".to_owned(), shop_def.required_staff);
         tx.transfer(
             WALLET_SOURCE,
             &player_org.treasury_account,
@@ -1813,6 +1857,8 @@ fn create_solo_world_inner(
             helpers: Vec::new(),
             helper_counter: 0,
             property_counter: 0,
+            business_staff: starter_staff.clone(),
+            business_counter: 0,
         };
 
         let _hash = write_world(&store, &save, conn)?;
@@ -2131,6 +2177,7 @@ pub(crate) fn legacy_strip_marker(payload_version: u32) -> Option<&'static str> 
     match payload_version {
         2 => Some(",\"jobCounter\":"),
         3 => Some(",\"skills\":"),
+        4 => Some(",\"businessStaff\":"),
         _ => None,
     }
 }
@@ -2174,10 +2221,39 @@ fn parse_saved_world(
         );
     }
     save.payload_version = WORLD_PAYLOAD_VERSION;
+    upgrade_business_staff(&mut save)?;
     let upgraded_hash = hash_canonical(&save)
         .map_err(|error| WorldError::Content(error.to_string()))?
         .to_hex();
     Ok((save, upgraded_hash))
+}
+
+/// Fill staff for older saves and keep each business's stored net in line
+/// with its definition, tier, staff and district demand.
+fn upgrade_business_staff(save: &mut WorldSave) -> Result<(), AppError> {
+    let pack = seed_pack();
+    for index in 0..save.businesses.len() {
+        let Some(def) = pack
+            .businesses
+            .iter()
+            .find(|def| def.id == save.businesses[index].def_id)
+            .cloned()
+        else {
+            continue;
+        };
+        let id = save.businesses[index].id.clone();
+        let staff = if let Some(staff) = save.business_staff.get(&id) {
+            *staff
+        } else {
+            def.required_staff
+        };
+        save.business_staff.insert(id, staff);
+        let opportunity = district_opportunity_bps(&pack, &save.businesses[index].district_id);
+        let tier = save.businesses[index].tier;
+        save.businesses[index].net_cents_per_day =
+            business_net_with_staff(&def, tier, staff, opportunity)?;
+    }
+    Ok(())
 }
 
 fn load_from_main(path: &Path) -> Result<LoadedWorld, AppError> {
@@ -2389,6 +2465,22 @@ fn profile_rows(save: &WorldSave, cash_display: &str, respect: i64, crew: u32) -
     ]
 }
 
+/// Stored status text mapped to the rules enum; an operating business with too
+/// few staff becomes Understaffed.
+pub(crate) fn effective_business_status(
+    stored: &str,
+    staff: u32,
+    required_staff: u32,
+) -> BusinessStatus {
+    let base = match stored {
+        "raided" => BusinessStatus::Raided,
+        "closed" => BusinessStatus::Closed,
+        "for_sale" => BusinessStatus::ForSale,
+        _ => BusinessStatus::Operating,
+    };
+    me_core::business::effective_status(base, staff, required_staff)
+}
+
 pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
     let save = &loaded.save;
     let info_city = save.world_name.clone();
@@ -2416,6 +2508,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
     let cash_display = format_cents(cash_cents);
 
     // Businesses you control: your own and your crew's.
+    let business_defs = seed_pack();
     let org_id = save.organization.as_ref().map(|o| o.id.as_str());
     let yours: Vec<&BusinessSave> = save
         .businesses
@@ -2443,8 +2536,31 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 .find(|d| d.district_id == b.district_id)
                 .map(|d| d.name.clone())
                 .unwrap_or_else(|| b.district_id.clone());
-            let active = b.status == "operating";
+            let def = business_defs
+                .businesses
+                .iter()
+                .find(|def| def.id == b.def_id);
+            let required_staff = def.map(|def| def.required_staff).unwrap_or(0);
+            let staff = save
+                .business_staff
+                .get(&b.id)
+                .copied()
+                .unwrap_or(required_staff);
+            let status = effective_business_status(&b.status, staff, required_staff);
+            let active = !status.earns_nothing();
+            let status_label = match status {
+                BusinessStatus::Operating => "Active",
+                BusinessStatus::Understaffed => "Understaffed",
+                BusinessStatus::Raided => "Raided",
+                BusinessStatus::Closed => "Closed",
+                BusinessStatus::ForSale => "For sale",
+            };
             let pending_cents = balance_or_zero(&save.ledger, &business_pending_account(&b.id));
+            let income_display = if b.net_cents_per_day > 0 {
+                format!("{}/day", format_cents(b.net_cents_per_day))
+            } else {
+                "No income".to_owned()
+            };
             BusinessView {
                 id: b.id.clone(),
                 def_id: b.def_id.clone(),
@@ -2457,11 +2573,13 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 },
                 tier: b.tier,
                 status: b.status.clone(),
-                status_label: if active { "Active" } else { "Inactive" }.to_owned(),
+                status_label: status_label.to_owned(),
                 active,
                 income_per_day_cents: b.net_cents_per_day,
-                income_per_day_display: format!("{}/day", format_cents(b.net_cents_per_day)),
-                income_per_hour_display: format_cents_per_hour((b.net_cents_per_day + 12) / 24),
+                income_per_day_display: income_display,
+                income_per_hour_display: format_cents_per_hour(
+                    (b.net_cents_per_day.max(0) + 12) / 24,
+                ),
                 purchase_display: format_cents(b.purchase_cents),
                 thumbnail_id: b.def_id.clone(),
                 pending_cents,
@@ -2472,7 +2590,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
         .collect();
 
     // Properties you own or your crew owns.
-    let property_defs = seed_pack();
+    let property_defs = business_defs;
     let properties: Vec<PropertyView> = save
         .properties
         .iter()
@@ -2550,7 +2668,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
         controlled_districts: controlled,
         total_districts,
         summary: format!(
-            "Your crew controls {controlled} of {total_districts} districts in {info_city}. Rival crews hold the rest."
+            "Your crew controls {controlled} of {total_districts} districts in {info_city}. The rest are held by rivals or unclaimed."
         ),
         districts,
     };
