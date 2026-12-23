@@ -10,7 +10,7 @@ import { dashboardView, readyState } from "./testFixtures";
 vi.mock("../../lib/ipc", () => ({
   dashboard: vi.fn(),
   claimDistrict: vi.fn(),
-  guardDistrict: vi.fn(),
+  hireGuard: vi.fn(),
 }));
 
 const mocked = vi.mocked(ipc);
@@ -125,7 +125,7 @@ describe("TerritoryPage city map", () => {
     expect(within(lantern).getByRole("button", { name: "Claim" })).toBeDisabled();
     expect(within(lantern).getByText("Guards 0/3")).toBeInTheDocument();
     expect(within(lantern).getByText("High risk")).toBeInTheDocument();
-    expect(within(lantern).getByRole("button", { name: "Guard · $90.00/day" })).toBeEnabled();
+    expect(within(lantern).getByRole("button", { name: "Hire Rookie · $500.00" })).toBeEnabled();
     expect(
       within(lantern).getByText("Your crew already controls Lantern Quarter."),
     ).toBeInTheDocument();
@@ -154,19 +154,25 @@ describe("TerritoryPage city map", () => {
 
   it("stations a guard from the Lantern Quarter tile and refreshes the map", async () => {
     mocked.dashboard.mockResolvedValue(readyState());
-    mocked.guardDistrict.mockResolvedValue({
+    mocked.hireGuard.mockResolvedValue({
       notice: {
         action: "guard",
         districtId: "lantern_quarter",
         districtName: "Lantern Quarter",
-        title: "Guard stationed",
+        title: "Guard hired",
         message:
-          "Stationed a guard in Lantern Quarter. Guard posts: 1 of 3. Each guard costs $90.00/day, paid from your wallet at each day boundary. Raid defence is now 44.",
+          "Hired Marco Bellini (Rookie) for Lantern Quarter for $500.00. Guard posts: 1 of 3. The daily wage is $90.00/day, paid from your wallet at each day boundary. Raid defence is now 44.",
         guards: 1,
         maxGuards: 3,
         defenseScore: 44,
         guardWageCents: 9_000,
         guardWageDisplay: "$90.00/day",
+        guardId: "guard-1",
+        guardName: "Marco Bellini",
+        tier: 1,
+        tierLabel: "Rookie",
+        hireCostCents: 50_000,
+        hireCostDisplay: "$500.00",
         stateHash: "g".repeat(64),
       },
       dashboard: guardedLanternDashboard(),
@@ -174,15 +180,15 @@ describe("TerritoryPage city map", () => {
     renderPage();
 
     const lantern = await screen.findByRole("region", { name: "District tile: Lantern Quarter" });
-    fireEvent.click(within(lantern).getByRole("button", { name: "Guard · $90.00/day" }));
+    fireEvent.click(within(lantern).getByRole("button", { name: "Hire Rookie · $500.00" }));
     await waitFor(() => {
-      expect(mocked.guardDistrict).toHaveBeenCalledWith({ districtId: "lantern_quarter" });
+      expect(mocked.hireGuard).toHaveBeenCalledWith({ districtId: "lantern_quarter", tier: 1 });
     });
     const updated = screen.getByRole("region", { name: "District tile: Lantern Quarter" });
     expect(within(updated).getByText("Guards 1/3")).toBeInTheDocument();
     expect(within(updated).getByText("Some risk")).toBeInTheDocument();
     expect(within(updated).getByText("Defence 44")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Stationed a guard in Lantern Quarter.");
+    expect(screen.getByRole("status")).toHaveTextContent("Hired Marco Bellini (Rookie) for Lantern Quarter");
   });
 
   it("claims a district after a confirm dialog that states the cost", async () => {

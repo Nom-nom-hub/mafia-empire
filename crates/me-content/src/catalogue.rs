@@ -2272,6 +2272,85 @@ pub const RIVAL_UPGRADE_TERRITORIAL_BONUS: i32 = 10;
 /// Upgrade score added for an Aggressive rival (negative: they prefer claims).
 pub const RIVAL_UPGRADE_AGGRESSIVE_BONUS: i32 = -25;
 
+// ---------------------------------------------------------------------------
+// Phase 12: player wars, peace offers and named guard officers
+// ---------------------------------------------------------------------------
+
+/// Maximum training tier for a guard officer.
+pub const GUARD_TIER_MAX: u8 = 3;
+/// Labels for guard officer tiers 1..=3.
+pub const GUARD_TIER_LABELS: [&str; 3] = ["Rookie", "Veteran", "Elite"];
+/// Raid defence added by a guard officer, by tier 1..=3.
+pub const GUARD_TIER_DEFENSE_BONUS: [i32; 3] = [25, 40, 60];
+/// Daily wage for one guard officer, in cents, by tier 1..=3.
+pub const GUARD_TIER_WAGE_CENTS_PER_DAY: [i64; 3] = [9_000, 15_000, 24_000];
+/// One-time hire cost for a guard officer, in cents, by tier 1..=3.
+pub const GUARD_TIER_HIRE_COST_CENTS: [i64; 3] = [50_000, 120_000, 250_000];
+/// Deterministic officer names used when a named guard is hired.
+pub const GUARD_OFFICER_NAMES: [&str; 20] = [
+    "Marco Bellini",
+    "Nico Varela",
+    "Sal Moretti",
+    "Dante Russo",
+    "Enzo Gallo",
+    "Luca Romano",
+    "Tomaso Ricci",
+    "Pietro Marino",
+    "Gino Falco",
+    "Rocco Bruno",
+    "Elena Conti",
+    "Vera Castellan",
+    "Mara Greco",
+    "Sofia Vitale",
+    "Renzo Barone",
+    "Aldo Ferri",
+    "Carlo Esposito",
+    "Franco Leone",
+    "Milo Santoro",
+    "Teo Mancini",
+];
+
+/// Cost to declare war on one rival, in cents ($5,000.00).
+pub const WAR_DECLARATION_COST_CENTS: i64 = 500_000;
+/// Cost of one player attack on a rival district, in cents ($2,500.00).
+pub const WAR_ATTACK_COST_CENTS: i64 = 250_000;
+/// Base war attack leadership added to the player's attack score.
+pub const WAR_PLAYER_ATTACK_BASE: i32 = 10;
+/// Seeded player attack roll upper bound (exclusive).
+pub const WAR_ATTACK_JITTER_MAX: u32 = 20;
+/// Base rival defence before temperament and holdings.
+pub const WAR_RIVAL_DEFENSE_BASE: i32 = 20;
+/// Rival defence added by each rival business.
+pub const WAR_RIVAL_BIZ_DEF_WEIGHT: i32 = 8;
+/// Rival defence added by each rival business upgrade tier.
+pub const WAR_RIVAL_TIER_DEF_WEIGHT: i32 = 5;
+/// Rival defence added by each district the rival holds.
+pub const WAR_RIVAL_DISTRICT_DEF_WEIGHT: i32 = 6;
+/// Seeded rival defence roll upper bound (exclusive).
+pub const WAR_DEFENSE_JITTER_MAX: u32 = 10;
+/// Defence lead needed for a player attack to be repelled.
+pub const WAR_REPELLED_MARGIN: i32 = 12;
+/// Attack lead that turns a softened district into a taken district.
+pub const WAR_SOFTENED_MARGIN: i32 = 12;
+/// Control share lost when a player attack softens a rival district.
+pub const WAR_SOFTENED_CONTROL_LOSS_BPS: i32 = 1_500;
+/// Control share floor after a softened attack, in basis points.
+pub const WAR_MIN_CONTROL_BPS: i32 = 3_500;
+/// Rival income lost while softened, in basis points (10%).
+pub const WAR_SOFTENED_INCOME_PENALTY_BPS: i32 = 1_000;
+/// Days the softened income penalty lasts.
+pub const WAR_SOFTENED_PENALTY_DAYS: u64 = 3;
+/// One-off gift paid to a rival when a truce is accepted, in cents ($3,000.00).
+pub const WAR_TRUCE_GIFT_CENTS: i64 = 300_000;
+/// Days an accepted truce stops raids.
+pub const WAR_TRUCE_DAYS: u64 = 15;
+/// Days before another truce offer to the same rival is allowed.
+pub const WAR_TRUCE_COOLDOWN_DAYS: u64 = 10;
+/// Tribute demanded from a weaker rival, in cents ($2,500.00).
+pub const WAR_TRIBUTE_CENTS: i64 = 250_000;
+/// Days before another tribute demand to the same rival is allowed.
+pub const WAR_TRIBUTE_COOLDOWN_DAYS: u64 = 7;
+
 /// Price and base-revenue band for one industry, in cents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IndustryBand {

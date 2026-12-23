@@ -15,7 +15,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import {
   claimDistrict,
   dashboard,
-  guardDistrict,
+  hireGuard,
   type ClaimDistrictResult,
   type DashboardState,
   type DashboardView,
@@ -234,13 +234,13 @@ function DistrictTile({
               type="button"
               className={`btn h-[28px] px-2.5 text-[11px] ${district.canGuard ? "btn-gold font-bold" : "btn-secondary"}`}
               disabled={!district.canGuard || guardBusy}
-              title={district.guardBlockReason ?? district.defenseBreakdown}
+              title={district.guardBlockReason ?? "Hire a Rookie guard officer (tier 1)."}
               onClick={onGuard}
             >
               {guardBusy
-                ? "Stationing…"
+                ? "Hiring…"
                 : district.canGuard
-                  ? `Guard · ${district.guardWageDisplay}`
+                  ? `Hire ${district.guardOptions[0]?.tierLabel ?? "Rookie"} · ${district.guardOptions[0]?.hireCostDisplay ?? "$500.00"}`
                   : "Guards full"}
             </button>
           ) : null}
@@ -361,7 +361,7 @@ export function TerritoryPage() {
     async (district: District) => {
       setGuardBusyId(district.id);
       try {
-        const result = await guardDistrict({ districtId: district.id });
+        const result = await hireGuard({ districtId: district.id, tier: 1 });
         setState((current) =>
           current && current.kind === "ready"
             ? { kind: "ready", dashboard: result.dashboard, load: current.load }

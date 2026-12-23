@@ -65,6 +65,16 @@ impl RivalTemperament {
         Self::ALL.into_iter().find(|item| item.id() == id)
     }
 
+    /// Defensive rating for this temperament when its holdings are attacked.
+    pub const fn defense_bonus(self) -> i32 {
+        match self {
+            Self::Aggressive => 30,
+            Self::Cautious => 35,
+            Self::Commercial => 20,
+            Self::Territorial => 40,
+        }
+    }
+
     /// Raid aggression score for this temperament.
     pub const fn aggression(self) -> i32 {
         match self {
@@ -129,6 +139,7 @@ pub enum RivalStance {
     Neutral,
     Wary,
     Hostile,
+    Broken,
 }
 
 impl RivalStance {
@@ -138,6 +149,7 @@ impl RivalStance {
             Self::Neutral => "neutral",
             Self::Wary => "wary",
             Self::Hostile => "hostile",
+            Self::Broken => "broken",
         }
     }
 
@@ -147,6 +159,7 @@ impl RivalStance {
             Self::Neutral => "Neutral",
             Self::Wary => "Wary",
             Self::Hostile => "Hostile",
+            Self::Broken => "Broken",
         }
     }
 }
@@ -154,6 +167,24 @@ impl RivalStance {
 /// Stance from recent player claims and an active press.
 pub const fn stance_for(recent_player_claims: u32, pressed: bool) -> RivalStance {
     if pressed || recent_player_claims >= 2 {
+        RivalStance::Hostile
+    } else if recent_player_claims == 1 {
+        RivalStance::Wary
+    } else {
+        RivalStance::Neutral
+    }
+}
+
+/// Stance with war and broken-holding state applied.
+pub const fn stance_with_war(
+    recent_player_claims: u32,
+    pressed: bool,
+    at_war: bool,
+    broken: bool,
+) -> RivalStance {
+    if broken {
+        RivalStance::Broken
+    } else if at_war || pressed || recent_player_claims >= 2 {
         RivalStance::Hostile
     } else if recent_player_claims == 1 {
         RivalStance::Wary
@@ -227,6 +258,53 @@ pub const fn raid_outcome(
     }
 }
 
+/// Result of a player attack on a rival-held district.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WarOutcome {
+    Repelled,
+    Softened,
+    Taken,
+}
+
+impl WarOutcome {
+    /// Stable id stored in war records and views.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Repelled => "repelled",
+            Self::Softened => "softened",
+            Self::Taken => "taken",
+        }
+    }
+
+    /// Plain label shown on screen.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Repelled => "Repelled",
+            Self::Softened => "Softened",
+            Self::Taken => "Taken",
+        }
+    }
+}
+
+/// Classify one player attack from its attack and defence scores. Repelled is
+/// a clear defensive win for the rival, softened is a close rival hold, and
+/// taken is a clear attacker win.
+pub const fn war_outcome(
+    attack_score: i32,
+    defense_score: i32,
+    repelled_margin: i32,
+    softened_margin: i32,
+) -> WarOutcome {
+    if defense_score >= attack_score.saturating_add(repelled_margin) {
+        WarOutcome::Repelled
+    } else if defense_score.saturating_add(softened_margin) >= attack_score {
+        WarOutcome::Softened
+    } else {
+        WarOutcome::Taken
+    }
+}
+
 /// Whole days left until `until_tick`, rounded up, or 0 when not active.
 pub const fn days_until(until_tick: u64, tick: u64) -> u32 {
     if until_tick <= tick {
@@ -291,6 +369,25 @@ mod tests {
         );
         assert!(
             RivalTemperament::Territorial.aggression() > RivalTemperament::Cautious.aggression()
+        );
+    }
+
+    #[test]
+    fn war_outcome_uses_both_margins() {
+        assert_eq!(war_outcome(100, 112, 12, 12), WarOutcome::Repelled);
+        assert_eq!(war_outcome(100, 111, 12, 12), WarOutcome::Softened);
+        assert_eq!(war_outcome(100, 88, 12, 12), WarOutcome::Softened);
+        assert_eq!(war_outcome(100, 87, 12, 12), WarOutcome::Taken);
+    }
+
+    #[test]
+    fn war_stance_breaks_zero_district_rivals() {
+        assert_eq!(stance_with_war(0, false, false, true), RivalStance::Broken);
+        assert_eq!(stance_with_war(0, false, true, false), RivalStance::Hostile);
+        assert_eq!(stance_with_war(1, false, false, false), RivalStance::Wary);
+        assert_eq!(
+            stance_with_war(0, false, false, false),
+            RivalStance::Neutral
         );
     }
 

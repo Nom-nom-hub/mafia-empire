@@ -9,16 +9,22 @@ import {
   MapPin,
   RefreshCw,
   Shield,
+  Swords,
   TrendingUp,
+  UserPlus,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 
 import {
+  attackDistrict,
   claimDistrict,
   dashboard,
+  declareWar,
+  dismissGuard,
   districtDetail,
-  guardDistrict,
+  hireGuard,
   type DashboardView,
   type DistrictDetailView,
 } from "../../lib/ipc";
@@ -64,8 +70,12 @@ export function DistrictDetailPage() {
   const [claimOpen, setClaimOpen] = useState(false);
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
-  const [guardBusy, setGuardBusy] = useState(false);
+  const [guardBusyTier, setGuardBusyTier] = useState<number | null>(null);
+  const [guardBusyId, setGuardBusyId] = useState<string | null>(null);
   const [guardError, setGuardError] = useState<string | null>(null);
+  const [warDialog, setWarDialog] = useState<"declare" | "attack" | null>(null);
+  const [warBusy, setWarBusy] = useState(false);
+  const [warError, setWarError] = useState<string | null>(null);
 
   const id = districtId?.trim() ?? "";
 
@@ -148,24 +158,92 @@ export function DistrictDetailPage() {
     }
   }, [loaded, setNotice]);
 
-  const stationGuard = useCallback(async () => {
-    if (!loaded) {
+  const hireOfficer = useCallback(
+    async (tier: number) => {
+      if (!loaded) {
+        return;
+      }
+      const targetId = loaded.detail.district.id;
+      setGuardBusyTier(tier);
+      setGuardError(null);
+      try {
+        const result = await hireGuard({ districtId: targetId, tier });
+        const fresh = await districtDetail({ districtId: targetId });
+        setLoaded({ view: result.dashboard, detail: fresh });
+        setNotice(result.notice.message);
+      } catch (cause: unknown) {
+        setGuardError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        setGuardBusyTier(null);
+      }
+    },
+    [loaded, setNotice],
+  );
+
+  const dismissOfficer = useCallback(
+    async (guardId: string) => {
+      if (!loaded) {
+        return;
+      }
+      const targetId = loaded.detail.district.id;
+      setGuardBusyId(guardId);
+      setGuardError(null);
+      try {
+        const result = await dismissGuard({ guardId });
+        const fresh = await districtDetail({ districtId: targetId });
+        setLoaded({ view: result.dashboard, detail: fresh });
+        setNotice(result.notice.message);
+      } catch (cause: unknown) {
+        setGuardError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        setGuardBusyId(null);
+      }
+    },
+    [loaded, setNotice],
+  );
+
+  const openWarDialog = useCallback((kind: "declare" | "attack") => {
+    setWarError(null);
+    setWarDialog(kind);
+  }, []);
+
+  const closeWarDialog = useCallback(() => {
+    if (!warBusy) {
+      setWarDialog(null);
+      setWarError(null);
+    }
+  }, [warBusy]);
+
+  const confirmWarAction = useCallback(async () => {
+    if (!loaded || !warDialog) {
       return;
     }
     const targetId = loaded.detail.district.id;
-    setGuardBusy(true);
-    setGuardError(null);
+    const controlling = loaded.detail.controllingRival;
+    setWarBusy(true);
+    setWarError(null);
     try {
-      const result = await guardDistrict({ districtId: targetId });
-      const fresh = await districtDetail({ districtId: targetId });
-      setLoaded({ view: result.dashboard, detail: fresh });
-      setNotice(result.notice.message);
+      if (warDialog === "declare") {
+        if (!controlling) {
+          return;
+        }
+        const result = await declareWar({ rivalId: controlling.id });
+        const fresh = await districtDetail({ districtId: targetId });
+        setLoaded({ view: result.dashboard, detail: fresh });
+        setNotice(result.notice.message);
+      } else {
+        const result = await attackDistrict({ districtId: targetId });
+        const fresh = await districtDetail({ districtId: targetId });
+        setLoaded({ view: result.dashboard, detail: fresh });
+        setNotice(result.notice.message);
+      }
+      setWarDialog(null);
     } catch (cause: unknown) {
-      setGuardError(cause instanceof Error ? cause.message : String(cause));
+      setWarError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setGuardBusy(false);
+      setWarBusy(false);
     }
-  }, [loaded, setNotice]);
+  }, [loaded, warDialog, setNotice]);
 
   if (phase === "loading") {
     return (
@@ -546,8 +624,8 @@ export function DistrictDetailPage() {
                   </dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-ink-3">Daily wage</dt>
-                  <dd className="tabular font-semibold text-ink">{district.guardWageDisplay} per guard</dd>
+                  <dt className="text-ink-3">Daily payroll</dt>
+                  <dd className="tabular font-semibold text-ink">{district.guardWageDisplay}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-ink-3">Raid defence</dt>
@@ -572,26 +650,73 @@ export function DistrictDetailPage() {
               <p className="mt-1 text-[10.5px] leading-[14px] text-ink-3">{district.riskDetail}</p>
               {district.controlledByPlayer ? (
                 <>
-                  <button
-                    type="button"
-                    className={`btn mt-2.5 h-[32px] w-full justify-center px-3 text-[12px] ${
-                      district.canGuard ? "btn-gold font-bold" : "btn-secondary"
-                    }`}
-                    disabled={!district.canGuard || guardBusy}
-                    title={district.guardBlockReason ?? district.defenseBreakdown}
-                    onClick={() => {
-                      void stationGuard();
-                    }}
-                  >
-                    {guardBusy
-                      ? "Stationing guard…"
-                      : district.canGuard
-                        ? `Station guard · ${district.guardWageDisplay}`
-                        : "Guards full"}
-                  </button>
-                  {!district.canGuard && district.guardBlockReason ? (
-                    <p className="mt-1.5 text-[10.5px] leading-[14px] text-ink-3">{district.guardBlockReason}</p>
-                  ) : null}
+                  <div className="mt-2.5 border-t border-line-subtle pt-2">
+                    <div className="label-caps text-[9.5px] text-gold">Guard roster</div>
+                    <p className="mt-1 text-[10.5px] leading-[14px] text-ink-3">{detail.guardRosterSummary}</p>
+                    {detail.guardOfficers.length > 0 ? (
+                      <ul className="mt-1.5 space-y-1.5" aria-label="Guard officer roster">
+                        {detail.guardOfficers.map((officer) => (
+                          <li
+                            key={officer.id}
+                            aria-label={`Guard officer: ${officer.name}`}
+                            className="flex items-start justify-between gap-2 rounded-[5px] border border-line-subtle bg-inset/70 px-2.5 py-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate text-[11.5px] font-semibold text-ink">{officer.name}</span>
+                                <span className="pill pill-gold">{officer.tierLabel}</span>
+                              </div>
+                              <div className="mt-0.5 text-[10px] text-ink-3">
+                                +{officer.defenseBonus} defence · {officer.wageDisplay} wage · hired{" "}
+                                {officer.hiredTimeLabel}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-secondary h-[24px] shrink-0 px-2 text-[10px]"
+                              disabled={guardBusyId === officer.id}
+                              aria-label={`Dismiss ${officer.name}`}
+                              onClick={() => {
+                                void dismissOfficer(officer.id);
+                              }}
+                            >
+                              {guardBusyId === officer.id ? "Dismissing…" : "Dismiss"}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                  <div className="mt-2.5 border-t border-line-subtle pt-2">
+                    <div className="label-caps text-[9.5px] text-gold">Hire a guard officer</div>
+                    <div className="mt-1.5 space-y-1.5">
+                      {district.guardOptions.map((option) => (
+                        <button
+                          key={option.tier}
+                          type="button"
+                          className={`btn h-[32px] w-full justify-between gap-2 px-2.5 text-[11px] ${
+                            district.canGuard ? "btn-gold font-bold" : "btn-secondary"
+                          }`}
+                          disabled={!district.canGuard || guardBusyTier !== null}
+                          title={district.guardBlockReason ?? `${option.tierLabel}: +${option.defenseBonus} defence, ${option.wageDisplay} wage.`}
+                          onClick={() => {
+                            void hireOfficer(option.tier);
+                          }}
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <UserPlus size={13} strokeWidth={2} aria-hidden />
+                            {guardBusyTier === option.tier ? "Hiring…" : `${option.tierLabel} · ${option.hireCostDisplay}`}
+                          </span>
+                          <span className="shrink-0 text-[10px] font-normal opacity-80">
+                            +{option.defenseBonus} def · {option.wageDisplay}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                    {!district.canGuard && district.guardBlockReason ? (
+                      <p className="mt-1.5 text-[10.5px] leading-[14px] text-ink-3">{district.guardBlockReason}</p>
+                    ) : null}
+                  </div>
                 </>
               ) : (
                 <p className="mt-2 rounded-[5px] border border-line-subtle bg-inset/70 px-2.5 py-2 text-[10.5px] leading-[14px] text-ink-3">
@@ -608,6 +733,83 @@ export function DistrictDetailPage() {
                 </div>
               ) : null}
             </section>
+
+            {detail.controllingRival ? (
+              (() => {
+                const holder = detail.controllingRival;
+                const truceBlocks = holder.truceDaysLeft > 0;
+                return (
+                  <section className="panel-gold p-3.5" aria-label="War room">
+                    <h2 className="flex items-center gap-1.5 text-[13px] font-bold text-gold-bright">
+                      <Swords size={14} strokeWidth={2} aria-hidden />
+                      War Room
+                    </h2>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <RivalCrest color={holder.crestColor} size={13} />
+                      <span className="text-[11.5px] font-semibold text-ink">{holder.name}</span>
+                      <span className={`pill ${holder.stance === "hostile" || holder.stance === "broken" ? "pill-crimson" : holder.stance === "wary" ? "pill-gold" : "pill-neutral"}`}>
+                        {holder.stanceLabel}
+                      </span>
+                      <span className={`pill ${holder.warState === "war" ? "pill-crimson" : holder.warState === "truce" ? "pill-gold" : "pill-neutral"}`}>
+                        {holder.warStateLabel}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[10.5px] leading-[14px] text-ink-3">{holder.nextAction}</p>
+                    {holder.incomePenaltyLabel ? (
+                      <p className="mt-1 text-[10.5px] font-semibold leading-[14px] text-gold">{holder.incomePenaltyLabel}</p>
+                    ) : null}
+                    <p className="mt-2 text-[10px] leading-[13px] text-ink-3">
+                      Attack strength comes from your crew, home guards and business protection. Defence comes from this
+                      rival's holdings, businesses and control. Outcomes are deterministic: repelled, softened (control
+                      and income drop) or taken.
+                    </p>
+                    {!holder.atWar ? (
+                      <div className="mt-2.5">
+                        <button
+                          type="button"
+                          className={`btn h-[32px] w-full justify-center px-3 text-[12px] ${holder.canDeclareWar ? "btn-gold font-bold" : "btn-secondary"}`}
+                          disabled={!holder.canDeclareWar}
+                          title={holder.declareWarBlockReason ?? `Declare war for ${holder.declareWarCostDisplay}.`}
+                          onClick={() => openWarDialog("declare")}
+                        >
+                          Declare war · {holder.declareWarCostDisplay}
+                        </button>
+                        {!holder.canDeclareWar && holder.declareWarBlockReason ? (
+                          <p className="mt-1.5 text-[10.5px] leading-[14px] text-ink-3">{holder.declareWarBlockReason}</p>
+                        ) : (
+                          <p className="mt-1.5 text-[10.5px] leading-[14px] text-ink-3">
+                            Declaring war costs {holder.declareWarCostDisplay} once and unlocks attacks on this rival's
+                            districts for $2,500.00 each.
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="mt-2.5">
+                        <button
+                          type="button"
+                          className={`btn h-[32px] w-full justify-center px-3 text-[12px] ${!truceBlocks ? "btn-gold font-bold" : "btn-secondary"}`}
+                          disabled={truceBlocks}
+                          title={
+                            truceBlocks
+                              ? `A truce with ${holder.name} runs for ${holder.truceDaysLeft} more day(s).`
+                              : "Attack this district for $2,500.00. One attack per day."
+                          }
+                          onClick={() => openWarDialog("attack")}
+                        >
+                          <Swords size={13} strokeWidth={2} aria-hidden />
+                          {truceBlocks ? "Truce blocks attacks" : "Attack district · $2,500.00"}
+                        </button>
+                        <p className="mt-1.5 text-[10.5px] leading-[14px] text-ink-3">
+                          {truceBlocks
+                            ? `Truce holds for ${holder.truceDaysLeft} more day(s). Attacks and raids are paused.`
+                            : "One player attack is allowed per day across all rivals. A repelled attack costs the fee and changes nothing."}
+                        </p>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()
+            ) : null}
 
             <section className="panel p-3.5" aria-label="District brief">
               <h2 className="text-[13px] font-bold text-gold">District Brief</h2>
@@ -690,6 +892,102 @@ export function DistrictDetailPage() {
           </aside>
         </div>
       </main>
+
+      {warDialog ? (
+        (() => {
+          const holder = detail.controllingRival;
+          const declaring = warDialog === "declare";
+          return (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.72)] p-4"
+              role="presentation"
+              onClick={() => {
+                if (!warBusy) {
+                  closeWarDialog();
+                }
+              }}
+            >
+              <div
+                className="panel-gold w-full max-w-[480px] p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-label={declaring ? "Confirm declaring war" : "Confirm attack"}
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="text-[17px] font-bold leading-[22px] text-gold-bright">
+                    {declaring ? `Declare war on ${holder?.name ?? "this rival"}?` : `Attack ${district.name}?`}
+                  </h2>
+                  <button
+                    type="button"
+                    className="icon-btn h-7 w-7"
+                    aria-label="Close war dialog"
+                    disabled={warBusy}
+                    onClick={closeWarDialog}
+                  >
+                    <X size={15} strokeWidth={2} aria-hidden />
+                  </button>
+                </div>
+                <div className="mt-3 rounded-[5px] border border-crimson-line bg-[rgba(178,34,52,0.10)] px-3 py-2.5">
+                  <div className="label-caps text-[9.5px] text-crimson-text">Cost and consequence</div>
+                  <ul className="mt-1 space-y-1 text-[11.5px] leading-[16px] text-ink-2">
+                    {declaring ? (
+                      <>
+                        <li>· Pay {holder?.declareWarCostDisplay ?? "$5,000.00"} from your wallet through the ledger.</li>
+                        <li>· {holder?.name ?? "The rival"} becomes hostile and may counter-raid one of your districts each day.</li>
+                        <li>· Attacks on this rival's districts unlock for $2,500.00 each, one per day.</li>
+                        <li>· No rival can ever take your last district.</li>
+                      </>
+                    ) : (
+                      <>
+                        <li>· Pay $2,500.00 from your wallet through the ledger.</li>
+                        <li>· Attack uses your crew, home guards and business protection; defence comes from {holder?.name ?? "the rival"}'s holdings.</li>
+                        <li>· Repelled: no change. Softened: control and income drop. Taken: the district becomes yours.</li>
+                        <li>· One player attack per day. A truce blocks attacks.</li>
+                      </>
+                    )}
+                  </ul>
+                </div>
+                {warError ? (
+                  <div
+                    className="mt-2.5 flex items-start gap-2 rounded-[5px] border border-crimson-line bg-[rgba(178,34,52,0.12)] px-2.5 py-2 text-[11.5px] leading-[16px] text-crimson-text"
+                    role="alert"
+                  >
+                    <CircleAlert size={14} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />
+                    <span>{warError}</span>
+                  </div>
+                ) : null}
+                <div className="mt-3.5 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-secondary h-[34px] px-3.5 text-[12px]"
+                    disabled={warBusy}
+                    onClick={closeWarDialog}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-gold h-[34px] px-3.5 text-[12px] font-bold"
+                    disabled={warBusy}
+                    onClick={() => {
+                      void confirmWarAction();
+                    }}
+                  >
+                    {warBusy
+                      ? declaring
+                        ? "Declaring war…"
+                        : "Attacking…"
+                      : declaring
+                        ? `Declare war · ${holder?.declareWarCostDisplay ?? "$5,000.00"}`
+                        : "Attack · $2,500.00"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()
+      ) : null}
 
       {claimOpen ? (
         <ClaimConfirmDialog

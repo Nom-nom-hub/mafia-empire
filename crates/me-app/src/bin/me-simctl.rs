@@ -4,14 +4,14 @@
 //!   me-simctl version
 //!   me-simctl prove [--data-dir <dir>]
 //!   me-simctl run-script [--seed N] [--days N] [--script <file>]
-//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | press-rival> --data-dir <dir> [--request <json>]
+//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute> --data-dir <dir> [--request <json>]
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn print_usage() {
     eprintln!(
-        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>] | ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail> --data-dir <dir> [--request <json>]>"
+        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>] | ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute> --data-dir <dir> [--request <json>]>"
     );
 }
 
@@ -463,6 +463,84 @@ fn run_ipc(args: &mut impl Iterator<Item = String>) -> ExitCode {
             };
             match serde_json::from_str::<me_app::PressRivalRequest>(&text) {
                 Ok(body) => json_of(me_app::press_rival(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "hire-guard" => {
+            let Some(text) = request else {
+                eprintln!("hire-guard needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::HireGuardRequest>(&text) {
+                Ok(body) => json_of(me_app::hire_guard(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "dismiss-guard" => {
+            let Some(text) = request else {
+                eprintln!("dismiss-guard needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::DismissGuardRequest>(&text) {
+                Ok(body) => json_of(me_app::dismiss_guard(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "declare-war" => {
+            let Some(text) = request else {
+                eprintln!("declare-war needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::DeclareWarRequest>(&text) {
+                Ok(body) => json_of(me_app::declare_war(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "attack-district" => {
+            let Some(text) = request else {
+                eprintln!("attack-district needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::AttackDistrictRequest>(&text) {
+                Ok(body) => json_of(me_app::attack_district(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "offer-truce" => {
+            let Some(text) = request else {
+                eprintln!("offer-truce needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::OfferTruceRequest>(&text) {
+                Ok(body) => json_of(me_app::offer_truce(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "demand-tribute" => {
+            let Some(text) = request else {
+                eprintln!("demand-tribute needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::DemandTributeRequest>(&text) {
+                Ok(body) => json_of(me_app::demand_tribute(&dir, &body)),
                 Err(error) => {
                     eprintln!("The request could not be read: {error}");
                     return ExitCode::FAILURE;

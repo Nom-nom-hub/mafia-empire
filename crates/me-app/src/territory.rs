@@ -20,8 +20,8 @@ use crate::ledger_ops::{
 };
 use crate::proof::AppError;
 use crate::world::{
-    CITY_ACCOUNT, DashboardView, DistrictHistorySave, DistrictView, LoadedWorld, RivalView,
-    WorldError, WorldSave, build_dashboard, business_net_with_roles, claim_block_reason,
+    CITY_ACCOUNT, DashboardView, DistrictHistorySave, DistrictView, GuardOfficerView, LoadedWorld,
+    RivalView, WorldError, WorldSave, build_dashboard, business_net_with_roles, claim_block_reason,
     district_opportunity_with_adjacency, format_ago, format_cents, load_and_advance, rank_display,
     role_counts_for,
 };
@@ -123,6 +123,10 @@ pub struct DistrictDetailView {
     pub rivals: Vec<RivalView>,
     /// The rival crew that holds this district, when a rival holds it.
     pub controlling_rival: Option<RivalView>,
+    /// Named guard officers posted in this district, in hire order.
+    pub guard_officers: Vec<GuardOfficerView>,
+    /// Short plain summary of the guard roster.
+    pub guard_roster_summary: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -277,6 +281,25 @@ pub(crate) fn detail_from_loaded(
         None
     };
 
+    let guard_officers = crate::rivals::guard_roster_views(save, &saved.district_id);
+    let guard_roster_summary = if guard_officers.is_empty() {
+        "No guard officers posted here.".to_owned()
+    } else {
+        let names: Vec<String> = guard_officers
+            .iter()
+            .map(|officer| format!("{} ({})", officer.name, officer.tier_label))
+            .collect();
+        format!(
+            "{} guard {} posted: {}. Daily wages are paid from your wallet at each day boundary.",
+            guard_officers.len(),
+            if guard_officers.len() == 1 {
+                "officer"
+            } else {
+                "officers"
+            },
+            names.join(", ")
+        )
+    };
     Ok(DistrictDetailView {
         district,
         businesses,
@@ -285,6 +308,8 @@ pub(crate) fn detail_from_loaded(
         history_summary,
         rivals,
         controlling_rival,
+        guard_officers,
+        guard_roster_summary,
     })
 }
 

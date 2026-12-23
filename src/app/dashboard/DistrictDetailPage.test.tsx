@@ -11,7 +11,10 @@ vi.mock("../../lib/ipc", () => ({
   dashboard: vi.fn(),
   districtDetail: vi.fn(),
   claimDistrict: vi.fn(),
-  guardDistrict: vi.fn(),
+  hireGuard: vi.fn(),
+  dismissGuard: vi.fn(),
+  declareWar: vi.fn(),
+  attackDistrict: vi.fn(),
 }));
 
 const mocked = vi.mocked(ipc);
@@ -77,6 +80,8 @@ function initialDetail(): DistrictDetailView {
     historySummary: "1 control change recorded.",
     rivals: rivalsFixture(),
     controllingRival: rivalsFixture()[0] ?? null,
+    guardOfficers: [],
+    guardRosterSummary: "No guard officers posted here.",
   };
 }
 
@@ -257,6 +262,8 @@ describe("DistrictDetailPage", () => {
       historySummary: "1 control change recorded.",
       rivals: rivalsFixture(),
       controllingRival: null,
+      guardOfficers: [],
+      guardRosterSummary: "No guard officers posted here.",
     };
     const guardedDashboard = dashboardView({
       territory: {
@@ -277,22 +284,42 @@ describe("DistrictDetailPage", () => {
     const guardedDetail: DistrictDetailView = {
       ...lanternDetail,
       district: guardedDashboard.territory.districts.find((district) => district.id === "lantern_quarter")!,
+      guardOfficers: [
+        {
+          id: "guard-1",
+          name: "Marco Bellini",
+          tier: 1,
+          tierLabel: "Rookie",
+          defenseBonus: 25,
+          wageCents: 9_000,
+          wageDisplay: "$90.00/day",
+          hiredAtTick: 20_000_000,
+          hiredTimeLabel: "just now",
+        },
+      ],
+      guardRosterSummary: "1 guard officer posted: Marco Bellini (Rookie). Daily wages are paid from your wallet at each day boundary.",
     };
     mocked.dashboard.mockResolvedValue(readyState());
     mocked.districtDetail.mockResolvedValueOnce(lanternDetail).mockResolvedValueOnce(guardedDetail);
-    mocked.guardDistrict.mockResolvedValue({
+    mocked.hireGuard.mockResolvedValue({
       notice: {
         action: "guard",
         districtId: "lantern_quarter",
         districtName: "Lantern Quarter",
-        title: "Guard stationed",
+        title: "Guard hired",
         message:
-          "Stationed a guard in Lantern Quarter. Guard posts: 1 of 3. Each guard costs $90.00/day, paid from your wallet at each day boundary. Raid defence is now 44.",
+          "Hired Marco Bellini (Rookie) for Lantern Quarter for $500.00. Guard posts: 1 of 3. The daily wage is $90.00/day, paid from your wallet at each day boundary. Raid defence is now 44.",
         guards: 1,
         maxGuards: 3,
         defenseScore: 44,
         guardWageCents: 9_000,
         guardWageDisplay: "$90.00/day",
+        guardId: "guard-1",
+        guardName: "Marco Bellini",
+        tier: 1,
+        tierLabel: "Rookie",
+        hireCostCents: 50_000,
+        hireCostDisplay: "$500.00",
         stateHash: "h".repeat(64),
       },
       dashboard: guardedDashboard,
@@ -305,16 +332,93 @@ describe("DistrictDetailPage", () => {
     expect(within(panel).getByText("High risk")).toBeInTheDocument();
     expect(within(panel).getByText("19")).toBeInTheDocument();
     expect(screen.getByText("Taken by raid · tick 28080000")).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole("button", { name: "Station guard · $90.00/day" }));
+    expect(within(panel).getByText("No guard officers posted here.")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: /Rookie · \$500\.00/ }));
 
     await waitFor(() => {
-      expect(mocked.guardDistrict).toHaveBeenCalledWith({ districtId: "lantern_quarter" });
+      expect(mocked.hireGuard).toHaveBeenCalledWith({ districtId: "lantern_quarter", tier: 1 });
     });
     await waitFor(() => {
       expect(within(screen.getByRole("region", { name: "District guards" })).getByText("1 of 3")).toBeInTheDocument();
     });
+    expect(within(screen.getByRole("region", { name: "District guards" })).getByText("Marco Bellini")).toBeInTheDocument();
+    expect(screen.getByText(/1 guard officer posted: Marco Bellini/)).toBeInTheDocument();
     expect(mocked.districtDetail).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("status")).toHaveTextContent("Stationed a guard in Lantern Quarter.");
+    expect(screen.getByRole("status")).toHaveTextContent("Hired Marco Bellini (Rookie) for Lantern Quarter");
+  });
+
+  it("declares war and then attacks a rival-held district from the War Room", async () => {
+    const base = dashboardView();
+    const harbor = initialDetail();
+    const holder = (harbor.controllingRival ?? rivalsFixture()[0])!;
+    const declaredRival = { ...holder, atWar: true, warState: "war", warStateLabel: "At war", canDeclareWar: false, nextAction: "At war: open a rival-held district to attack it." };
+    const declaredDetail: DistrictDetailView = {
+      ...harbor,
+      controllingRival: declaredRival,
+      rivals: harbor.rivals.map((rival) => (rival.id === holder.id ? declaredRival : rival)),
+    };
+    mocked.dashboard.mockResolvedValue(readyState());
+    mocked.districtDetail
+      .mockResolvedValueOnce(harbor)
+      .mockResolvedValueOnce(declaredDetail)
+      .mockResolvedValueOnce(declaredDetail);
+    mocked.declareWar.mockResolvedValue({
+      notice: {
+        action: "declare_war",
+        rivalId: holder.id,
+        rivalName: holder.name,
+        title: "War declared",
+        message: "You declared war on Vesper Dockers. $5,000.00 paid.",
+        costCents: 500_000,
+        costDisplay: "$5,000.00",
+        stateHash: "d".repeat(64),
+      },
+      dashboard: base,
+    });
+    mocked.attackDistrict.mockResolvedValue({
+      notice: {
+        action: "attack",
+        districtId: "harbor_row",
+        districtName: "Harbor Row",
+        rivalId: holder.id,
+        rivalName: holder.name,
+        outcome: "repelled",
+        outcomeLabel: "Repelled",
+        title: "Attack Repelled",
+        message: "Your crew attacked Harbor Row and was repelled. Cost: $2,500.00 paid.",
+        reason: "Your crew attacked Harbor Row and was repelled. Attack 35 vs Defence 78.",
+        attackScore: 35,
+        defenseScore: 78,
+        costCents: 250_000,
+        costDisplay: "$2,500.00",
+        stateHash: "e".repeat(64),
+      },
+      dashboard: base,
+    });
+    renderPage("harbor_row");
+
+    const room = await screen.findByRole("region", { name: "War room" });
+    expect(within(room).getByText(/Attack strength comes from your crew, home guards and business protection/)).toBeInTheDocument();
+    fireEvent.click(within(room).getByRole("button", { name: "Declare war · $5,000.00" }));
+    const declareDialog = screen.getByRole("dialog", { name: "Confirm declaring war" });
+    expect(within(declareDialog).getByText(/Pay \$5,000\.00 from your wallet/)).toBeInTheDocument();
+    expect(within(declareDialog).getByText(/becomes hostile and may counter-raid/)).toBeInTheDocument();
+    fireEvent.click(within(declareDialog).getByRole("button", { name: "Declare war · $5,000.00" }));
+
+    await waitFor(() => {
+      expect(mocked.declareWar).toHaveBeenCalledWith({ rivalId: "ai-org-1" });
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Attack district · \$2,500\.00/ })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Attack district · \$2,500\.00/ }));
+    const attackDialog = screen.getByRole("dialog", { name: "Confirm attack" });
+    expect(within(attackDialog).getByText(/Repelled: no change/)).toBeInTheDocument();
+    fireEvent.click(within(attackDialog).getByRole("button", { name: "Attack · $2,500.00" }));
+    await waitFor(() => {
+      expect(mocked.attackDistrict).toHaveBeenCalledWith({ districtId: "harbor_row" });
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Your crew attacked Harbor Row and was repelled.");
   });
 
   it("shows guard info without a station button on a rival district", async () => {
