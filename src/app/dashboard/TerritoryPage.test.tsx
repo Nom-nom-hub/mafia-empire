@@ -10,6 +10,7 @@ import { dashboardView, readyState } from "./testFixtures";
 vi.mock("../../lib/ipc", () => ({
   dashboard: vi.fn(),
   claimDistrict: vi.fn(),
+  guardDistrict: vi.fn(),
 }));
 
 const mocked = vi.mocked(ipc);
@@ -61,6 +62,42 @@ function claimedHarborDashboard(): DashboardView {
   });
 }
 
+function guardedLanternDashboard(): DashboardView {
+  const base = dashboardView();
+  return dashboardView({
+    territory: {
+      ...base.territory,
+      districts: base.territory.districts.map((district) =>
+        district.id === "lantern_quarter"
+          ? {
+              ...district,
+              guards: 1,
+              defenseScore: 44,
+              defenseBreakdown:
+                "crew muscle 10 (home district) + 1 player business (9) + 0 upgrade tiers (0) + 1 guard (25) = 44 defence.",
+              canGuard: true,
+              riskLevel: "medium",
+              riskLabel: "Some risk",
+            }
+          : district,
+      ),
+      exposure: base.territory.exposure.map((entry) =>
+        entry.districtId === "lantern_quarter"
+          ? {
+              ...entry,
+              guards: 1,
+              defenseScore: 44,
+              riskScore: 51,
+              riskLevel: "medium",
+              riskLabel: "Some risk",
+              canGuard: true,
+            }
+          : entry,
+      ),
+    },
+  });
+}
+
 describe("TerritoryPage city map", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -86,6 +123,9 @@ describe("TerritoryPage city map", () => {
     expect(within(lantern).getByText("12.0%")).toBeInTheDocument();
     expect(within(lantern).getByText("Borders: Harbor Row, Maple Heights")).toBeInTheDocument();
     expect(within(lantern).getByRole("button", { name: "Claim" })).toBeDisabled();
+    expect(within(lantern).getByText("Guards 0/3")).toBeInTheDocument();
+    expect(within(lantern).getByText("High risk")).toBeInTheDocument();
+    expect(within(lantern).getByRole("button", { name: "Guard · $90.00/day" })).toBeEnabled();
     expect(
       within(lantern).getByText("Your crew already controls Lantern Quarter."),
     ).toBeInTheDocument();
@@ -110,6 +150,39 @@ describe("TerritoryPage city map", () => {
     expect(within(rivals).getByText("Aggressive")).toBeInTheDocument();
     expect(within(rivals).getByRole("button", { name: "Open Wars" })).toBeInTheDocument();
     expect(within(rivals).getAllByRole("listitem")).toHaveLength(5);
+  });
+
+  it("stations a guard from the Lantern Quarter tile and refreshes the map", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    mocked.guardDistrict.mockResolvedValue({
+      notice: {
+        action: "guard",
+        districtId: "lantern_quarter",
+        districtName: "Lantern Quarter",
+        title: "Guard stationed",
+        message:
+          "Stationed a guard in Lantern Quarter. Guard posts: 1 of 3. Each guard costs $90.00/day, paid from your wallet at each day boundary. Raid defence is now 44.",
+        guards: 1,
+        maxGuards: 3,
+        defenseScore: 44,
+        guardWageCents: 9_000,
+        guardWageDisplay: "$90.00/day",
+        stateHash: "g".repeat(64),
+      },
+      dashboard: guardedLanternDashboard(),
+    });
+    renderPage();
+
+    const lantern = await screen.findByRole("region", { name: "District tile: Lantern Quarter" });
+    fireEvent.click(within(lantern).getByRole("button", { name: "Guard · $90.00/day" }));
+    await waitFor(() => {
+      expect(mocked.guardDistrict).toHaveBeenCalledWith({ districtId: "lantern_quarter" });
+    });
+    const updated = screen.getByRole("region", { name: "District tile: Lantern Quarter" });
+    expect(within(updated).getByText("Guards 1/3")).toBeInTheDocument();
+    expect(within(updated).getByText("Some risk")).toBeInTheDocument();
+    expect(within(updated).getByText("Defence 44")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Stationed a guard in Lantern Quarter.");
   });
 
   it("claims a district after a confirm dialog that states the cost", async () => {

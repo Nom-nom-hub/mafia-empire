@@ -1,6 +1,6 @@
 //! Phase 10 rival organizations: content roster, daily rival claims, the
 //! last-district rule, one-claim-per-day cap, determinism, save round-trip at
-//! payload version 8 and the press action.
+//! payload version 9 and the press action.
 
 use std::path::Path;
 
@@ -201,9 +201,18 @@ fn rival_claim_pays_the_ledger_and_updates_map_history_and_tick_log() {
     let city_before = balance(&before, "city:vesper_bay");
     let histories_before = before.district_history.len();
 
+    // Fund Crimson Court and press it so it chooses a claim on the next day.
+    fund(dir.path(), "org:ai-org-2", 10_000_000);
+    press_rival(
+        dir.path(),
+        &PressRivalRequest {
+            rival_id: "ai-org-2".to_owned(),
+        },
+    )
+    .expect("press Crimson Court");
     advance_ticks(dir.path(), 10);
     let after = save_of(dir.path());
-    assert_eq!(after.payload_version, 8);
+    assert_eq!(after.payload_version, 9);
     assert_eq!(after.last_rival_claim_tick, Some(NEXT_DAY_TICK));
     assert_eq!(
         after.district_history.len(),
@@ -299,7 +308,7 @@ fn rival_claim_pays_the_ledger_and_updates_map_history_and_tick_log() {
         .expect("rival view");
     assert_eq!(rival_view.districts_held, original_holder_held as u32 + 1);
     assert_eq!(rival_view.treasury_cents, rival.treasury_cents);
-    assert_eq!(rival_view.stance, "neutral");
+    assert_eq!(rival_view.stance, "hostile");
     assert_eq!(rival_view.temperament_label, "Aggressive");
 }
 
@@ -415,19 +424,23 @@ fn rival_decisions_are_deterministic_across_the_same_seed_and_multi_day_runs() {
     }
     assert!(by_day.values().all(|count| *count <= 1), "{by_day:?}");
     assert!(
-        claimants.len() >= 2,
-        "two rivals should claim over four days: {claimants:?}"
+        !claimants.is_empty(),
+        "a rival should claim over four days: {claimants:?}"
     );
-    assert!(a.district_history.len() >= 4, "{:?}", a.district_history);
+    assert!(
+        a.district_history.len() >= 2,
+        "rivals claim as their cash allows: {:?}",
+        a.district_history
+    );
 }
 
 #[test]
-fn save_round_trip_keeps_rivals_at_payload_version_8() {
+fn save_round_trip_keeps_rivals_at_payload_version_9() {
     let dir = tempfile::tempdir().expect("temp dir");
     new_world(dir.path());
     advance_ticks(dir.path(), 2 * TICKS_PER_DAY + 10);
     let loaded = load_world(dir.path()).expect("load").expect("world");
-    assert_eq!(loaded.save.payload_version, 8);
+    assert_eq!(loaded.save.payload_version, 9);
     assert_eq!(loaded.save.rival_states.len(), 5);
     assert_eq!(loaded.save.ai_organizations.len(), 5);
     assert!(loaded.save.last_rival_claim_tick.is_some());

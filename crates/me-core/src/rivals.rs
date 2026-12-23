@@ -65,6 +65,16 @@ impl RivalTemperament {
         Self::ALL.into_iter().find(|item| item.id() == id)
     }
 
+    /// Raid aggression score for this temperament.
+    pub const fn aggression(self) -> i32 {
+        match self {
+            Self::Aggressive => 85,
+            Self::Cautious => 30,
+            Self::Commercial => 55,
+            Self::Territorial => 35,
+        }
+    }
+
     /// Normal days between claims for this temperament. Pressing overrides it.
     pub const fn claim_cadence_days(self) -> u64 {
         match self {
@@ -171,6 +181,52 @@ pub const fn claim_cadence_days(temperament: RivalTemperament, pressed: bool) ->
     }
 }
 
+/// Result of a hostile rival raid on a player district.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RaidOutcome {
+    Repelled,
+    Held,
+    Lost,
+}
+
+impl RaidOutcome {
+    /// Stable id stored in raid history and views.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Repelled => "repelled",
+            Self::Held => "held",
+            Self::Lost => "lost",
+        }
+    }
+
+    /// Plain label shown on screen.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Repelled => "Repelled",
+            Self::Held => "Held with damage",
+            Self::Lost => "District lost",
+        }
+    }
+}
+
+/// Classify one raid from its attack and defence scores. Repelled is a clear
+/// defensive win, held is a close defensive win, and lost is an attack win.
+pub const fn raid_outcome(
+    attack_score: i32,
+    defense_score: i32,
+    repelled_margin: i32,
+    held_margin: i32,
+) -> RaidOutcome {
+    if defense_score >= attack_score.saturating_add(repelled_margin) {
+        RaidOutcome::Repelled
+    } else if defense_score.saturating_add(held_margin) >= attack_score {
+        RaidOutcome::Held
+    } else {
+        RaidOutcome::Lost
+    }
+}
+
 /// Whole days left until `until_tick`, rounded up, or 0 when not active.
 pub const fn days_until(until_tick: u64, tick: u64) -> u32 {
     if until_tick <= tick {
@@ -213,6 +269,29 @@ mod tests {
         }
         assert_eq!(claim_cadence_days(RivalTemperament::Cautious, false), 2);
         assert_eq!(claim_cadence_days(RivalTemperament::Aggressive, false), 1);
+    }
+
+    #[test]
+    fn raid_outcome_uses_both_margins() {
+        assert_eq!(raid_outcome(100, 112, 12, 12), RaidOutcome::Repelled);
+        assert_eq!(raid_outcome(100, 111, 12, 12), RaidOutcome::Held);
+        assert_eq!(raid_outcome(100, 88, 12, 12), RaidOutcome::Held);
+        assert_eq!(raid_outcome(100, 87, 12, 12), RaidOutcome::Lost);
+        assert_eq!(raid_outcome(80, 95, 12, 12), RaidOutcome::Repelled);
+        assert_eq!(raid_outcome(120, 20, 12, 12), RaidOutcome::Lost);
+    }
+
+    #[test]
+    fn temperament_aggression_matches_temperament() {
+        assert!(
+            RivalTemperament::Aggressive.aggression() > RivalTemperament::Commercial.aggression()
+        );
+        assert!(
+            RivalTemperament::Commercial.aggression() > RivalTemperament::Territorial.aggression()
+        );
+        assert!(
+            RivalTemperament::Territorial.aggression() > RivalTemperament::Cautious.aggression()
+        );
     }
 
     #[test]

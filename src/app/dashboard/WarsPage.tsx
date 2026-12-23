@@ -1,6 +1,6 @@
 import { CircleAlert, RefreshCw, Shield, Swords, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 
 import { dashboard, pressRival, type DashboardState, type DashboardView, type RivalView } from "../../lib/ipc";
 import { DashboardTopNav } from "./DashboardTopNav";
@@ -69,6 +69,7 @@ function PressRivalDialog({
           <ul className="mt-1 space-y-1 text-[11.5px] leading-[16px] text-ink-2">
             <li>· For 3 days {rival.name} is hostile and claims a district every day if it can afford one.</li>
             <li>· While pressed, it targets your districts first.</li>
+            <li>· While hostile it may raid one of your districts each day. At most one raid runs per day across all rivals.</li>
             <li>· It still can never take your last district.</li>
             <li>· Pressing costs no cash and takes no district by itself.</li>
           </ul>
@@ -109,6 +110,7 @@ function PressRivalDialog({
 
 /** Wars route: the rival roster and the single "press a rival" action. */
 export function WarsPage() {
+  const navigate = useNavigate();
   const [notice, setNotice] = useNotice();
   const [phase, setPhase] = useState<Phase>("loading");
   const [state, setState] = useState<DashboardState | null>(null);
@@ -234,8 +236,9 @@ export function WarsPage() {
               </h1>
               <p className="mt-1 max-w-[760px] text-[12.5px] leading-[18px] text-ink-2">
                 Five rival crews hold ground in {view.world.cityName}. Each in-game day one rival may claim a district it
-                can afford, paying the same claim cost into the city account. Press a rival to make it hostile and raise
-                its claim rate for 3 days.
+                can afford, paying the same claim cost into the city account, while rivals with spare cash upgrade a
+                business. Hostile rivals may raid one of your districts each day. Press a rival to make it hostile and
+                raise its claim rate for 3 days.
               </p>
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="min-w-0 rounded-[5px] border border-line-subtle bg-inset/70 px-2.5 py-2">
@@ -267,6 +270,62 @@ export function WarsPage() {
           </div>
 
           <aside className="flex min-w-0 flex-col gap-[10px]" aria-label="Wars briefing">
+            <section className="panel p-3.5" aria-label="Your exposure">
+              <h2 className="flex items-center gap-1.5 text-[13px] font-bold text-gold">
+                <Shield size={14} strokeWidth={2} aria-hidden />
+                Your Exposure
+              </h2>
+              {view.territory.exposure.length === 0 ? (
+                <p className="mt-1.5 text-[11.5px] leading-[16px] text-ink-3">
+                  Your crew holds no district yet. Claim ground on the City Map to build an exposure list.
+                </p>
+              ) : (
+                <ol className="mt-2 space-y-1.5">
+                  {view.territory.exposure.map((entry) => (
+                    <li
+                      key={entry.districtId}
+                      className="rounded-[5px] border border-line-subtle bg-inset/70 px-2.5 py-2"
+                      aria-label={`Exposure: ${entry.districtName}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          className="link-gold min-w-0 truncate text-left text-[11.5px]"
+                          onClick={() => navigate(`/territory/${entry.districtId}`)}
+                        >
+                          {entry.districtName}
+                        </button>
+                        <span
+                          className={`pill shrink-0 ${
+                            entry.riskLevel === "high"
+                              ? "pill-crimson"
+                              : entry.riskLevel === "medium"
+                                ? "pill-gold"
+                                : "pill-neutral"
+                          }`}
+                        >
+                          {entry.riskLabel}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap gap-x-2 text-[10px] text-ink-3">
+                        <span>
+                          Guards {entry.guards}/{entry.maxGuards}
+                        </span>
+                        <span>Defence {entry.defenseScore}</span>
+                        {entry.topThreatRivalName ? <span>Top threat: {entry.topThreatRivalName}</span> : null}
+                      </div>
+                      <p className="mt-0.5 text-[10px] leading-[13px] text-ink-3">{entry.riskDetail}</p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <p className="mt-2 text-[10px] leading-[13px] text-ink-3">
+                Higher risk sits on top. Station guards on a district tile or detail screen
+                {view.territory.exposure[0] ? ` (${view.territory.exposure[0].guardWageDisplay} per guard)` : ""} to
+                raise defence.
+              </p>
+            </section>
+
             <section className="panel p-3.5" aria-label="How pressing works">
               <h2 className="flex items-center gap-1.5 text-[13px] font-bold text-gold">
                 <Shield size={14} strokeWidth={2} aria-hidden />
@@ -282,8 +341,17 @@ export function WarsPage() {
                   your districts higher when it picks a target.
                 </p>
                 <p>
+                  <span className="font-semibold text-ink">Hostile raids.</span> A hostile rival may raid one of your
+                  districts each day. At most one raid runs per day across all rivals, and never against your last
+                  district.
+                </p>
+                <p>
                   <span className="font-semibold text-ink">Last district safe.</span> No rival may take your last
                   district, pressed or not.
+                </p>
+                <p>
+                  <span className="font-semibold text-ink">Guards.</span> Station guards on a district tile or detail
+                  screen. Each guard costs $90.00/day and adds +25 raid defence, up to 3 per district.
                 </p>
                 <p>
                   <span className="font-semibold text-ink">No cash cost.</span> Pressing costs nothing and takes no

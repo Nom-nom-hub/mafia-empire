@@ -15,6 +15,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import {
   claimDistrict,
   dashboard,
+  guardDistrict,
   type ClaimDistrictResult,
   type DashboardState,
   type DashboardView,
@@ -51,11 +52,15 @@ function DistrictTile({
   controllingRival,
   onDetails,
   onClaim,
+  onGuard,
+  guardBusy,
 }: {
   district: District;
   controllingRival?: RivalView;
   onDetails: () => void;
   onClaim: () => void;
+  onGuard: () => void;
+  guardBusy: boolean;
 }) {
   const controlPct = Math.round(district.controlBps / 100);
   const rival = !district.controlledByPlayer && district.controllerName !== "Unclaimed";
@@ -173,6 +178,31 @@ function DistrictTile({
         />
       </div>
 
+      {district.controlledByPlayer ? (
+        <div
+          className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] leading-[13px] text-ink-3"
+          title={district.defenseBreakdown}
+        >
+          <span className={district.guards > 0 ? "font-semibold text-gold" : ""}>
+            Guards {district.guards}/{district.maxGuards}
+          </span>
+          <span aria-hidden>·</span>
+          <span
+            className={
+              district.riskLevel === "high"
+                ? "font-semibold text-crimson-text"
+                : district.riskLevel === "medium"
+                  ? "font-semibold text-gold"
+                  : ""
+            }
+          >
+            {district.riskLabel}
+          </span>
+          <span aria-hidden>·</span>
+          <span>Defence {district.defenseScore}</span>
+        </div>
+      ) : null}
+
       <div className="mt-2.5 grid grid-cols-2 gap-1.5">
         <StatTile label="Claim cost" value={district.claimCostDisplay} hint="One-time claim cost" />
         <StatTile label="City share" value={district.cityShareDisplay} hint="Share of city output and influence" />
@@ -194,28 +224,45 @@ function DistrictTile({
         Borders: {district.adjacentNames.length > 0 ? district.adjacentNames.join(", ") : "no land border"}
       </p>
 
-      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-line-subtle pt-2">
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle pt-2">
         <button type="button" className="link-gold text-[11.5px]" onClick={onDetails}>
           District details →
         </button>
-        {district.canClaim ? (
-          <button
-            type="button"
-            className="btn btn-gold h-[28px] px-2.5 text-[11px] font-bold"
-            onClick={onClaim}
-          >
-            Claim · {district.claimCostDisplay}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-secondary h-[28px] px-2.5 text-[11px]"
-            disabled
-            title={district.claimBlockReason ?? "This district cannot be claimed now."}
-          >
-            Claim
-          </button>
-        )}
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+          {district.controlledByPlayer ? (
+            <button
+              type="button"
+              className={`btn h-[28px] px-2.5 text-[11px] ${district.canGuard ? "btn-gold font-bold" : "btn-secondary"}`}
+              disabled={!district.canGuard || guardBusy}
+              title={district.guardBlockReason ?? district.defenseBreakdown}
+              onClick={onGuard}
+            >
+              {guardBusy
+                ? "Stationing…"
+                : district.canGuard
+                  ? `Guard · ${district.guardWageDisplay}`
+                  : "Guards full"}
+            </button>
+          ) : null}
+          {district.canClaim ? (
+            <button
+              type="button"
+              className="btn btn-gold h-[28px] px-2.5 text-[11px] font-bold"
+              onClick={onClaim}
+            >
+              Claim · {district.claimCostDisplay}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary h-[28px] px-2.5 text-[11px]"
+              disabled
+              title={district.claimBlockReason ?? "This district cannot be claimed now."}
+            >
+              Claim
+            </button>
+          )}
+        </div>
       </div>
       {!district.canClaim && district.claimBlockReason ? (
         <p className="mt-1 line-clamp-2 text-[10px] leading-[13px] text-ink-3">{district.claimBlockReason}</p>
@@ -244,6 +291,7 @@ export function TerritoryPage() {
   const [claimTarget, setClaimTarget] = useState<District | null>(null);
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [guardBusyId, setGuardBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -308,6 +356,26 @@ export function TerritoryPage() {
       setClaimBusy(false);
     }
   }, [claimTarget, setNotice]);
+
+  const stationGuard = useCallback(
+    async (district: District) => {
+      setGuardBusyId(district.id);
+      try {
+        const result = await guardDistrict({ districtId: district.id });
+        setState((current) =>
+          current && current.kind === "ready"
+            ? { kind: "ready", dashboard: result.dashboard, load: current.load }
+            : current,
+        );
+        setNotice(result.notice.message);
+      } catch (cause: unknown) {
+        setNotice(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        setGuardBusyId(null);
+      }
+    },
+    [setNotice],
+  );
 
   if (phase === "loading") {
     return (
@@ -431,6 +499,10 @@ export function TerritoryPage() {
                     }
                     onDetails={() => navigate(`/territory/${district.id}`)}
                     onClaim={() => openClaim(district)}
+                    onGuard={() => {
+                      void stationGuard(district);
+                    }}
+                    guardBusy={guardBusyId === district.id}
                   />
                 ))}
               </div>

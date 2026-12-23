@@ -11,6 +11,7 @@ vi.mock("../../lib/ipc", () => ({
   dashboard: vi.fn(),
   districtDetail: vi.fn(),
   claimDistrict: vi.fn(),
+  guardDistrict: vi.fn(),
 }));
 
 const mocked = vi.mocked(ipc);
@@ -232,6 +233,100 @@ describe("DistrictDetailPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Harbor Row is now under your crew's control for $45,000.00.",
     );
+  });
+
+  it("shows guard defence maths and stations a guard on an owned district", async () => {
+    const base = dashboardView();
+    const lanternDistrict = base.territory.districts.find((district) => district.id === "lantern_quarter");
+    if (!lanternDistrict) {
+      throw new Error("fixture district missing");
+    }
+    const lanternDetail: DistrictDetailView = {
+      district: lanternDistrict,
+      businesses: [],
+      properties: [],
+      history: [
+        {
+          atTick: 28_080_000,
+          timeLabel: "just now",
+          fromController: "Crimson Court",
+          toController: "Vito Moretti Family",
+          costDisplay: "$0.00",
+        },
+      ],
+      historySummary: "1 control change recorded.",
+      rivals: rivalsFixture(),
+      controllingRival: null,
+    };
+    const guardedDashboard = dashboardView({
+      territory: {
+        ...base.territory,
+        districts: base.territory.districts.map((district) =>
+          district.id === "lantern_quarter"
+            ? {
+                ...district,
+                guards: 1,
+                defenseScore: 44,
+                defenseBreakdown:
+                  "crew muscle 10 (home district) + 1 player business (9) + 0 upgrade tiers (0) + 1 guard (25) = 44 defence.",
+              }
+            : district,
+        ),
+      },
+    });
+    const guardedDetail: DistrictDetailView = {
+      ...lanternDetail,
+      district: guardedDashboard.territory.districts.find((district) => district.id === "lantern_quarter")!,
+    };
+    mocked.dashboard.mockResolvedValue(readyState());
+    mocked.districtDetail.mockResolvedValueOnce(lanternDetail).mockResolvedValueOnce(guardedDetail);
+    mocked.guardDistrict.mockResolvedValue({
+      notice: {
+        action: "guard",
+        districtId: "lantern_quarter",
+        districtName: "Lantern Quarter",
+        title: "Guard stationed",
+        message:
+          "Stationed a guard in Lantern Quarter. Guard posts: 1 of 3. Each guard costs $90.00/day, paid from your wallet at each day boundary. Raid defence is now 44.",
+        guards: 1,
+        maxGuards: 3,
+        defenseScore: 44,
+        guardWageCents: 9_000,
+        guardWageDisplay: "$90.00/day",
+        stateHash: "h".repeat(64),
+      },
+      dashboard: guardedDashboard,
+    });
+    renderPage("lantern_quarter");
+
+    expect(await screen.findByRole("heading", { name: "Guards & Raid Defence" })).toBeInTheDocument();
+    const panel = screen.getByRole("region", { name: "District guards" });
+    expect(within(panel).getByText("0 of 3")).toBeInTheDocument();
+    expect(within(panel).getByText("High risk")).toBeInTheDocument();
+    expect(within(panel).getByText("19")).toBeInTheDocument();
+    expect(screen.getByText("Taken by raid · tick 28080000")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Station guard · $90.00/day" }));
+
+    await waitFor(() => {
+      expect(mocked.guardDistrict).toHaveBeenCalledWith({ districtId: "lantern_quarter" });
+    });
+    await waitFor(() => {
+      expect(within(screen.getByRole("region", { name: "District guards" })).getByText("1 of 3")).toBeInTheDocument();
+    });
+    expect(mocked.districtDetail).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("status")).toHaveTextContent("Stationed a guard in Lantern Quarter.");
+  });
+
+  it("shows guard info without a station button on a rival district", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    mocked.districtDetail.mockResolvedValue(initialDetail());
+    renderPage("harbor_row");
+    const panel = await screen.findByRole("region", { name: "District guards" });
+    expect(within(panel).getByText("0 of 3")).toBeInTheDocument();
+    expect(
+      within(panel).getByText("You can only station guards in a district your crew controls."),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /Station guard/ })).not.toBeInTheDocument();
   });
 
   it("offers a clear error and retry when the engine call fails", async () => {

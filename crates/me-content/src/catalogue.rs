@@ -2219,6 +2219,59 @@ pub const ADJACENCY_OPPORTUNITY_BONUS_BPS: i32 = 250;
 /// Cap on the summed adjacency opportunity bonus, in basis points (10%).
 pub const ADJACENCY_OPPORTUNITY_BONUS_CAP_BPS: i32 = 1_000;
 
+/// Maximum guard posts one player-controlled district may hold.
+pub const GUARD_MAX_PER_DISTRICT: u32 = 3;
+/// Daily wage for one guard post, in cents ($90.00 per day).
+pub const GUARD_WAGE_CENTS_PER_DAY: i64 = 9_000;
+/// Raid defence added by one guard post.
+pub const RIVAL_GUARD_DEFENSE_WEIGHT: i32 = 25;
+/// Raid attack added by each rival business.
+pub const RIVAL_RAID_RIVAL_BIZ_WEIGHT: i32 = 10;
+/// Raid attack added by each rival business upgrade tier.
+pub const RIVAL_RAID_RIVAL_TIER_WEIGHT: i32 = 5;
+/// Seeded attack roll upper bound (exclusive).
+pub const RIVAL_RAID_ATTACK_JITTER_MAX: u32 = 20;
+/// Raid defence added by each player business in the district.
+pub const RIVAL_RAID_PLAYER_BIZ_WEIGHT: i32 = 9;
+/// Raid defence added by each player business upgrade tier in the district.
+pub const RIVAL_RAID_PLAYER_TIER_WEIGHT: i32 = 6;
+/// Seeded defence roll upper bound (exclusive).
+pub const RIVAL_RAID_DEFENSE_JITTER_MAX: u32 = 10;
+/// Defence lead needed for a raid to be repelled cleanly.
+pub const RIVAL_RAID_REPELLED_MARGIN: i32 = 12;
+/// Attack lead that turns a held district into a lost district.
+pub const RIVAL_RAID_HELD_MARGIN: i32 = 12;
+/// Control share lost when a raid is held with damage, in basis points.
+pub const RIVAL_RAID_HELD_CONTROL_LOSS_BPS: i32 = 1_000;
+/// Control share floor after a held raid, in basis points.
+pub const RIVAL_RAID_MIN_CONTROL_BPS: i32 = 5_000;
+/// Guard priority added when a pressed rival picks a raid target.
+pub const RIVAL_RAID_PRESSED_BONUS: i32 = 20;
+/// Crew muscle base in the player's home district.
+pub const RIVAL_CREW_MUSCLE_BASE: i32 = 5;
+/// Divisor applied to the character's Strength attribute for crew muscle.
+pub const RIVAL_CREW_STRENGTH_DIVISOR: i32 = 2;
+/// Crew muscle added per Intimidation skill rank.
+pub const RIVAL_CREW_INTIMIDATION_WEIGHT: i32 = 3;
+/// Crew muscle added per hired helper.
+pub const RIVAL_CREW_HELPER_WEIGHT: i32 = 4;
+/// Crew muscle added per crew member.
+pub const RIVAL_CREW_MEMBER_WEIGHT: i32 = 2;
+/// Base score for a rival upgrade choice.
+pub const RIVAL_UPGRADE_SCORE_BASE: i32 = 85;
+/// Seeded upgrade-choice roll upper bound (exclusive).
+pub const RIVAL_UPGRADE_SCORE_JITTER_MAX: u32 = 10;
+/// Cash a rival keeps after paying for a business upgrade, in cents.
+pub const RIVAL_UPGRADE_RESERVE_CENTS: i64 = 3_000_000;
+/// Upgrade score added for a Commercial rival.
+pub const RIVAL_UPGRADE_COMMERCIAL_BONUS: i32 = 55;
+/// Upgrade score added for a Cautious rival.
+pub const RIVAL_UPGRADE_CAUTIOUS_BONUS: i32 = 25;
+/// Upgrade score added for a Territorial rival.
+pub const RIVAL_UPGRADE_TERRITORIAL_BONUS: i32 = 10;
+/// Upgrade score added for an Aggressive rival (negative: they prefer claims).
+pub const RIVAL_UPGRADE_AGGRESSIVE_BONUS: i32 = -25;
+
 /// Price and base-revenue band for one industry, in cents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IndustryBand {

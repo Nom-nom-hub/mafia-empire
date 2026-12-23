@@ -436,6 +436,17 @@ async fn district_detail(
 
 /// Press one rival crew for a few days.
 #[tauri::command]
+async fn guard_district(
+    state: tauri::State<'_, AppState>,
+    request: me_app::GuardDistrictRequest,
+) -> Result<me_app::GuardDistrictResult, String> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || me_app::guard_district(&data_dir, &request))
+        .await
+        .map_err(|error| format!("guard_district task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
 async fn press_rival(
     app: tauri::AppHandle,
     request: me_app::PressRivalRequest,
@@ -481,6 +492,7 @@ fn main() {
             end_property_lease,
             claim_district,
             district_detail,
+            guard_district,
             press_rival
         ])
         .run(tauri::generate_context!())

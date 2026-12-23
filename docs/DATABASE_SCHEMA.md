@@ -1,6 +1,6 @@
 # Database Schema (SQLite)
 
-Status: Implemented in `crates/me-store` as schema v3 (`migrations/world/0001_init.sql`, `0002_game.sql`, `0003_rival_temperament.sql`) from Phase 10.
+Status: Implemented in `crates/me-store` as schema v3 (`migrations/world/0001_init.sql`, `0002_game.sql`, `0003_rival_temperament.sql`) from Phase 10. Phase 11 adds no schema migration: guard posts, raid history and the last rival raid tick live in the version 9 `WorldSave` JSON payload inside `snapshots`/`saves`, and rival AI businesses use the existing `businesses` and staff tables.
 Column lists are the contract; exact SQL types are in that migration. The profile
 database (section 3) is not implemented yet.
 

@@ -5,7 +5,8 @@
 //! - crime cooldowns expire when their ready tick is reached,
 //! - a jail term ends when its release tick is reached,
 //! - at a day boundary: daily business and property income is posted through
-//!   the ledger into a holding account, and heat decays by the daily rule,
+//!   the ledger, rival businesses earn and spend through their own pools, guard
+//!   wages are paid, rivals claim, upgrade or raid, and heat decays,
 //! - world events end when their end tick is reached.
 //!
 //! The same tick function is used for live refresh and for offline catch-up,
@@ -250,18 +251,24 @@ fn apply_tick(conn: &Connection, save: &mut WorldSave, tick: u64) -> Result<Tick
     // 3. Day boundary: daily income through the ledger and daily heat decay.
     if tick.is_multiple_of(TICKS_PER_DAY) {
         delta.income_cents = post_daily_income(conn, save, tick)?;
+        // Rival businesses earn daily income into their own pools through the
+        // same ledger source and pay payroll from those pools.
+        crate::rivals::post_rival_income(conn, save, tick)?;
         let (payroll_paid, roles_departed) = pay_business_payroll(conn, save, tick)?;
         delta.payroll_paid_cents = payroll_paid;
         delta.roles_departed = roles_departed;
         let (wages_paid, helpers_departed) = crate::crew::pay_helper_wages(conn, save, tick)?;
         delta.wages_paid_cents = wages_paid;
         delta.helpers_departed = helpers_departed;
+        // Guard posts charge their daily wage before raids are planned.
+        crate::rivals::pay_guard_wages(conn, save, tick)?;
         let before_heat = save.character.heat;
         save.character.heat = decay_heat(save.character.heat, TICKS_PER_DAY, 0)
             .map_err(|error| WorldError::Content(format!("heat decay: {error}")))?;
         delta.heat_decayed = before_heat.saturating_sub(save.character.heat);
-        // Rival crews decide one claim for the new day. This runs inside the
-        // day boundary so offline catch-up and live ticks reach one state.
+        // Rival crews decide claims, upgrades and at most one raid for the new
+        // day. This runs inside the day boundary so offline catch-up and live
+        // ticks reach one state.
         crate::rivals::run_rival_day(conn, save, tick)?;
     }
 

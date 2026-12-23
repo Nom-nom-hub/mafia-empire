@@ -66,6 +66,7 @@ export function engineBridge() {
             end_property_lease: { cli: "end-property-lease", needsRequest: true },
             claim_district: { cli: "claim-district", needsRequest: true },
             district_detail: { cli: "district-detail", needsRequest: true },
+            guard_district: { cli: "guard-district", needsRequest: true },
             press_rival: { cli: "press-rival", needsRequest: true },
           };
           const entry = commands[payload.command];

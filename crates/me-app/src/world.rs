@@ -10,7 +10,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use me_content::catalogue::{ADJACENCY_OPPORTUNITY_BONUS_BPS, ADJACENCY_OPPORTUNITY_BONUS_CAP_BPS};
+use me_content::catalogue::{
+    ADJACENCY_OPPORTUNITY_BONUS_BPS, ADJACENCY_OPPORTUNITY_BONUS_CAP_BPS, GUARD_MAX_PER_DISTRICT,
+    GUARD_WAGE_CENTS_PER_DAY,
+};
 use me_content::kinds::{
     AiOrgTemplateDef, BusinessDef, BusinessRoleEffect, DistrictDef, DistrictType, EventDef,
     OrgRankTemplateDef, RivalTemperament,
@@ -57,7 +60,7 @@ use crate::tick::{AdvanceInfo, advance_with_conn};
 /// Save id of the live world state inside the world database.
 pub const WORLD_SAVE_ID: &str = "current";
 /// Payload shape version of `WorldSave`.
-pub const WORLD_PAYLOAD_VERSION: u32 = 8;
+pub const WORLD_PAYLOAD_VERSION: u32 = 9;
 /// Oldest payload shape this build can still open (upgraded on load).
 pub const MIN_WORLD_PAYLOAD_VERSION: u32 = 2;
 /// Starting wallet stake, in cents ($75,000.00). The starter front is bought
@@ -261,6 +264,15 @@ pub struct WorldSave {
     /// Tick of the most recent rival claim; at most one rival claim per day.
     #[serde(default)]
     pub last_rival_claim_tick: Option<u64>,
+    /// Player district id -> number of guard posts stationed there.
+    #[serde(default)]
+    pub guard_posts: BTreeMap<String, u32>,
+    /// Raid attempts and outcomes, oldest first.
+    #[serde(default)]
+    pub raid_history: Vec<RaidHistorySave>,
+    /// Tick of the most recent rival raid; at most one raid per day.
+    #[serde(default)]
+    pub last_rival_raid_tick: Option<u64>,
 }
 
 /// One rival's saved colour, preferred type, holdings and short stance.
@@ -291,6 +303,29 @@ pub struct DistrictHistorySave {
     pub from_controller_name: String,
     pub to_controller_name: String,
     pub cost_cents: i64,
+}
+
+/// One raid attempt recorded for the wars read model and the tick log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaidHistorySave {
+    pub rival_id: String,
+    pub rival_name: String,
+    pub district_id: String,
+    pub district_name: String,
+    pub at_tick: u64,
+    /// `repelled`, `held` or `lost`.
+    pub outcome: String,
+    pub attack_score: i32,
+    pub defense_score: i32,
+    pub crew_muscle: i32,
+    pub rival_businesses: u32,
+    pub rival_tiers: u32,
+    pub player_businesses: u32,
+    pub player_tiers: u32,
+    pub guards: u32,
+    /// Plain sentence that explains how the scores were made.
+    pub reason: String,
 }
 
 /// One active property lease. Rent posts to the property holding account at
@@ -774,6 +809,28 @@ pub struct TerritoryView {
     pub summary: String,
     pub districts: Vec<DistrictView>,
     pub rivals: Vec<RivalView>,
+    /// Player-controlled districts ranked by raid risk, highest first.
+    pub exposure: Vec<ExposureView>,
+}
+
+/// One player district in the exposure ranking on Wars.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExposureView {
+    pub district_id: String,
+    pub district_name: String,
+    pub guards: u32,
+    pub max_guards: u32,
+    pub guard_wage_display: String,
+    pub defense_score: i32,
+    pub risk_score: i32,
+    /// `high`, `medium` or `low`.
+    pub risk_level: String,
+    pub risk_label: String,
+    pub risk_detail: String,
+    pub top_threat_rival_name: Option<String>,
+    pub can_guard: bool,
+    pub guard_block_reason: Option<String>,
 }
 
 /// One rival crew with colour, temperament, holdings, cash and stance.
@@ -802,6 +859,18 @@ pub struct RivalView {
     pub claim_cadence_label: String,
     pub can_press: bool,
     pub press_block_reason: Option<String>,
+    /// Operating businesses owned by this rival.
+    pub businesses_owned: u32,
+    /// Sum of upgrade tiers across this rival's businesses.
+    pub business_tiers: u32,
+    /// Short plain summary of the rival's businesses and tiers.
+    pub businesses_summary: String,
+    pub last_raid_tick: Option<u64>,
+    pub last_raid_time_label: Option<String>,
+    pub last_raid_outcome: Option<String>,
+    pub last_raid_outcome_label: Option<String>,
+    pub last_raid_district_name: Option<String>,
+    pub last_raid_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -837,6 +906,27 @@ pub struct DistrictView {
     pub can_claim: bool,
     /// Plain reason when the district cannot be claimed now.
     pub claim_block_reason: Option<String>,
+    /// Guard posts stationed in this district.
+    pub guards: u32,
+    /// Maximum guard posts allowed in one district.
+    pub max_guards: u32,
+    /// Daily wage for one guard post, in cents.
+    pub guard_wage_cents: i64,
+    /// Daily wage for one guard post, formatted.
+    pub guard_wage_display: String,
+    /// True when the player can station one more guard here now.
+    pub can_guard: bool,
+    /// Plain reason when a guard cannot be stationed now.
+    pub guard_block_reason: Option<String>,
+    /// Raid defence score before raid rolls.
+    pub defense_score: i32,
+    /// Plain breakdown of the defence score.
+    pub defense_breakdown: String,
+    /// `high`, `medium` or `low` raid risk from the strongest rival.
+    pub risk_level: String,
+    pub risk_label: String,
+    pub risk_detail: String,
+    pub top_threat_rival_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2087,7 +2177,19 @@ fn create_solo_world_inner(
                 .iter()
                 .find(|def| def.id == starter_id)
                 .unwrap_or(&rival_district);
-            let ai = seed_ai_org(conn, &mut tx, template, index, tick, &pack, starter)?;
+            let ai = seed_ai_org(
+                conn,
+                &mut tx,
+                template,
+                index,
+                tick,
+                &pack,
+                starter,
+                &districts,
+                &mut businesses,
+                &mut starter_staff,
+                &mut starter_role_staff,
+            )?;
             if let Some(save) = ai {
                 ai_organizations.push(save);
             }
@@ -2323,6 +2425,9 @@ fn create_solo_world_inner(
             last_claim_tick: None,
             rival_states,
             last_rival_claim_tick: None,
+            guard_posts: BTreeMap::new(),
+            raid_history: Vec::new(),
+            last_rival_raid_tick: None,
         };
 
         let _hash = write_world(&store, &save, conn)?;
@@ -2386,6 +2491,7 @@ fn event_save(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn seed_ai_org(
     conn: &rusqlite::Connection,
     tx: &mut TxWriter<'_>,
@@ -2394,6 +2500,10 @@ fn seed_ai_org(
     tick: u64,
     pack: &me_content::kinds::ContentPack,
     home_district: &DistrictDef,
+    districts: &[DistrictSave],
+    businesses: &mut Vec<BusinessSave>,
+    staff: &mut BTreeMap<String, u32>,
+    role_staff: &mut BTreeMap<String, BTreeMap<String, u32>>,
 ) -> Result<Option<AiOrganizationSave>, AppError> {
     let Some(rank_template) = pack.org_rank_templates.first() else {
         return Ok(None);
@@ -2480,15 +2590,16 @@ fn seed_ai_org(
 
     // One AI business on the rival waterfront when the pack has a fitting front.
     let mut businesses_owned = 0u32;
-    let def_id = template
-        .preferred_industries
-        .iter()
-        .find_map(|industry| {
-            pack.businesses
-                .iter()
-                .find(|b| b.industry == *industry && b.id != "corner_bar")
-        })
-        .map(|b| b.id.clone());
+    let def_id = template.preferred_industries.iter().find_map(|industry| {
+        pack.businesses
+            .iter()
+            .find(|b| {
+                b.industry == *industry
+                    && b.id != "corner_bar"
+                    && template.starting_cash_cents >= b.purchase_cost_cents
+            })
+            .map(|b| b.id.clone())
+    });
     if let Some(def_id) = def_id {
         let def = business_def(pack, &def_id)?;
         let cost = def.purchase_cost_cents;
@@ -2515,6 +2626,27 @@ fn seed_ai_org(
                     created_tick: i64::try_from(tick).unwrap_or(i64::MAX),
                 },
             )?;
+            staff.insert(biz_id.clone(), def.required_staff);
+            role_staff.insert(
+                biz_id.clone(),
+                starter_role_counts(&def, def.required_staff),
+            );
+            let rival_opportunity = home_district.opportunity_bps
+                + adjacency_bonus_from_districts(pack, districts, &home_district.id).0;
+            let net = business_income(&def, 0, rival_opportunity)?;
+            businesses.push(BusinessSave {
+                id: biz_id.clone(),
+                def_id: def.id.clone(),
+                name: def.name.clone(),
+                owner_type: "org".to_owned(),
+                owner_id: org_id.clone(),
+                district_id: home_district.id.clone(),
+                tier: 0,
+                status: "operating".to_owned(),
+                purchase_cents: cost,
+                net_cents_per_day: net,
+                acquired_tick: tick,
+            });
             insert_property(
                 conn,
                 &NewProperty {
@@ -2645,6 +2777,7 @@ pub(crate) fn legacy_strip_marker(payload_version: u32) -> Option<&'static str> 
         5 => Some(",\"businessRoleStaff\":"),
         6 => Some(",\"districtHistory\":"),
         7 => Some(",\"rivalStates\":"),
+        8 => Some(",\"guardPosts\":"),
         _ => None,
     }
 }
@@ -2688,8 +2821,8 @@ fn parse_saved_world(
         );
     }
     save.payload_version = WORLD_PAYLOAD_VERSION;
-    upgrade_business_staff(&mut save)?;
     crate::rivals::upgrade_rivals(&mut save);
+    upgrade_business_staff(&mut save)?;
     let upgraded_hash = hash_canonical(&save)
         .map_err(|error| WorldError::Content(error.to_string()))?
         .to_hex();
@@ -3160,6 +3293,19 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 Some(def) => claim_block_reason(save, def, d, cash_cents),
                 None => Some("This district is not in the content pack.".to_owned()),
             };
+            let guards = save.guard_posts.get(&d.district_id).copied().unwrap_or(0);
+            let guard_block_reason = if d.controller_type != "org" {
+                Some("You can only station guards in a district your crew controls.".to_owned())
+            } else if guards >= GUARD_MAX_PER_DISTRICT {
+                Some(format!(
+                    "{} already has the maximum of {} guard posts.",
+                    d.name, GUARD_MAX_PER_DISTRICT
+                ))
+            } else {
+                None
+            };
+            let defense = crate::rivals::player_defense(save, &d.district_id);
+            let risk = crate::rivals::district_risk(save, &pack, &d.district_id, defense.score);
             DistrictView {
                 id: d.district_id.clone(),
                 name: d.name.clone(),
@@ -3194,9 +3340,50 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 adjacency_label,
                 can_claim: block_reason.is_none(),
                 claim_block_reason: block_reason,
+                guards,
+                max_guards: GUARD_MAX_PER_DISTRICT,
+                guard_wage_cents: GUARD_WAGE_CENTS_PER_DAY,
+                guard_wage_display: format!("{}/day", format_cents(GUARD_WAGE_CENTS_PER_DAY)),
+                can_guard: guard_block_reason.is_none(),
+                guard_block_reason,
+                defense_score: defense.score,
+                defense_breakdown: defense.breakdown,
+                risk_level: risk.level.to_owned(),
+                risk_label: risk.label.to_owned(),
+                risk_detail: risk.detail,
+                top_threat_rival_name: risk.top_rival_name,
             }
         })
         .collect();
+    let mut exposure: Vec<ExposureView> = districts
+        .iter()
+        .filter(|district| district.controlled_by_player)
+        .map(|district| ExposureView {
+            district_id: district.id.clone(),
+            district_name: district.name.clone(),
+            guards: district.guards,
+            max_guards: district.max_guards,
+            guard_wage_display: district.guard_wage_display.clone(),
+            defense_score: district.defense_score,
+            risk_score: crate::rivals::district_risk_score(
+                save,
+                &pack,
+                &district.id,
+                district.defense_score,
+            ),
+            risk_level: district.risk_level.clone(),
+            risk_label: district.risk_label.clone(),
+            risk_detail: district.risk_detail.clone(),
+            top_threat_rival_name: district.top_threat_rival_name.clone(),
+            can_guard: district.can_guard,
+            guard_block_reason: district.guard_block_reason.clone(),
+        })
+        .collect();
+    exposure.sort_by(|a, b| {
+        b.risk_score
+            .cmp(&a.risk_score)
+            .then_with(|| a.district_id.cmp(&b.district_id))
+    });
     let rivals = crate::rivals::rival_views(save, &pack);
     let territory = TerritoryView {
         share_bps,
@@ -3211,6 +3398,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
         ),
         districts,
         rivals,
+        exposure,
     };
 
     // Events and activity, driven by the world clock.

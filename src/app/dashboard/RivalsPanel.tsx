@@ -83,8 +83,26 @@ export function RivalsPanel({ rivals, onPress, onOpenWars, highlightRivalId }: R
                   <span className="min-w-0 truncate" title={held}>
                     {rival.districtsHeld} {rival.districtsHeld === 1 ? "district" : "districts"} · {held}
                   </span>
-                  <span className="tabular shrink-0">{rival.treasuryDisplay}</span>
+                  <span className="tabular shrink-0 font-semibold text-ink-2" title="Rival cash pool">
+                    Cash {rival.treasuryDisplay}
+                  </span>
                 </div>
+                <p className="mt-0.5 truncate text-[10px] leading-[13px] text-ink-3" title={rival.businessesSummary}>
+                  {rival.businessesOwned} {rival.businessesOwned === 1 ? "business" : "businesses"} ·{" "}
+                  {rival.businessesSummary}
+                </p>
+                <p
+                  className={`mt-0.5 line-clamp-1 text-[10px] leading-[13px] ${
+                    rival.lastRaidOutcome === "lost"
+                      ? "font-semibold text-crimson-text"
+                      : "text-ink-3"
+                  }`}
+                  title={rival.lastRaidReason ?? undefined}
+                >
+                  {rival.lastRaidOutcomeLabel
+                    ? `Last raid: ${rival.lastRaidOutcomeLabel} · ${rival.lastRaidDistrictName ?? "district"} · ${rival.lastRaidTimeLabel ?? "recently"}`
+                    : "Last raid: none yet"}
+                </p>
                 <p className="mt-1 line-clamp-2 text-[10.5px] leading-[14px] text-ink-3">{rival.stanceDetail}</p>
                 <p className="mt-0.5 text-[10px] leading-[13px] text-ink-3">
                   Prefers {rival.preferredDistrictTypeLabel} · {rival.claimCadenceLabel}

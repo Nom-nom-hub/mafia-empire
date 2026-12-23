@@ -73,6 +73,15 @@ export function rivalsFixture(): RivalView[] {
     pressedDaysLeft: 0,
     canPress: true,
     pressBlockReason: null,
+    businessesOwned: 1,
+    businessTiers: 0,
+    businessesSummary: "Dockside Cartage · Tier 0",
+    lastRaidTick: null,
+    lastRaidTimeLabel: null,
+    lastRaidOutcome: null,
+    lastRaidOutcomeLabel: null,
+    lastRaidDistrictName: null,
+    lastRaidReason: null,
   };
   return [
     {
@@ -302,6 +311,20 @@ export function dashboardView(overrides: Partial<DashboardView> = {}): Dashboard
           adjacencyLabel: "Your crew controls no bordering district. No adjacency bonus.",
           canClaim: false,
           claimBlockReason: "Your crew already controls Lantern Quarter.",
+          guards: 0,
+          maxGuards: 3,
+          guardWageCents: 9_000,
+          guardWageDisplay: "$90.00/day",
+          canGuard: true,
+          guardBlockReason: null,
+          defenseScore: 19,
+          defenseBreakdown:
+            "crew muscle 10 (home district) + 1 player business (9) + 0 upgrade tiers (0) + 0 guards (0) = 19 defence.",
+          riskLevel: "high",
+          riskLabel: "High risk",
+          riskDetail:
+            "Top threat: Crimson Court (Aggressive, attack 95) against your defence 19. A raid would likely take the district.",
+          topThreatRivalName: "Crimson Court",
         },
         {
           id: "harbor_row",
@@ -327,9 +350,40 @@ export function dashboardView(overrides: Partial<DashboardView> = {}): Dashboard
             "Your crew controls 1 bordering district (Lantern Quarter): +2.5% business opportunity.",
           canClaim: true,
           claimBlockReason: null,
+          guards: 0,
+          maxGuards: 3,
+          guardWageCents: 9_000,
+          guardWageDisplay: "$90.00/day",
+          canGuard: false,
+          guardBlockReason: "You can only station guards in a district your crew controls.",
+          defenseScore: 0,
+          defenseBreakdown:
+            "crew muscle 0 (crew is based in another district) + 0 player businesses (0) + 0 upgrade tiers (0) + 0 guards (0) = 0 defence.",
+          riskLevel: "low",
+          riskLabel: "Low risk",
+          riskDetail: "This district is held by a rival crew.",
+          topThreatRivalName: null,
         },
       ],
       rivals: rivalsFixture(),
+      exposure: [
+        {
+          districtId: "lantern_quarter",
+          districtName: "Lantern Quarter",
+          guards: 0,
+          maxGuards: 3,
+          guardWageDisplay: "$90.00/day",
+          defenseScore: 19,
+          riskScore: 76,
+          riskLevel: "high",
+          riskLabel: "High risk",
+          riskDetail:
+            "Top threat: Crimson Court (Aggressive, attack 95) against your defence 19. A raid would likely take the district.",
+          topThreatRivalName: "Crimson Court",
+          canGuard: true,
+          guardBlockReason: null,
+        },
+      ],
     },
     events: [
       {

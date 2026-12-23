@@ -251,6 +251,31 @@ export interface RivalView {
   claimCadenceLabel: string;
   canPress: boolean;
   pressBlockReason: string | null;
+  businessesOwned: number;
+  businessTiers: number;
+  businessesSummary: string;
+  lastRaidTick: number | null;
+  lastRaidTimeLabel: string | null;
+  lastRaidOutcome: string | null;
+  lastRaidOutcomeLabel: string | null;
+  lastRaidDistrictName: string | null;
+  lastRaidReason: string | null;
+}
+
+export interface ExposureView {
+  districtId: string;
+  districtName: string;
+  guards: number;
+  maxGuards: number;
+  guardWageDisplay: string;
+  defenseScore: number;
+  riskScore: number;
+  riskLevel: string;
+  riskLabel: string;
+  riskDetail: string;
+  topThreatRivalName: string | null;
+  canGuard: boolean;
+  guardBlockReason: string | null;
 }
 
 export interface TerritoryView {
@@ -282,8 +307,21 @@ export interface TerritoryView {
     adjacencyLabel: string;
     canClaim: boolean;
     claimBlockReason: string | null;
+    guards: number;
+    maxGuards: number;
+    guardWageCents: number;
+    guardWageDisplay: string;
+    canGuard: boolean;
+    guardBlockReason: string | null;
+    defenseScore: number;
+    defenseBreakdown: string;
+    riskLevel: string;
+    riskLabel: string;
+    riskDetail: string;
+    topThreatRivalName: string | null;
   }[];
   rivals: RivalView[];
+  exposure: ExposureView[];
 }
 
 export interface ClaimDistrictRequest {
@@ -346,6 +384,29 @@ export interface DistrictDetailView {
   historySummary: string;
   rivals: RivalView[];
   controllingRival: RivalView | null;
+}
+
+export interface GuardDistrictRequest {
+  districtId: string;
+}
+
+export interface GuardDistrictNotice {
+  action: string;
+  districtId: string;
+  districtName: string;
+  title: string;
+  message: string;
+  guards: number;
+  maxGuards: number;
+  defenseScore: number;
+  guardWageCents: number;
+  guardWageDisplay: string;
+  stateHash: string;
+}
+
+export interface GuardDistrictResult {
+  notice: GuardDistrictNotice;
+  dashboard: DashboardView;
 }
 
 export interface PressRivalRequest {
@@ -990,6 +1051,7 @@ type EngineCommand =
   | "end_property_lease"
   | "claim_district"
   | "district_detail"
+  | "guard_district"
   | "press_rival";
 
 interface EngineBridgePayload {
@@ -1011,6 +1073,7 @@ interface EngineBridgePayload {
     | PropertyActionRequest
     | ClaimDistrictRequest
     | DistrictDetailRequest
+    | GuardDistrictRequest
     | PressRivalRequest;
 }
 
@@ -1227,6 +1290,13 @@ export function districtDetail(request: DistrictDetailRequest): Promise<District
 }
 
 /** Press one rival crew: raises hostility and claim priority for a few days. */
+export function guardDistrict(request: GuardDistrictRequest): Promise<GuardDistrictResult> {
+  if (isTauriRuntime()) {
+    return invoke<GuardDistrictResult>("guard_district", { request });
+  }
+  return bridge<GuardDistrictResult>({ command: "guard_district", request });
+}
+
 export function pressRival(request: PressRivalRequest): Promise<PressRivalResult> {
   if (isTauriRuntime()) {
     return invoke<PressRivalResult>("press_rival", { request });

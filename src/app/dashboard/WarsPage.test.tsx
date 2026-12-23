@@ -68,7 +68,7 @@ describe("WarsPage", () => {
     expect(within(dockers).getByText("Cautious")).toBeInTheDocument();
     expect(within(dockers).getByText("Neutral")).toBeInTheDocument();
     expect(within(dockers).getByText("1 district · Harbor Row")).toBeInTheDocument();
-    expect(within(dockers).getByText("$162,000.00")).toBeInTheDocument();
+    expect(within(dockers).getByText("Cash $162,000.00")).toBeInTheDocument();
     expect(within(dockers).getByText(/Prefers Docks/)).toBeInTheDocument();
     expect(within(dockers).getByRole("button", { name: "Press rival" })).toBeEnabled();
     const crimson = within(panel).getByRole("listitem", { name: "Rival: Crimson Court" });
@@ -85,7 +85,7 @@ describe("WarsPage", () => {
         rivalName: "Vesper Dockers",
         title: "Rival pressed",
         message:
-          "You are now pressing Vesper Dockers for 3 days. It is hostile and claims every day if it can afford to, targeting your districts first. Your last district is still safe.",
+          "You are now pressing Vesper Dockers for 3 days. It is hostile and claims every day if it can afford to, targeting your districts first. Hostile rivals may raid one of your districts each day, at most one raid in total per day. Your last district is still safe.",
         pressedUntilTick: 29_970_901,
         pressedDays: 3,
         stateHash: "c".repeat(64),
@@ -103,6 +103,7 @@ describe("WarsPage", () => {
     expect(within(dialog).getByRole("heading", { name: "Press Vesper Dockers?" })).toBeInTheDocument();
     expect(within(dialog).getByText(/For 3 days Vesper Dockers is hostile and claims a district every day/)).toBeInTheDocument();
     expect(within(dialog).getByText(/it targets your districts first/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/While hostile it may raid one of your districts each day/)).toBeInTheDocument();
     expect(within(dialog).getByText(/It still can never take your last district/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Pressing costs no cash and takes no district by itself/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Press Vesper Dockers" }));

@@ -18,6 +18,7 @@ import {
   claimDistrict,
   dashboard,
   districtDetail,
+  guardDistrict,
   type DashboardView,
   type DistrictDetailView,
 } from "../../lib/ipc";
@@ -63,6 +64,8 @@ export function DistrictDetailPage() {
   const [claimOpen, setClaimOpen] = useState(false);
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [guardBusy, setGuardBusy] = useState(false);
+  const [guardError, setGuardError] = useState<string | null>(null);
 
   const id = districtId?.trim() ?? "";
 
@@ -142,6 +145,25 @@ export function DistrictDetailPage() {
       setClaimError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setClaimBusy(false);
+    }
+  }, [loaded, setNotice]);
+
+  const stationGuard = useCallback(async () => {
+    if (!loaded) {
+      return;
+    }
+    const targetId = loaded.detail.district.id;
+    setGuardBusy(true);
+    setGuardError(null);
+    try {
+      const result = await guardDistrict({ districtId: targetId });
+      const fresh = await districtDetail({ districtId: targetId });
+      setLoaded({ view: result.dashboard, detail: fresh });
+      setNotice(result.notice.message);
+    } catch (cause: unknown) {
+      setGuardError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setGuardBusy(false);
     }
   }, [loaded, setNotice]);
 
@@ -496,7 +518,10 @@ export function DistrictDetailPage() {
                           {entry.fromController} → {entry.toController}
                         </div>
                         <div className="mt-0.5 text-[10.5px] text-ink-3">
-                          Claim paid {entry.costDisplay} · tick {entry.atTick}
+                          {entry.costDisplay === "$0.00"
+                            ? "Taken by raid"
+                            : `Claim paid ${entry.costDisplay}`}{" "}
+                          · tick {entry.atTick}
                         </div>
                       </div>
                       <span className="shrink-0 text-[10.5px] text-ink-3">{entry.timeLabel}</span>
@@ -508,6 +533,82 @@ export function DistrictDetailPage() {
           </div>
 
           <aside className="flex min-w-0 flex-col gap-[10px]" aria-label="District briefing">
+            <section className="panel p-3.5" aria-label="District guards">
+              <h2 className="flex items-center gap-1.5 text-[13px] font-bold text-gold">
+                <Shield size={14} strokeWidth={2} aria-hidden />
+                Guards & Raid Defence
+              </h2>
+              <dl className="mt-2 space-y-1.5 text-[11.5px]">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-3">Guard posts</dt>
+                  <dd className="tabular font-semibold text-ink">
+                    {district.guards} of {district.maxGuards}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-3">Daily wage</dt>
+                  <dd className="tabular font-semibold text-ink">{district.guardWageDisplay} per guard</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-3">Raid defence</dt>
+                  <dd className="tabular font-semibold text-ink">{district.defenseScore}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-3">Raid risk</dt>
+                  <dd
+                    className={`font-semibold ${
+                      district.riskLevel === "high"
+                        ? "text-crimson-text"
+                        : district.riskLevel === "medium"
+                          ? "text-gold"
+                          : "text-ink"
+                    }`}
+                  >
+                    {district.riskLabel}
+                  </dd>
+                </div>
+              </dl>
+              <p className="mt-2 text-[10.5px] leading-[14px] text-ink-3">{district.defenseBreakdown}</p>
+              <p className="mt-1 text-[10.5px] leading-[14px] text-ink-3">{district.riskDetail}</p>
+              {district.controlledByPlayer ? (
+                <>
+                  <button
+                    type="button"
+                    className={`btn mt-2.5 h-[32px] w-full justify-center px-3 text-[12px] ${
+                      district.canGuard ? "btn-gold font-bold" : "btn-secondary"
+                    }`}
+                    disabled={!district.canGuard || guardBusy}
+                    title={district.guardBlockReason ?? district.defenseBreakdown}
+                    onClick={() => {
+                      void stationGuard();
+                    }}
+                  >
+                    {guardBusy
+                      ? "Stationing guard…"
+                      : district.canGuard
+                        ? `Station guard · ${district.guardWageDisplay}`
+                        : "Guards full"}
+                  </button>
+                  {!district.canGuard && district.guardBlockReason ? (
+                    <p className="mt-1.5 text-[10.5px] leading-[14px] text-ink-3">{district.guardBlockReason}</p>
+                  ) : null}
+                </>
+              ) : (
+                <p className="mt-2 rounded-[5px] border border-line-subtle bg-inset/70 px-2.5 py-2 text-[10.5px] leading-[14px] text-ink-3">
+                  {district.guardBlockReason ?? "You can only station guards in a district your crew controls."}
+                </p>
+              )}
+              {guardError ? (
+                <div
+                  className="mt-2 flex items-start gap-2 rounded-[5px] border border-crimson-line bg-[rgba(178,34,52,0.12)] px-2.5 py-2 text-[11px] leading-[15px] text-crimson-text"
+                  role="alert"
+                >
+                  <CircleAlert size={13} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />
+                  <span>{guardError}</span>
+                </div>
+              ) : null}
+            </section>
+
             <section className="panel p-3.5" aria-label="District brief">
               <h2 className="text-[13px] font-bold text-gold">District Brief</h2>
               <dl className="mt-2 space-y-1.5 text-[11.5px]">
