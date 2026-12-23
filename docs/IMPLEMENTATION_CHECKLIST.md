@@ -18,42 +18,42 @@ the tokens (see `docs/DESIGN_REFERENCE.md`).
 - [x] A4 Front end scaffold (Vite 8, React 19, TS 6 strict, Tailwind v4, router, ESLint 10, Vitest 5) typechecks, lints, passes 10 unit tests and builds. 2026-12-23, Linux VM
 - [ ] A5 Tauri 2 shell builds and opens a window on Windows 10 and 11 `[Win]` (on Linux it fails at `glib-2.0` / WebKitGTK, not installed; manifest and dependencies resolve)
 - [ ] A6 IPC smoke command works end to end in the Tauri window (`app.version`, `app.health`, `sqlite_proof`); commands are written and `me-app::prove_sqlite` passes headless tests
-- [ ] A7 CI: Linux lint/unit/contract jobs pass
-- [ ] A8 CI: Windows build + smoke launch job passes `[Win]`
-- [ ] A9 `npm run package:win` produces NSIS installer, MSI and portable ZIP `[Win]`
+- [ ] A7 CI: Linux lint/unit/contract jobs pass (only a Windows workflow exists so far; not pushed yet)
+- [ ] A8 CI: Windows build + smoke launch job passes `[Win]` (`.github/workflows/windows.yml` written 2026-12-23; waits for the first push to `main`)
+- [ ] A9 `npm run package:win` produces NSIS installer, MSI and portable ZIP `[Win]` (workflow uploads NSIS, MSI and the portable exe; not run yet)
 - [ ] A10 Key ADRs recorded in `ARCHITECTURE.md` (done in Stage 1; update per change)
 - [x] A11 Headless SQLite proof: `me-simctl prove` opens `worlds/proof.db`, applies `0001_init`, writes a versioned save, reads it back, integrity check OK, idempotent on rerun. 2026-12-23, Linux VM
 
 ## B. Deterministic rules core (`me-core`)
 
-- [ ] B1 IDs, newtypes (PlayerId, CharacterId, OrgId, MoneyCents, BasisPoints, Tick, UtcMs)
-- [ ] B2 Money math: add, sub, checked mul by bps, rounding rule documented and tested
-- [ ] B3 Seeded RNG streams keyed by (seed, tick, domain, entity)
-- [ ] B4 Checksummed canonical serialization and state hash (BLAKE3)
-- [ ] B5 Character: 9 attributes, caps, background presets, attribute point spend
-- [ ] B6 XP curve, levels, skill points
-- [ ] B7 11 criminal ranks, thresholds and full permission matrix
-- [ ] B8 Crime resolution: chance formula, modifiers, success, failure consequences, cooldowns, discoveries, group/crew contribution
-- [ ] B9 Business rules: tiers, staff roles, capacity, revenue interval, upkeep, wages, understaffing, status changes
-- [ ] B10 Property rules: ownership, lease, upgrades, upkeep, capacity, valuation
+- [ ] B1 IDs, newtypes (PlayerId, CharacterId, OrgId, MoneyCents, BasisPoints, Tick, UtcMs) — done: MoneyCents, BasisPoints, Tick, UtcMs, AccountId; Player/Character/Org id newtypes are still open
+- [x] B2 Money math: add, sub, checked mul by bps, rounding rule documented and tested. 2026-12-23, Linux VM (`money::tests`)
+- [x] B3 Seeded RNG streams keyed by (seed, tick, domain, entity). 2026-12-23, Linux VM (`rng::tests`, ChaCha8 + BLAKE3 key)
+- [x] B4 Checksummed canonical serialization and state hash (BLAKE3). 2026-12-23, Linux VM (`canonical::tests`, `pack_hash_changes_when_content_changes`)
+- [x] B5 Character: 9 attributes, caps, background presets, attribute point spend. 2026-12-23, Linux VM (`character::tests`)
+- [x] B6 XP curve, levels, skill points. 2026-12-23, Linux VM (`character::tests`, levels 1..=100)
+- [x] B7 11 criminal ranks, thresholds and full permission matrix. 2026-12-23, Linux VM (`ranks::tests`)
+- [ ] B8 Crime resolution: chance formula, modifiers, success, failure consequences, cooldowns, discoveries, group/crew contribution — done: tier rank gates, chance formula, seeded roll, reward range, input validation (`crime::tests`); open: failure consequences, cooldowns, discoveries, crew contribution
+- [x] B9 Business rules: tiers, staff roles, capacity, revenue interval, upkeep, wages, understaffing, status changes. 2026-12-23, Linux VM (`business::tests`; staff roles are a single staff count for now)
+- [x] B10 Property rules: ownership, lease, upgrades, upkeep, capacity, valuation. 2026-12-23, Linux VM (`property::tests`; upgrade tiers are content-defined, valuation keeps 70% of upgrades)
 - [ ] B11 Vehicle and equipment rules: condition, slots, role bonuses, upkeep
 - [ ] B12 Organization rules: ranks, permission checks, treasury limits, succession, invitations
-- [ ] B13 War rules: declaration, battle resolution, roles, losses, victory conditions, treaties, ceasefires
+- [ ] B13 War rules: declaration, battle resolution, roles, losses, victory conditions, treaties, ceasefires — done: battle resolution, role/intel/district bonuses, loss bounds, tie rule (`combat::tests`); open: declaration, victory conditions, treaties
 - [ ] B14 Politics rules: influence, elections, support, policies, favours, corruption risk
 - [ ] B15 Police rules: wanted levels, evidence, case progress, arrest risk, jail, seizure, recovery
-- [ ] B16 Ledger posting builder with balance assertions
+- [x] B16 Ledger posting builder with balance assertions. 2026-12-23, Linux VM (`ledger::tests`: balanced, idempotent, credit limits, atomic failure, zero-sum)
 - [ ] B17 Achievement trigger evaluation
-- [ ] B18 Time rules: tick, day/week/season boundaries, cooldown expiry, offline cap, rollback guard
-- [ ] B19 Unit tests for every rule area above pass
+- [ ] B18 Time rules: tick, day/week/season boundaries, cooldown expiry, offline cap, rollback guard — done: 60 s ticks, `TICKS_PER_DAY`, 8 h offline cap, rollback freeze (`time::tests`); open: cooldown expiry and week/season helpers
+- [ ] B19 Unit tests for every rule area above pass (only the areas marked done above are covered yet)
 
 ## C. Content system (`me-content`)
 
-- [ ] C1 Typed schemas for cities, districts, crimes, businesses, properties, items, vehicles, skills, ranks, achievements, events, org rank templates, AI org templates
-- [ ] C2 Loader with clear error paths and line/file references
-- [ ] C3 Validator: unique IDs, reference integrity, ranges, reachability, no unused required fields
-- [ ] C4 Content version and content hash
-- [ ] C5 Invalid-case tests for the validator
-- [ ] C6 Content count test enforces every GDD target
+- [x] C1 Typed schemas for cities, districts, crimes, businesses, properties, items, vehicles, skills, ranks, achievements, events, org rank templates, AI org templates. 2026-12-23, Linux VM (`me-content::kinds`, unknown fields rejected)
+- [ ] C2 Loader with clear error paths and line/file references — done: JSON parse with `path: message` issues (`ContentPack::parse`, `validate_pack`); open: content file loader with file/line references (Phase 6)
+- [x] C3 Validator: unique IDs, reference integrity, ranges, reachability, no unused required fields. 2026-12-23, Linux VM (`validate::validate_pack`; category coverage in `targets::category_gaps`; per-item reachability stays in C7 for Phase 6)
+- [x] C4 Content version and content hash. 2026-12-23, Linux VM (`ContentManifest::validate`, `ContentPack::hash`)
+- [x] C5 Invalid-case tests for the validator. 2026-12-23, Linux VM (`tests/validator.rs`, 24 tests)
+- [x] C6 Content count test enforces every GDD target. 2026-12-23, Linux VM (`tests/targets.rs`, 9 tests; seed pack fails targets as expected, full planned counts pass)
 - [ ] C7 Reachability test: every content item is referenced by engine tests
 - [ ] C8 Content migration map for ID changes
 

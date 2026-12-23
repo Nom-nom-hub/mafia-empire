@@ -1,18 +1,34 @@
 //! Data-driven content for MAFIA EMPIRE.
 //!
-//! Phase 0 defines the manifest format, its validation rules and its hash.
-//! Full content kinds (crimes, businesses, properties, ...) arrive in Phase 1
-//! and Phase 6.
+//! A content pack is validated data: a manifest, typed definitions for every
+//! kind (`kinds`), a validator that reports every problem with a path
+//! (`validate`), and the count targets from the GDD (`targets`). The seed pack
+//! in `fixture` is small on purpose; the full catalogue arrives in Phase 6.
+
+use std::fmt;
 
 use me_core::{CanonicalError, ContentHash, hash_canonical};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod fixture;
+pub mod kinds;
+pub mod targets;
+pub mod validate;
+
+pub use fixture::{SEED_CONTENT_VERSION, seed_pack};
+pub use kinds::*;
+pub use targets::{
+    BRIEF_TARGETS, BriefTarget, CATEGORY_TARGETS, TargetMiss, category_gaps, check_brief,
+    check_targets, meets_brief_targets,
+};
+pub use validate::{is_valid_id, validate_pack};
+
 /// The only content format version this build understands.
 pub const CONTENT_FORMAT_VERSION: u32 = 1;
 /// Rules version shipped with this build. Bumped when rules change outcomes.
 pub const RULES_VERSION: u32 = 1;
-/// Version string used by the Phase 0 proof save. No real content pack exists yet.
+/// Version string used by the Phase 0 proof save. No full content pack exists yet.
 pub const BOOTSTRAP_CONTENT_VERSION: &str = "0.0.1";
 
 /// Top-level manifest of a content pack.
@@ -30,7 +46,7 @@ pub struct ContentManifest {
 }
 
 /// Definition counts. Every target in the GDD is checked against these.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ContentCounts {
     pub cities: u32,
@@ -43,6 +59,92 @@ pub struct ContentCounts {
     pub skills: u32,
     pub achievements: u32,
     pub events: u32,
+}
+
+impl ContentCounts {
+    /// Count every definition list of a pack.
+    pub fn of(pack: &ContentPack) -> Self {
+        let count = |len: usize| u32::try_from(len).unwrap_or(u32::MAX);
+        Self {
+            cities: count(pack.cities.len()),
+            districts: count(pack.districts.len()),
+            crimes: count(pack.crimes.len()),
+            businesses: count(pack.businesses.len()),
+            properties: count(pack.properties.len()),
+            items: count(pack.items.len()),
+            vehicles: count(pack.vehicles.len()),
+            skills: count(pack.skills.len()),
+            achievements: count(pack.achievements.len()),
+            events: count(pack.events.len()),
+        }
+    }
+
+    /// The counts as `(name, value)` pairs, in a fixed order.
+    pub fn as_pairs(&self) -> [(&'static str, u32); 10] {
+        [
+            ("cities", self.cities),
+            ("districts", self.districts),
+            ("crimes", self.crimes),
+            ("businesses", self.businesses),
+            ("properties", self.properties),
+            ("items", self.items),
+            ("vehicles", self.vehicles),
+            ("skills", self.skills),
+            ("achievements", self.achievements),
+            ("events", self.events),
+        ]
+    }
+
+    /// Counts that meet every brief target at its planned value.
+    pub fn planned_full() -> Self {
+        let mut counts = Self::default();
+        for target in BRIEF_TARGETS {
+            counts.set(target.name, target.planned);
+        }
+        counts
+    }
+
+    /// Set one count by field name. Unknown names are ignored.
+    pub fn set(&mut self, name: &str, value: u32) {
+        match name {
+            "cities" => self.cities = value,
+            "districts" => self.districts = value,
+            "crimes" => self.crimes = value,
+            "businesses" => self.businesses = value,
+            "properties" => self.properties = value,
+            "items" => self.items = value,
+            "vehicles" => self.vehicles = value,
+            "skills" => self.skills = value,
+            "achievements" => self.achievements = value,
+            "events" => self.events = value,
+            _ => {}
+        }
+    }
+}
+
+/// One validation problem: where it is and what is wrong.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentIssue {
+    /// Path to the field, for example `crimes[2].reward_xp`.
+    pub path: String,
+    /// What is wrong.
+    pub message: String,
+}
+
+impl ContentIssue {
+    /// Build an issue.
+    pub fn new(path: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for ContentIssue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.path, self.message)
+    }
 }
 
 #[derive(Debug, Error)]
@@ -59,6 +161,17 @@ pub enum ContentError {
     EmptyCount { name: &'static str },
     #[error("cannot hash content: {0}")]
     Hash(#[from] CanonicalError),
+    #[error("content pack is invalid: {}", format_issues(.0))]
+    Invalid(Vec<ContentIssue>),
+}
+
+fn format_issues(issues: &[ContentIssue]) -> String {
+    let shown: Vec<String> = issues.iter().take(3).map(ToString::to_string).collect();
+    if issues.len() > 3 {
+        format!("{}; and {} more", shown.join("; "), issues.len() - 3)
+    } else {
+        shown.join("; ")
+    }
 }
 
 impl ContentManifest {
@@ -83,20 +196,7 @@ impl ContentManifest {
         if self.rules_version == 0 {
             return Err(ContentError::BadRulesVersion);
         }
-        let counts = &self.counts;
-        let named = [
-            ("cities", counts.cities),
-            ("districts", counts.districts),
-            ("crimes", counts.crimes),
-            ("businesses", counts.businesses),
-            ("properties", counts.properties),
-            ("items", counts.items),
-            ("vehicles", counts.vehicles),
-            ("skills", counts.skills),
-            ("achievements", counts.achievements),
-            ("events", counts.events),
-        ];
-        for (name, value) in named {
+        for (name, value) in self.counts.as_pairs() {
             if value == 0 {
                 return Err(ContentError::EmptyCount { name });
             }

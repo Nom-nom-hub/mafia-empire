@@ -7,39 +7,62 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
-## Current status: Phase 0 — repository scaffold and verified toolchain
+## Current status: Phase 1 — deterministic rules core and content schema
 
-Stage 1 delivered the documents. The reference image ("Neon Mafia Empire
-Command Center.png") was then received and applied to the design tokens and the
-shell. Phase 0 is built and verified on the Linux cloud workspace:
+Phase 0 delivered the documents, the six-crate workspace, the SQLite storage
+proof, the Tauri 2 shell and the React front end (commit `8050077`).
 
-- Six-crate Rust workspace (`me-core`, `me-content`, `me-sim`, `me-store`,
-  `me-net`, `me-app`) with the `me-simctl` dev binary in `me-app`.
-- `me-store`: SQLite via `rusqlite`, migration runner and `0001_init.sql`,
-  versioned save envelope with a BLAKE3 checksum, integrity check.
-- `me-app` + `me-simctl prove`: opens `<dir>/worlds/proof.db`, applies the
-  migration, writes a versioned save, reads it back and checks integrity.
-- Tauri 2 shell in `src-tauri/` (outside the root workspace) with the commands
-  `app_version`, `app_health`, `sqlite_proof`; a React + TypeScript + Tailwind
-  front end in `src/` whose first screen is the System check page.
+Phase 1 adds the pure rules core and the content system, with no UI work:
+
+- `me-core` (pure, no I/O, no clock, no threads, no floats; enforced by the
+  source guard test):
+  - `ranks`: 11 criminal ranks, XP thresholds and the permission matrix.
+  - `character`: 9 attributes, 5 backgrounds, attribute point spend, XP curve
+    and levels (1..=100), skill and attribute points.
+  - `crime`: crime tiers 1..=5 with rank gates, integer success-chance formula
+    clamped to 5%..95%, seeded roll, bounded reward roll.
+  - `rng`: ChaCha8 streams keyed by BLAKE3 of (world seed, tick, domain,
+    entity id).
+  - `business`: tier multipliers, staffing, demand, upkeep, wages, net income
+    (can be negative), understaffed/raided/closed/for-sale status.
+  - `property`: 9 classes, daily upkeep, valuation, ownership (personal,
+    organization, lease, city), transfer/lease/seize rules.
+  - `territory`: influence gain cut by security, contest shift by force
+    ratio, controller rule (50% and a strict lead), district output.
+  - `combat`: battle scores with role, intelligence and district bonuses,
+    seeded swings, tie goes to the defender, bounded loss shares.
+  - `ledger`: double-entry ledger over integer cents, idempotency keys,
+    credit limits, atomic failure, zero-sum balances.
+  - `time`: `WorldClock` with 60-second ticks, 8-hour offline cap, dropped
+    time reported and never credited later, clock rollback freeze.
+- `me-content`: typed, field-checked schemas for cities, districts, crimes,
+  businesses, properties, items, vehicles, skills, achievements, events,
+  organization rank templates and AI organization templates; a validator that
+  reports every issue with its field path; brief count targets and category
+  coverage checks; a small seed pack (`fixture::seed_pack`) for tests. The
+  full catalogue is Phase 6.
+- `.github/workflows/windows.yml`: one `windows-latest` job (Rust 1.100.1 MSVC,
+  Node 24, fmt, clippy, tests, front-end checks, Tauri bundle, installer and
+  portable exe artifacts, cargo and npm caches). It has not run yet.
 
 | Check | Result on 2026-12-23 (Linux cloud workspace) |
 | --- | --- |
 | `cargo fmt --all --check` | Pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass |
-| `cargo test --workspace` | Pass: 53 tests |
+| `cargo test --workspace` | Pass: 167 tests (me-core 97, me-content 40, me-store 12, me-net 9, me-sim 5, me-app 4) |
 | `me-simctl prove` | Pass: SQLite migrated, save round-trip and integrity OK |
-| `npm run typecheck` (tsc strict) | Pass |
+| `npm run typecheck` (tsc strict) | Pass (front end unchanged in Phase 1) |
 | `npm run lint` (ESLint 10 + typescript-eslint + react-hooks) | Pass |
 | `npm run test` (Vitest) | Pass: 10 tests |
 | `npm run build` (Vite production) | Pass |
-| Tauri shell `cargo check` (Linux) | Fails: `glib-2.0` / WebKitGTK dev libraries are not installed in this VM |
-| Tauri window, Windows installer, desktop E2E | Not run: needs a Windows 10/11 machine |
+| Windows CI run, Windows installer, Tauri window | Not run yet: the workflow waits for the first push to `main` |
 
-Game features do not exist yet. The checklist in
-[docs/IMPLEMENTATION_CHECKLIST.md](docs/IMPLEMENTATION_CHECKLIST.md) shows what is
-done. The next stage is Phase 1 in [docs/ROADMAP.md](docs/ROADMAP.md): the
-deterministic rules core.
+Phase 1 still has open items from the roadmap before Phase 2: politics,
+police heat, organization ranks/treasury rules, war rules beyond the combat
+core, achievement triggers, cooldown and day/week helpers, and the
+`me-simctl run-script` replay hash. The checklist in
+[docs/IMPLEMENTATION_CHECKLIST.md](docs/IMPLEMENTATION_CHECKLIST.md) shows what
+is done and what is open.
 
 ## Commands
 
@@ -103,8 +126,9 @@ npm run package:win
 └─ crates/                        (Phase 0) Rust workspace crates
 ```
 
-Directories under `src/`, `src-tauri/` and `crates/` do not exist yet. Phase 0
-creates them with a verified build.
+`crates/me-core` holds the pure rules core and `crates/me-content` the content
+schemas, validator and seed pack. The full content catalogue lives in
+`me-content` from Phase 6.
 
 ## Read these first
 
