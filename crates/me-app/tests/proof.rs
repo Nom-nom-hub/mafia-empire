@@ -17,7 +17,7 @@ fn proof_opens_sqlite_migrates_and_reads_back_a_save() {
     assert!(probe.integrity_ok);
     assert_eq!(probe.save_count, 1);
     assert!(Path::new(&probe.db_path).exists());
-    assert!(probe.db_path.ends_with("worlds/proof.db"));
+    assert!(Path::new(&probe.db_path).ends_with(Path::new("worlds").join("proof.db")));
 }
 
 #[test]
