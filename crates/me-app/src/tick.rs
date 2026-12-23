@@ -159,6 +159,11 @@ pub fn advance_with_conn(
     info.skipped_ticks = caught.skipped_ticks;
     info.advanced_ticks = caught.credited_ticks;
 
+    // A finished run is frozen: no more ticks move it.
+    if save.run_end.is_some() {
+        return Ok(info);
+    }
+
     // A rollback or a zero-tick update leaves the save untouched, so its
     // canonical hash stays identical between calls.
     if !caught.rollback && caught.credited_ticks > 0 {
@@ -272,6 +277,10 @@ fn apply_tick(conn: &Connection, save: &mut WorldSave, tick: u64) -> Result<Tick
         crate::rivals::run_rival_day(conn, save, tick)?;
         // District heat cools, investigations advance and due raids hit.
         crate::police::run_police_day(conn, save, tick)?;
+        // End conditions, hold streaks, clean days and milestones for the day.
+        let served_jail_day =
+            save.character.jail_until_tick > 0 && save.character.jail_until_tick >= tick;
+        crate::run::run_end_day(conn, save, tick, served_jail_day)?;
     }
 
     // 4. World events end at their end tick.

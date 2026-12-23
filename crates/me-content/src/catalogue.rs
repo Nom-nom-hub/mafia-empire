@@ -2641,11 +2641,11 @@ pub const LAWYER_RETAINER_DAYS: u64 = 5;
 /// Days before another lawyer retainer can be paid.
 pub const LAWYER_COOLDOWN_DAYS: u64 = 5;
 /// Base cost of a lawyer retainer in cents.
-pub const LAWYER_RETAINER_BASE_CENTS: i64 = 200_000;
+pub const LAWYER_RETAINER_BASE_CENTS: i64 = 80_000;
 /// Extra lawyer retainer cost per criminal rank step.
-pub const LAWYER_RETAINER_RANK_CENTS: i64 = 40_000;
+pub const LAWYER_RETAINER_RANK_CENTS: i64 = 20_000;
 /// Extra lawyer retainer cost per notoriety point.
-pub const LAWYER_RETAINER_NOTORIETY_CENTS: i64 = 8_000;
+pub const LAWYER_RETAINER_NOTORIETY_CENTS: i64 = 3_000;
 /// Days before another bribe can be paid.
 pub const BRIBE_COOLDOWN_DAYS: u64 = 5;
 /// Bribe cost per district heat point.
@@ -2659,13 +2659,13 @@ pub const BRIBE_STAGE_BASE_CENTS: [i64; 3] = [150_000, 300_000, 500_000];
 /// Lowest criminal rank index that can bribe each stage's official.
 pub const BRIBE_STAGE_MIN_RANK_INDEX: [u8; 3] = [1, 2, 3];
 /// Base cost of a jail lawyer motion.
-pub const JAIL_LAWYER_BASE_CENTS: i64 = 120_000;
+pub const JAIL_LAWYER_BASE_CENTS: i64 = 60_000;
 /// Extra jail lawyer cost per remaining jail day.
-pub const JAIL_LAWYER_DAY_CENTS: i64 = 50_000;
+pub const JAIL_LAWYER_DAY_CENTS: i64 = 25_000;
 /// Extra jail lawyer cost per criminal rank step.
-pub const JAIL_LAWYER_RANK_CENTS: i64 = 20_000;
+pub const JAIL_LAWYER_RANK_CENTS: i64 = 10_000;
 /// Extra jail lawyer cost per notoriety point.
-pub const JAIL_LAWYER_NOTORIETY_CENTS: i64 = 5_000;
+pub const JAIL_LAWYER_NOTORIETY_CENTS: i64 = 2_000;
 /// Days before another jail lawyer motion.
 pub const JAIL_LAWYER_COOLDOWN_DAYS: u64 = 1;
 /// Base cost of a fixer for early release.
@@ -2696,3 +2696,114 @@ pub const NOTORIETY_WAR_TAKEN_GAIN: u32 = 6;
 pub const NOTORIETY_DISTRICT_LOST_GAIN: u32 = 5;
 /// Highest notoriety value used for prices and gates.
 pub const NOTORIETY_MAX: u32 = 100;
+
+// ---------------------------------------------------------------------------
+// Phase 14 run lifecycle
+// ---------------------------------------------------------------------------
+
+/// City control share (basis points) for Boss of the City (player) and the
+/// rival loss race.
+pub const CITY_CONTROL_WIN_BPS: i32 = 7_000;
+/// Consecutive days at or above the Boss share needed for Boss of the City or
+/// a rival victory.
+pub const HOLD_DAYS_TO_WIN: u64 = 10;
+/// Higher stretch goal: hold 90% of city district control for 20 days.
+pub const STRETCH_CONTROL_BPS: i32 = 9_000;
+/// Consecutive days at or above the stretch share needed for City Sovereign.
+pub const STRETCH_HOLD_DAYS: u64 = 20;
+/// A rival at or above this share is shown as a near-finish threat.
+pub const RIVAL_WARNING_BPS: i32 = 6_500;
+/// Consecutive days with no businesses, no districts and low cash before collapse.
+pub const COLLAPSE_DAYS: u64 = 10;
+/// Cash below this amount counts toward collapse, in cents ($1,000.00).
+pub const COLLAPSE_CASH_CENTS: i64 = 100_000;
+/// Jail days served inside one run before the run is lost.
+pub const JAIL_LOSS_DAYS: u64 = 30;
+/// Extra jail days a federal task force raid adds before lawyer softening.
+pub const FEDERAL_RAID_JAIL_BONUS_DAYS: u64 = 4;
+/// Extra shutdown days a federal task force raid adds to a business.
+pub const FEDERAL_SHUTDOWN_BONUS_DAYS: u64 = 2;
+
+/// One campaign milestone definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MilestoneDef {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub detail: &'static str,
+    pub reward_cents: i64,
+    pub reward_reputation: i32,
+}
+
+/// Ordered campaign milestones from first business to city control.
+pub const MILESTONE_DEFS: &[MilestoneDef] = &[
+    MilestoneDef {
+        id: "first_business",
+        title: "Open your first business",
+        detail: "Own at least one operating business.",
+        reward_cents: 0,
+        reward_reputation: 1,
+    },
+    MilestoneDef {
+        id: "first_district",
+        title: "Control your first district",
+        detail: "Hold at least one district with your crew.",
+        reward_cents: 0,
+        reward_reputation: 1,
+    },
+    MilestoneDef {
+        id: "first_million",
+        title: "Bank your first $1,000,000",
+        detail: "Hold $1,000,000.00 in cash at once.",
+        reward_cents: 2_500_000,
+        reward_reputation: 5,
+    },
+    MilestoneDef {
+        id: "war_take",
+        title: "Win a war and take a district",
+        detail: "Take a district from a rival while at war.",
+        reward_cents: 0,
+        reward_reputation: 4,
+    },
+    MilestoneDef {
+        id: "clean_30",
+        title: "Reach 30 days clean",
+        detail: "Spend 30 days in a row without an arrest or jail time.",
+        reward_cents: 200_000,
+        reward_reputation: 2,
+    },
+    MilestoneDef {
+        id: "survive_crackdown",
+        title: "Survive a crackdown",
+        detail: "Survive a police raid without being arrested.",
+        reward_cents: 300_000,
+        reward_reputation: 2,
+    },
+    MilestoneDef {
+        id: "truce",
+        title: "Sign a truce",
+        detail: "Have a rival accept your truce offer.",
+        reward_cents: 0,
+        reward_reputation: 2,
+    },
+    MilestoneDef {
+        id: "control_40",
+        title: "Reach 40% city control",
+        detail: "Hold 40% of city district control.",
+        reward_cents: 500_000,
+        reward_reputation: 5,
+    },
+    MilestoneDef {
+        id: "boss_city",
+        title: "Boss of the City",
+        detail: "Hold 70% of city district control for 10 days in a row. Play continues.",
+        reward_cents: 10_000_000,
+        reward_reputation: 25,
+    },
+    MilestoneDef {
+        id: "city_sovereign",
+        title: "City Sovereign (stretch goal)",
+        detail: "Hold 90% of city district control for 20 days in a row.",
+        reward_cents: 25_000_000,
+        reward_reputation: 50,
+    },
+];

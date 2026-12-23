@@ -12,8 +12,16 @@ import {
   Users,
   Crosshair,
   Zap,
+  CheckCircle2,
+  Circle,
+  ListChecks,
+  Swords,
+  Target,
+  TriangleAlert,
+  X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import type { DashboardView, LoadInfo } from "../../lib/ipc";
@@ -201,9 +209,356 @@ function LeftColumn({ view, onNotice }: DashboardProps) {
               View Tracks
             </button>
           </div>
+
         </div>
       </section>
+
+      <section className="panel shrink-0 p-3.5" aria-label="Legacy record">
+            <div className="flex items-center justify-between gap-2">
+            <span className="label-caps text-gold">Legacy</span>
+            {view.run.bestLegacy ? (
+              <span className="truncate text-[10.5px] text-ink-3" title="Best finished run">
+                Best {view.run.bestLegacy.rank} · {view.run.bestLegacy.score.toLocaleString("en-US")} pts
+              </span>
+            ) : (
+              <span className="text-[10.5px] text-ink-3">No finished runs yet</span>
+            )}
+          </div>
+          {view.run.bestLegacy ? (
+            <div className="mt-1.5 rounded-[5px] border border-gold-line bg-[rgba(210,165,72,0.07)] px-2.5 py-1.5">
+              <div className="flex items-center gap-2 text-[11.5px]">
+                <Crown size={12} className="shrink-0 text-gold" aria-hidden />
+                <span className="truncate font-semibold text-ink">
+                  {view.run.bestLegacy.resultLabel} · {view.run.bestLegacy.rank}
+                </span>
+                <span className="tabular ml-auto shrink-0 font-bold text-gold-bright">
+                  {view.run.bestLegacy.score.toLocaleString("en-US")}
+                </span>
+              </div>
+              <div className="mt-0.5 truncate text-[10.5px] text-ink-3">
+                Seed {view.run.bestLegacy.seed} · {view.run.bestLegacy.days} days ·{" "}
+                {view.run.bestLegacy.dateLabel}
+              </div>
+            </div>
+          ) : null}
+          {view.run.legacyRuns.length > 0 ? (
+            <ul className="mt-1.5 max-h-[112px] space-y-1 overflow-y-auto pr-0.5">
+              {view.run.legacyRuns.slice(0, 5).map((run) => (
+                <li
+                  key={`${run.seed}-${run.endedDay}-${run.score}`}
+                  className="flex items-center gap-2 rounded-[4px] border border-line-subtle bg-inset/60 px-2 py-1 text-[10.5px]"
+                >
+                  <span
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                      run.result === "victory" ? "bg-gold" : "bg-crimson-bright"
+                    }`}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 truncate text-ink-2">
+                    Seed {run.seed} · {run.resultLabel} · {run.days}d · {run.rank}
+                  </span>
+                  <span className="tabular shrink-0 font-semibold text-ink">
+                    {run.score.toLocaleString("en-US")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+      </section>
     </aside>
+  );
+}
+
+
+/* ------------------------------------------------------- campaign / run */
+
+function MilestoneList({ view }: { view: DashboardView }) {
+  return (
+    <ul className="mt-2 space-y-1.5">
+      {view.run.milestones.map((milestone) => (
+        <li
+          key={milestone.id}
+          className={`flex items-start gap-2.5 rounded-[5px] border px-2.5 py-2 ${
+            milestone.completed
+              ? "border-gold-line bg-[rgba(210,165,72,0.07)]"
+              : "border-line-subtle bg-inset/50"
+          }`}
+        >
+          {milestone.completed ? (
+            <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-gold" aria-hidden />
+          ) : (
+            <Circle size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden />
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-[12px] font-semibold text-ink">
+                {milestone.order}. {milestone.title}
+              </span>
+              <span className="text-[10.5px] text-ink-3">{milestone.rewardLabel}</span>
+              {milestone.completed && milestone.completedDay ? (
+                <span className="ml-auto text-[10.5px] font-semibold text-gold-bright">
+                  Done day {milestone.completedDay}
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-0.5 text-[11px] leading-[15px] text-ink-2">{milestone.detail}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CampaignPanel({ view }: { view: DashboardView }) {
+  const { run } = view;
+  const [showAll, setShowAll] = useState(false);
+  const collapseWarning = run.collapseActive || run.collapseLine.startsWith("Collapse check:");
+  const targetPct = Math.min(100, Math.max(0, (run.cityControl / Math.max(1, run.cityTargetBps)) * 100));
+  const holdPct = Math.min(100, (run.holdDays / Math.max(1, run.holdDaysNeeded)) * 100);
+  const stretchPct = Math.min(100, Math.max(0, (run.stretchControl / Math.max(1, run.stretchTargetBps)) * 100));
+  const stretchHoldPct = Math.min(100, (run.stretchHoldDays / Math.max(1, run.stretchHoldDaysNeeded)) * 100);
+
+  return (
+    <section className="panel shrink-0 p-3.5" aria-label="City Campaign">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="flex items-center gap-2 text-[15px] font-bold text-gold">
+          <Target size={16} strokeWidth={2} aria-hidden />
+          City Campaign
+        </h2>
+        <span className="pill pill-neutral ml-auto">{run.resultLabel}</span>
+      </div>
+
+      <div className="mt-2.5 grid gap-2.5 lg:grid-cols-2">
+        {/* Left: victory progress and next milestones */}
+        <div className="min-w-0">
+          <div className="rounded-[6px] border border-gold-line bg-[rgba(210,165,72,0.07)] p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <span className="text-[12px] font-semibold text-gold-bright">Boss of the City</span>
+              <span className="tabular text-[12.5px] font-bold text-ink">{run.progressLine}</span>
+            </div>
+            <div
+              className="progress mt-2 h-[6px]"
+              role="progressbar"
+              aria-label="City control toward 70 percent"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(targetPct)}
+            >
+              <span style={{ width: `${targetPct}%` }} />
+            </div>
+            <div className="mt-1.5 flex items-center gap-2 text-[11px] text-ink-2">
+              <span>
+                {run.bossCityDone
+                  ? "Earned. Rivals are coming back for their districts; the run continues."
+                  : run.holdDaysLeft > 0
+                    ? `Hold ${run.cityTargetDisplay} for ${run.holdDaysLeft} more ${run.holdDaysLeft === 1 ? "day" : "days"} to earn it. Play continues.`
+                    : `Hold ${run.cityTargetDisplay} for ${run.holdDaysNeeded} days to earn it. Play continues.`}
+              </span>
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                <span className="tabular font-semibold text-ink">
+                  {run.holdDays}/{run.holdDaysNeeded} days
+                </span>
+                <span className="h-[5px] w-[44px] overflow-hidden rounded-full bg-[rgba(210,165,72,0.18)]" aria-hidden>
+                  <span className="block h-full rounded-full bg-gold" style={{ width: `${holdPct}%` }} />
+                </span>
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-gold-line/60 pt-2">
+              <span className="text-[11.5px] font-semibold text-gold">
+                Stretch · City Sovereign{run.stretchDone ? " (earned)" : ""}
+              </span>
+              <span className="tabular text-[11.5px] font-semibold text-ink">{run.stretchProgressLine}</span>
+            </div>
+            <div
+              className="progress mt-1.5 h-[5px]"
+              role="progressbar"
+              aria-label="City control toward 90 percent"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(stretchPct)}
+            >
+              <span style={{ width: `${stretchPct}%` }} />
+            </div>
+            <div className="mt-1.5 flex items-center gap-2 text-[11px] text-ink-2">
+              <span>
+                {run.stretchDone
+                  ? "City Sovereign earned. The run continues."
+                  : run.stretchDaysLeft > 0
+                    ? `Hold ${run.stretchTargetDisplay} for ${run.stretchDaysLeft} more ${run.stretchDaysLeft === 1 ? "day" : "days"}.`
+                    : "Hold 90.0% for 20 days to earn it."}
+              </span>
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                <span className="tabular font-semibold text-ink">
+                  {run.stretchHoldDays}/{run.stretchHoldDaysNeeded} days
+                </span>
+                <span className="h-[5px] w-[44px] overflow-hidden rounded-full bg-[rgba(210,165,72,0.18)]" aria-hidden>
+                  <span className="block h-full rounded-full bg-gold" style={{ width: `${stretchHoldPct}%` }} />
+                </span>
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-2.5 rounded-[6px] border border-line bg-inset/40 p-2.5">
+            <div className="flex items-center gap-2">
+              <ListChecks size={14} className="text-gold" aria-hidden />
+              <span className="text-[12px] font-semibold text-ink">Campaign milestones</span>
+              <span className="text-[10.5px] text-ink-3">
+                {run.milestones.filter((m) => m.completed).length}/{run.milestones.length} done
+              </span>
+              <button type="button" className="link-gold ml-auto" onClick={() => setShowAll(true)}>
+                Full list →
+              </button>
+            </div>
+            {run.nextMilestones.length > 0 ? (
+              <ol className="mt-1.5 space-y-1.5">
+                {run.nextMilestones.map((milestone) => (
+                  <li
+                    key={milestone.id}
+                    className="rounded-[5px] border border-line bg-[rgba(8,8,10,0.45)] px-2.5 py-1.5"
+                  >
+                    <div className="flex items-baseline gap-2">
+                      <span className="min-w-0 text-[11.5px] font-semibold leading-[15px] text-ink">
+                        {milestone.order}. {milestone.title}
+                      </span>
+                      <span className="ml-auto shrink-0 text-[10px] text-gold">{milestone.rewardLabel}</span>
+                    </div>
+                    <p className="mt-0.5 text-[10.5px] leading-[14px] text-ink-2">{milestone.detail}</p>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="mt-1.5 text-[11.5px] text-gold-bright">
+                Every campaign milestone is complete.
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Right: rival race and losing-condition warnings */}
+        <div className="min-w-0">
+          <div
+            className={`rounded-[6px] border p-2.5 ${
+              run.rivalNearFinish
+                ? "border-crimson/60 bg-[rgba(178,34,52,0.14)]"
+                : "border-line bg-inset/50"
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Swords
+                size={14}
+                className={run.rivalNearFinish ? "text-crimson-text" : "text-ink-2"}
+                aria-hidden
+              />
+              <span className="text-[12px] font-semibold text-ink">Rival race</span>
+              {run.rivalNearFinish ? (
+                <span className="pill pill-crimson ml-auto">Rival near finish</span>
+              ) : null}
+            </div>
+            <p
+              className={`mt-1 text-[12px] leading-[17px] ${
+                run.rivalNearFinish ? "font-semibold text-crimson-text" : "text-ink-2"
+              }`}
+            >
+              {run.rivalRaceLine}
+            </p>
+            <ul className="mt-1.5 space-y-1">
+              {run.rivals.slice(0, 3).map((rival) => (
+                <li
+                  key={rival.rivalId}
+                  className={`flex items-center gap-2 rounded-[4px] border px-2 py-1 text-[11px] ${
+                    rival.close
+                      ? "border-crimson/50 bg-[rgba(178,34,52,0.10)]"
+                      : "border-line-subtle bg-inset/40"
+                  }`}
+                >
+                  <span className="min-w-0 flex-1 truncate font-semibold text-ink">{rival.rivalName}</span>
+                  <span
+                    className={`tabular shrink-0 font-semibold ${
+                      rival.close ? "text-crimson-text" : "text-ink-2"
+                    }`}
+                  >
+                    {rival.shareDisplay}
+                  </span>
+                  <span className="tabular shrink-0 text-ink-3">
+                    {rival.holdDays > 0 ? `hold ${rival.holdDays}/${run.holdDaysNeeded}` : "no hold"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="mt-2.5 grid gap-1.5">
+            <p
+              className={`flex items-start gap-2 rounded-[5px] border px-2.5 py-1.5 text-[11.5px] leading-[16px] ${
+                run.collapseActive
+                  ? "border-crimson/60 bg-[rgba(178,34,52,0.14)] font-semibold text-crimson-text"
+                  : collapseWarning
+                    ? "border-gold-line bg-[rgba(210,165,72,0.07)] text-gold-bright"
+                    : "border-line-subtle bg-inset/40 text-ink-2"
+              }`}
+            >
+              <TriangleAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
+              <span>{run.collapseLine}</span>
+            </p>
+            <p
+              className={`flex items-start gap-2 rounded-[5px] border px-2.5 py-1.5 text-[11.5px] leading-[16px] ${
+                run.jailDaysServed > 0
+                  ? "border-crimson/60 bg-[rgba(178,34,52,0.14)] font-semibold text-crimson-text"
+                  : "border-line-subtle bg-inset/40 text-ink-2"
+              }`}
+            >
+              <TriangleAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
+              <span>
+                {run.jailDaysServed > 0
+                  ? `Jail loss: ${run.jailDaysServed}/${run.jailDaysNeeded} days served in this run. Reach ${run.jailDaysNeeded} and the run ends.`
+                  : `Jail loss: ${run.jailDaysServed}/${run.jailDaysNeeded} days served. Clean days: ${run.cleanDays}.`}
+              </span>
+            </p>
+            <p
+              className={`flex items-start gap-2 rounded-[5px] border px-2.5 py-1.5 text-[11.5px] leading-[16px] ${
+                run.federalTaskForce
+                  ? "border-crimson/60 bg-[rgba(178,34,52,0.14)] text-ink"
+                  : "border-line-subtle bg-inset/40 text-ink-2"
+              }`}
+            >
+              <Shield size={13} className="mt-0.5 shrink-0" aria-hidden />
+              <span>{run.federalTaskForceLine}</span>
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {showAll ? (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[rgba(4,4,6,0.78)] p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="All campaign milestones"
+        >
+          <div className="panel max-h-[86vh] w-full max-w-[620px] overflow-y-auto border-gold-line p-4">
+            <div className="flex items-center gap-2">
+              <ListChecks size={17} className="text-gold" aria-hidden />
+              <h3 className="text-[16px] font-bold text-gold">Campaign milestones</h3>
+              <span className="text-[11px] text-ink-3">
+                {run.milestones.filter((m) => m.completed).length}/{run.milestones.length} done
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary ml-auto h-[26px] w-[28px] px-0"
+                aria-label="Close milestone list"
+                onClick={() => setShowAll(false)}
+              >
+                <X size={14} strokeWidth={2} aria-hidden />
+              </button>
+            </div>
+            <p className="mt-1 text-[11.5px] leading-[16px] text-ink-2">
+              Every milestone checks real state and pays once. Rewards land in your wallet or reputation.
+            </p>
+            <MilestoneList view={view} />
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -279,6 +634,8 @@ function CenterColumn({ view, load, onNotice }: DashboardProps) {
         </div>
       </section>
 
+      <CampaignPanel view={view} />
+
       {/* Territory control */}
       <section className="panel shrink-0 p-3.5" aria-label="Territory Control">
         <div className="flex items-center gap-3">
@@ -292,6 +649,18 @@ function CenterColumn({ view, load, onNotice }: DashboardProps) {
           </span>
         </div>
         <p className="mt-1 text-[12px] leading-[17px] text-ink-2">{territory.summary}</p>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[5px] border border-gold-line bg-[rgba(210,165,72,0.07)] px-2.5 py-1.5">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold text-gold">
+            <Trophy size={12} strokeWidth={2} aria-hidden />
+            Boss of the City
+          </span>
+          <span className="tabular text-[12px] font-bold text-ink">{view.run.progressLine}</span>
+          <span className="ml-auto text-[11px] text-ink-2">
+            {view.run.rivalNearFinish
+              ? `${view.run.rivalLeaderName} is closing in`
+              : `Closest rival: ${view.run.rivalLeaderName} ${view.run.rivalLeaderDisplay}`}
+          </span>
+        </div>
         <div
           className="progress mt-2.5 h-[7px]"
           role="progressbar"

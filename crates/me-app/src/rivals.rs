@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use me_content::catalogue::{
-    GUARD_MAX_PER_DISTRICT, GUARD_OFFICER_NAMES, GUARD_TIER_DEFENSE_BONUS,
+    CITY_CONTROL_WIN_BPS, GUARD_MAX_PER_DISTRICT, GUARD_OFFICER_NAMES, GUARD_TIER_DEFENSE_BONUS,
     GUARD_TIER_HIRE_COST_CENTS, GUARD_TIER_LABELS, GUARD_TIER_MAX, GUARD_TIER_WAGE_CENTS_PER_DAY,
     GUARD_WAGE_CENTS_PER_DAY, RIVAL_CREW_HELPER_WEIGHT, RIVAL_CREW_INTIMIDATION_WEIGHT,
     RIVAL_CREW_MEMBER_WEIGHT, RIVAL_CREW_MUSCLE_BASE, RIVAL_CREW_STRENGTH_DIVISOR,
@@ -2547,6 +2547,15 @@ fn best_candidate(
     let treasury = treasury_for(save, ai);
     let own_ids = owned_district_ids(save, &ai.id);
     let rebuilding = own_ids.is_empty();
+    // Until Boss of the City is earned, rivals stop flipping player districts
+    // by claim while the player holds 70%, so the ten-day hold is reachable.
+    // Once the milestone is done, rivals come back for their districts and
+    // claim normally; a pressed rival can always contest the player.
+    let total_districts = save.districts.len().max(1);
+    let boss_done = crate::run::boss_city_done(save);
+    let player_at_win_share = i64::try_from(player_districts).unwrap_or(0)
+        * i64::from(CONTROL_FULL_BPS)
+        >= i64::try_from(total_districts).unwrap_or(1) * i64::from(CITY_CONTROL_WIN_BPS);
     let mut best: Option<Candidate> = None;
     for (district_index, district) in save.districts.iter().enumerate() {
         let Some(def) = pack
@@ -2568,6 +2577,9 @@ fn best_candidate(
             continue;
         }
         if player_owned && player_districts <= 1 {
+            continue;
+        }
+        if player_owned && player_at_win_share && !pressed && !boss_done {
             continue;
         }
         if !rebuilding && treasury < def.claim_cost_cents {

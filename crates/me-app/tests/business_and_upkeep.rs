@@ -745,7 +745,7 @@ fn payload_v8_upgrades_v2_to_v7_saves_and_keeps_their_legacy_hash() {
         .expect("load")
         .expect("world")
         .save;
-    assert_eq!(reference_save.payload_version, 11);
+    assert_eq!(reference_save.payload_version, 12);
     assert_eq!(
         reference_save.business_staff.get("biz-corner-bar"),
         Some(&4)
@@ -763,6 +763,7 @@ fn payload_v8_upgrades_v2_to_v7_saves_and_keeps_their_legacy_hash() {
         (8, ",\"guardPosts\":"),
         (9, ",\"guardOfficers\":"),
         (10, ",\"districtHeat\":"),
+        (11, ",\"runEnd\":"),
     ];
     for (version, marker) in markers {
         let mut legacy = reference_save.clone();
@@ -802,7 +803,7 @@ fn payload_v8_upgrades_v2_to_v7_saves_and_keeps_their_legacy_hash() {
         let loaded = load_world(dir.path())
             .unwrap_or_else(|error| panic!("v{version} should load: {error}"))
             .expect("world exists");
-        assert_eq!(loaded.save.payload_version, 11, "v{version} upgraded");
+        assert_eq!(loaded.save.payload_version, 12, "v{version} upgraded");
         assert_eq!(
             loaded.save.business_staff.get("biz-corner-bar"),
             Some(&4),

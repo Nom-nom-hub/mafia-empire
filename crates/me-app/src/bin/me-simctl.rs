@@ -4,7 +4,7 @@
 //!   me-simctl version
 //!   me-simctl prove [--data-dir <dir>]
 //!   me-simctl run-script [--seed N] [--days N] [--script <file>]
-//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute | bribe-official | lay-low | hire-lawyer | jail-lawyer | pay-fixer | order-crew | serve-jail-day> --data-dir <dir> [--request <json>]
+//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute | bribe-official | lay-low | hire-lawyer | jail-lawyer | pay-fixer | order-crew | serve-jail-day | new-game | acknowledge-celebration> --data-dir <dir> [--request <json>]
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -192,6 +192,26 @@ fn run_ipc(args: &mut impl Iterator<Item = String>) -> ExitCode {
     };
     let result = match command.as_str() {
         "dashboard" => json_of(me_app::get_dashboard(&dir)),
+        "acknowledge-celebration" => {
+            let text = request.unwrap_or_else(|| "{}".to_owned());
+            match serde_json::from_str::<me_app::CelebrationRequest>(&text) {
+                Ok(body) => json_of(me_app::acknowledge_celebration(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "new-game" => {
+            let text = request.unwrap_or_else(|| "{}".to_owned());
+            match serde_json::from_str::<me_app::NewGameRequest>(&text) {
+                Ok(body) => json_of(me_app::new_game(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         "create-world" => {
             let Some(text) = request else {
                 eprintln!("create-world needs --request with a JSON body");

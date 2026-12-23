@@ -12,6 +12,7 @@ pub mod police;
 pub mod proof;
 pub mod properties;
 pub mod rivals;
+pub mod run;
 pub mod territory;
 pub mod tick;
 pub mod wording;
@@ -54,6 +55,11 @@ pub use rivals::{
     OfferTruceNotice, OfferTruceRequest, OfferTruceResult, PressRivalNotice, PressRivalRequest,
     PressRivalResult, attack_district, declare_war, demand_tribute, dismiss_guard, guard_district,
     hire_guard, offer_truce, press_rival,
+};
+pub use run::{
+    CelebrationRequest, CelebrationView, EndView, KeyNumberView, LegacyRunSave, LegacyRunView,
+    MilestoneSave, MilestoneView, NewGameRequest, RivalRaceEntryView, RunEndSave, RunView,
+    ScorePartView, acknowledge_celebration, new_game,
 };
 pub use territory::{
     ClaimDistrictNotice, ClaimDistrictRequest, ClaimDistrictResult, DistrictBusinessView,
