@@ -225,6 +225,7 @@ export function RespectDialog({
   view: DashboardView;
   onClose: () => void;
 }) {
+  const navigate = useNavigate();
   const panel = view.respectPanel;
   return (
     <DialogFrame
@@ -272,6 +273,20 @@ export function RespectDialog({
           ))}
         </tbody>
       </table>
+      <div className="mt-3 flex justify-end">
+        <button
+          type="button"
+          className="btn btn-gold h-[30px] px-3 text-[11.5px] font-bold"
+          title="Open the Wars screen"
+          onClick={() => {
+            onClose();
+            navigate("/wars");
+          }}
+        >
+          Go to Wars
+          <ArrowRight size={13} strokeWidth={2} aria-hidden />
+        </button>
+      </div>
     </DialogFrame>
   );
 }
@@ -283,6 +298,7 @@ export function LoyaltyDialog({
   view: DashboardView;
   onClose: () => void;
 }) {
+  const navigate = useNavigate();
   const panel = view.loyaltyPanel;
   return (
     <DialogFrame
@@ -326,6 +342,20 @@ export function LoyaltyDialog({
           No helpers or crew members yet. Hire a helper on the Crew screen to build your crew.
         </p>
       )}
+      <div className="mt-3 flex justify-end">
+        <button
+          type="button"
+          className="btn btn-gold h-[30px] px-3 text-[11.5px] font-bold"
+          title="Open the Crew screen"
+          onClick={() => {
+            onClose();
+            navigate("/crew");
+          }}
+        >
+          Go to Crew
+          <ArrowRight size={13} strokeWidth={2} aria-hidden />
+        </button>
+      </div>
     </DialogFrame>
   );
 }

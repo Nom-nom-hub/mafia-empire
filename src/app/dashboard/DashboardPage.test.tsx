@@ -206,17 +206,39 @@ describe("DashboardPage", () => {
     expect(await screen.findByText(heading)).toBeInTheDocument();
   });
 
-  it("opens the respect and loyalty dialogs from the resource plus buttons", async () => {
+  it("opens the respect dialog and sends its War screen action to /wars", async () => {
     mocked.dashboard.mockResolvedValue(readyState());
-    renderPage();
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/wars" element={<div>Wars screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
 
     fireEvent.click(await screen.findByRole("button", { name: "Respect actions" }));
     const respect = await screen.findByRole("dialog", { name: "How to earn respect" });
     expect(within(respect).getByText("Standing against the five rivals")).toBeInTheDocument();
-    fireEvent.click(within(respect).getByRole("button", { name: "Close How to earn respect" }));
+    fireEvent.click(within(respect).getByRole("button", { name: "Go to Wars" }));
+    expect(await screen.findByText("Wars screen")).toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Loyalty actions" }));
-    expect(await screen.findByRole("dialog", { name: "Crew loyalty" })).toBeInTheDocument();
+  it("opens the loyalty dialog and sends its Crew screen action to /crew", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/crew" element={<div>Crew screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Loyalty actions" }));
+    const loyalty = await screen.findByRole("dialog", { name: "Crew loyalty" });
+    fireEvent.click(within(loyalty).getByRole("button", { name: "Go to Crew" }));
+    expect(await screen.findByText("Crew screen")).toBeInTheDocument();
   });
 
   it("opens Campaign Tracks, Events, Help and System from the More menu", async () => {
