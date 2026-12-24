@@ -86,9 +86,9 @@ export function RivalsPanel({
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
                     <RivalCrest color={rival.crestColor} size={15} />
-                    <span className="truncate text-[11.5px] font-semibold text-ink" title={rival.name}>
+                    <span className="min-w-0 break-words text-[11.5px] font-semibold text-ink">
                       {rival.name}
                     </span>
                   </div>

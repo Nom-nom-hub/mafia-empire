@@ -8,6 +8,9 @@ import { ResourceStrip } from "./ResourceStrip";
 
 type Phase = "loading" | "ready" | "error";
 
+/** How often the live event list refreshes against the engine. */
+const REFRESH_MS = 5000;
+
 /** All active world events with their live timers and scope. */
 export function EventsPage() {
   const navigate = useNavigate();
@@ -44,6 +47,48 @@ export function EventsPage() {
       cancelled = true;
     };
   }, [attempt]);
+
+  // Event timers come from the engine at query time. Refresh every 5 seconds,
+  // and again the moment the next active event reaches zero, so the page never
+  // shows a stale timer or a locally guessed end state.
+  useEffect(() => {
+    if (phase !== "ready" || !view) {
+      return;
+    }
+    let cancelled = false;
+    const refresh = () => {
+      dashboard()
+        .then((next) => {
+          if (cancelled) {
+            return;
+          }
+          if (next.kind !== "ready") {
+            setView(null);
+            setNeedsWorld(true);
+            return;
+          }
+          setView(next.dashboard);
+          setError(null);
+        })
+        .catch(() => {
+          // Keep the last good view; the next refresh tries again.
+        });
+    };
+    const timer = window.setInterval(refresh, REFRESH_MS);
+    const remainingMs = view.events
+      .filter((event) => event.active)
+      .map((event) => Math.max(0, event.endsInSeconds) * 1000);
+    const nextExpiryMs = remainingMs.length > 0 ? Math.min(...remainingMs) : null;
+    const expiryTimer =
+      nextExpiryMs === null ? undefined : window.setTimeout(refresh, nextExpiryMs);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      if (expiryTimer !== undefined) {
+        window.clearTimeout(expiryTimer);
+      }
+    };
+  }, [phase, view]);
 
   const retry = useCallback(() => {
     setView(null);

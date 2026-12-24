@@ -42,6 +42,11 @@ describe("BusinessesPage", () => {
     const barCard = screen.getByRole("region", { name: "Business: Corner Bar" });
     expect(within(barCard).getByRole("heading", { name: "Corner Bar" })).toBeInTheDocument();
     expect(within(barCard).getByText("4 of 10 staff")).toBeInTheDocument();
+    expect(
+      within(barCard).getByText(
+        "Fully staffed for full output: 4 of 10 staff, with 4 needed. Daily income posts at the day boundary. You can hire up to 10 staff for role effects.",
+      ),
+    ).toBeInTheDocument();
     expect(within(barCard).getByText("Front of House")).toBeInTheDocument();
     expect(within(barCard).getByText("This role is full (4 of 4).")).toBeInTheDocument();
     expect(within(barCard).getByRole("button", { name: "Hire Front of House" })).toBeDisabled();

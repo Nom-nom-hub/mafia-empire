@@ -139,11 +139,11 @@ function DistrictTile({
       <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[16px] text-ink-2">{district.description}</p>
 
       <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px]">
-        <span className="flex min-w-0 items-center gap-1.5 font-semibold text-ink">
+        <span className="flex min-w-0 flex-1 items-start gap-1.5 font-semibold text-ink">
           {rival ? (
             <RivalCrest color={district.controllerCrestColor ?? controllingRival?.crestColor ?? "#b22234"} size={11} />
           ) : null}
-          <span className="truncate">{district.controllerName}</span>
+          <span className="min-w-0 break-words">{district.controllerName}</span>
         </span>
         <span className="tabular shrink-0 font-bold text-gold">{controlPct}%</span>
       </div>
@@ -431,7 +431,6 @@ export function TerritoryPage() {
   const playerDistricts = districts.filter((district) => district.controlledByPlayer);
   const unclaimed = districts.filter((district) => district.controllerName === "Unclaimed").length;
   const rivalDistricts = districts.length - playerDistricts.length - unclaimed;
-  const totalShare = districts.reduce((sum, district) => sum + district.cityShareBps, 0);
   const territoryActivity = view.activity.filter((entry) => entry.kind === "territory");
 
   return (
@@ -477,9 +476,9 @@ export function TerritoryPage() {
                 <StatTile label="Unclaimed" value={String(unclaimed)} />
                 <StatTile
                   label="City share"
-                  value={`${(totalShare / 100).toFixed(1)}%`}
+                  value={territory.shareDisplay}
                   valueClass="text-cash"
-                  hint="District shares add up to 100%"
+                  hint="Share of city district control held by your crew"
                 />
               </div>
             </section>

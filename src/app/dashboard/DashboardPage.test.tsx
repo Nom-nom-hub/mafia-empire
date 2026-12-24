@@ -212,6 +212,27 @@ describe("DashboardPage", () => {
     expect(await screen.findByText("Events screen")).toBeInTheDocument();
   });
 
+  it("closes the More menu on Escape and returns focus to the More button", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    renderPage();
+
+    const more = await screen.findByRole("button", { name: "More" });
+    fireEvent.click(more);
+    const menu = await screen.findByRole("menu", { name: "More screens" });
+    const firstItem = within(menu).getAllByRole("menuitem")[0]!;
+    firstItem.focus();
+    fireEvent.keyDown(firstItem, { key: "Escape" });
+
+    expect(screen.queryByRole("menu", { name: "More screens" })).not.toBeInTheDocument();
+    expect(more).toHaveFocus();
+
+    fireEvent.click(more);
+    expect(await screen.findByRole("menu", { name: "More screens" })).toBeInTheDocument();
+    fireEvent.keyDown(more, { key: "Escape" });
+    expect(screen.queryByRole("menu", { name: "More screens" })).not.toBeInTheDocument();
+    expect(more).toHaveFocus();
+  });
+
   it("wires Start a Job, Manage Business, the Crimes tab and business rows to their screens", async () => {
     mocked.dashboard.mockResolvedValue(readyState());
     render(
@@ -498,6 +519,7 @@ describe("DashboardPage", () => {
     renderPage();
 
     const dialog = await screen.findByRole("dialog", { name: card.eyebrow });
+    expect(dialog.querySelector('img[src="/assets/city-hero.jpg"]')).not.toBeNull();
     expect(within(dialog).getByText("The city answers to you")).toBeInTheDocument();
     expect(within(dialog).getByText("Milestone earned")).toBeInTheDocument();
     expect(within(dialog).getByText(card.rewardLabel)).toBeInTheDocument();

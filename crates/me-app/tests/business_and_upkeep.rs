@@ -325,6 +325,12 @@ fn buy_business_staff_and_upgrade_post_through_ledger_and_pay_daily_income() {
     assert_eq!(bar.income_per_day_display, "$808.80/day");
     assert_eq!(bar.payroll_display, "$72.00/day wages");
     assert_eq!(bar.status_label, "Active");
+    assert!(
+        bar.status_detail
+            .starts_with("Fully staffed for full output: 4 of 10 staff, with 4 needed"),
+        "unexpected status detail: {}",
+        bar.status_detail
+    );
 
     // Hire one Front of House: $25 signing fee (5 x $5 wage) leaves the wallet.
     let staffed = staff_business(

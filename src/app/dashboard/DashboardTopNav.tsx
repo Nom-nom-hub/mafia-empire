@@ -17,7 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import type { DashboardView } from "../../lib/ipc";
@@ -90,6 +90,7 @@ export function DashboardTopNav({ view, activeTab }: DashboardTopNavProps) {
   const navigate = useNavigate();
   const [bellOpen, setBellOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreButtonRef = useRef<HTMLButtonElement | null>(null);
   const unread = view.notifications.unread;
   const portrait = `/assets/portrait-${view.character.portraitId}.jpg`;
   const moreActive = activeTab === "more";
@@ -113,8 +114,19 @@ export function DashboardTopNav({ view, activeTab }: DashboardTopNavProps) {
           const active = id === activeTab || (id === "more" && moreActive);
           const isMore = id === "more";
           return (
-            <div key={id} className="relative flex">
+            <div
+              key={id}
+              className="relative flex"
+              onKeyDown={(event) => {
+                if (isMore && moreOpen && event.key === "Escape") {
+                  event.stopPropagation();
+                  setMoreOpen(false);
+                  moreButtonRef.current?.focus();
+                }
+              }}
+            >
               <button
+                ref={isMore ? moreButtonRef : undefined}
                 type="button"
                 aria-current={active && !isMore ? "page" : undefined}
                 aria-expanded={isMore ? moreOpen : undefined}

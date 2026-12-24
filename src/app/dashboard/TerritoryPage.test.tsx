@@ -109,6 +109,10 @@ describe("TerritoryPage city map", () => {
 
     expect(await screen.findByRole("heading", { name: "City Map" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Territory" })).toHaveAttribute("aria-current", "page");
+    const overview = screen.getByRole("region", { name: "City map overview" });
+    expect(within(overview).getByText("Vesper Bay · 25.0% share")).toBeInTheDocument();
+    expect(within(overview).getByText("City share").parentElement).toHaveTextContent("25.0%");
+    expect(within(overview).queryByText("100.0%")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "How Territory Works" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Legend" })).toBeInTheDocument();
     expect(screen.getByText("Your crew controls the district")).toBeInTheDocument();
@@ -146,6 +150,9 @@ describe("TerritoryPage city map", () => {
     expect(within(rivals).getByRole("listitem", { name: "Rival: Vesper Dockers" })).toBeInTheDocument();
     expect(within(rivals).getByRole("listitem", { name: "Rival: Crimson Court" })).toBeInTheDocument();
     expect(within(rivals).getByRole("listitem", { name: "Rival: Greenbelt Ring" })).toBeInTheDocument();
+    for (const name of ["Vesper Dockers", "Crimson Court", "Greenbelt Ring"]) {
+      expect(within(rivals).getByText(name)).not.toHaveClass("truncate");
+    }
     expect(within(rivals).getAllByText("Cautious").length).toBeGreaterThan(0);
     expect(within(rivals).getByText("Aggressive")).toBeInTheDocument();
     expect(within(rivals).getByRole("button", { name: "Open Wars" })).toBeInTheDocument();

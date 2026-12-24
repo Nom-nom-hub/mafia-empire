@@ -1,0 +1,945 @@
+From 22dfdc4d86db2f98685a04397f25a023adbd0c2a Mon Sep 17 00:00:00 2001
+From: Teck <ftwenty903@gmail.com>
+Date: Thu, 24 Dec 2026 00:06:38 +0000
+Subject: [PATCH] Fix PR 5 review findings and shipped UI polish
+
+---
+ LICENSE                                    |  33 +++++
+ README.md                                  |   2 +
+ crates/me-app/src/businesses.rs            |   2 +-
+ crates/me-app/tests/business_and_upkeep.rs |   6 +
+ src/app/SystemPage.test.tsx                |  30 ++++-
+ src/app/SystemPage.tsx                     | 145 +++++++++++++++------
+ src/app/dashboard/BusinessesPage.test.tsx  |   5 +
+ src/app/dashboard/Dashboard.tsx            |   7 +-
+ src/app/dashboard/DashboardPage.test.tsx   |  22 ++++
+ src/app/dashboard/DashboardTopNav.tsx      |  16 ++-
+ src/app/dashboard/EventsPage.tsx           |  45 +++++++
+ src/app/dashboard/HelpPage.tsx             |   4 +-
+ src/app/dashboard/MilestoneCard.tsx        |  14 +-
+ src/app/dashboard/MoreScreens.test.tsx     |  79 ++++++++++-
+ src/app/dashboard/ProgressionPage.tsx      |  14 +-
+ src/app/dashboard/RivalsPanel.tsx          |   4 +-
+ src/app/dashboard/TerritoryPage.test.tsx   |   7 +
+ src/app/dashboard/TerritoryPage.tsx        |   9 +-
+ src/app/dashboard/testFixtures.ts          |   6 +-
+ src/lib/format.ts                          |   8 ++
+ src/styles/index.css                       |   7 +
+ 21 files changed, 398 insertions(+), 67 deletions(-)
+ create mode 100644 LICENSE
+
+diff --git a/LICENSE b/LICENSE
+new file mode 100644
+index 0000000..f4d6430
+--- /dev/null
++++ b/LICENSE
+@@ -0,0 +1,33 @@
++MAFIA EMPIRE NONCOMMERCIAL LICENSE 1.0.0
++
++Copyright (c) 2026 Teck
++
++You may use Mafia Empire for any noncommercial purpose. "Noncommercial" means
++not primarily intended for or directed toward commercial advantage or private
++monetary compensation.
++
++You may:
++- Read, run, copy, edit, build and share the game.
++- Share modified versions of the game under the same terms.
++
++You may not, without written permission from the copyright holder:
++- Sell the game or a modified copy of it.
++- Bundle the game or a modified copy in a paid product.
++- Put ads, donations, payments or other monetization in the game or a modified copy.
++- Use the game or a modified copy for any commercial purpose.
++
++Conditions:
++- Every copy or modified version must include this license and the copyright
++  notice above.
++- If you violate these terms, your right to use the game ends.
++
++No warranty:
++THE GAME IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
++INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
++PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER
++BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN
++CONNECTION WITH THE GAME OR THE USE OF THE GAME.
++
++This license is based on the PolyForm Noncommercial License 1.0.0 and uses
++simpler wording. It grants no rights to the names, logos or trademarks of the
++game or its author.
+diff --git a/README.md b/README.md
+index 272b991..3a98b71 100644
+--- a/README.md
++++ b/README.md
+@@ -7,6 +7,8 @@ warfare, politics, police and a player marketplace.
+ 
+ Owner: Teck.
+ 
++License: free to play, free to edit, free to share, no commercial use. See [LICENSE](LICENSE).
++
+ ## Download: Mafia Empire 1.0.0 (first Windows release)
+ 
+ Windows 10/11 x64. The builds are unsigned; on first run, click SmartScreen **More info**, then **Run anyway**.
+diff --git a/crates/me-app/src/businesses.rs b/crates/me-app/src/businesses.rs
+index dca469d..c7f20a8 100644
+--- a/crates/me-app/src/businesses.rs
++++ b/crates/me-app/src/businesses.rs
+@@ -721,7 +721,7 @@ pub(crate) fn owned_lists(
+                 .to_owned()
+         } else if staff < max_staff {
+             format!(
+-                "Fully staffed. Daily income posts at the day boundary. You can hire up to {max_staff} staff for role effects."
++                "Fully staffed for full output: {staff} of {max_staff} staff, with {required_staff} needed. Daily income posts at the day boundary. You can hire up to {max_staff} staff for role effects."
+             )
+         } else {
+             "Fully staffed at max staff. Daily income posts at the day boundary.".to_owned()
+diff --git a/crates/me-app/tests/business_and_upkeep.rs b/crates/me-app/tests/business_and_upkeep.rs
+index cd0da7b..02a256b 100644
+--- a/crates/me-app/tests/business_and_upkeep.rs
++++ b/crates/me-app/tests/business_and_upkeep.rs
+@@ -325,6 +325,12 @@ fn buy_business_staff_and_upgrade_post_through_ledger_and_pay_daily_income() {
+     assert_eq!(bar.income_per_day_display, "$808.80/day");
+     assert_eq!(bar.payroll_display, "$72.00/day wages");
+     assert_eq!(bar.status_label, "Active");
++    assert!(
++        bar.status_detail
++            .starts_with("Fully staffed for full output: 4 of 10 staff, with 4 needed"),
++        "unexpected status detail: {}",
++        bar.status_detail
++    );
+ 
+     // Hire one Front of House: $25 signing fee (5 x $5 wage) leaves the wallet.
+     let staffed = staff_business(
+diff --git a/src/app/SystemPage.test.tsx b/src/app/SystemPage.test.tsx
+index 7fb08df..a122657 100644
+--- a/src/app/SystemPage.test.tsx
++++ b/src/app/SystemPage.test.tsx
+@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
+ 
+ import * as ipc from "../lib/ipc";
+ import { App } from "./App";
+-import { readyState } from "./dashboard/testFixtures";
++import { creationOptions, readyState } from "./dashboard/testFixtures";
+ 
+ vi.mock("../lib/ipc", () => ({
+   dashboard: vi.fn(),
+@@ -79,6 +79,34 @@ describe("SystemPage", () => {
+     const alert = await screen.findByRole("alert");
+     expect(alert).toHaveTextContent(/Desktop shell not detected/);
+     expect(screen.getAllByText("Not connected").length).toBeGreaterThan(0);
++    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+     expect(mocked.sqliteProof).not.toHaveBeenCalled();
+   });
++
++  it("keeps proof and diagnostics visible when the dashboard fails and shows the real dashboard error", async () => {
++    connected();
++    mocked.dashboard.mockRejectedValue(
++      new Error("We could not open your world. The main save is damaged, and no good backup was found."),
++    );
++    render(<App />);
++
++    expect(await screen.findByText("Live world data did not load")).toBeInTheDocument();
++    expect(screen.getAllByText(/The main save is damaged/).length).toBeGreaterThan(0);
++    expect(await screen.findByText("/data/worlds/proof.db")).toBeInTheDocument();
++    expect(screen.getByText("Verified")).toBeInTheDocument();
++    expect(screen.getByText("System & Storage")).toBeInTheDocument();
++    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
++  });
++
++  it("does not redirect away when no world exists and keeps diagnostics on the page", async () => {
++    connected();
++    mocked.dashboard.mockResolvedValue({ kind: "needsWorld", creation: creationOptions() });
++    render(<App />);
++
++    expect(await screen.findByText("No world exists yet")).toBeInTheDocument();
++    expect(await screen.findByText("/data/worlds/proof.db")).toBeInTheDocument();
++    expect(screen.getByText("System & Storage")).toBeInTheDocument();
++    expect(screen.getByRole("button", { name: "Go to Empire" })).toBeInTheDocument();
++    expect(window.location.hash).toBe("#/system");
++  });
+ });
+diff --git a/src/app/SystemPage.tsx b/src/app/SystemPage.tsx
+index 80343de..9c01978 100644
+--- a/src/app/SystemPage.tsx
++++ b/src/app/SystemPage.tsx
+@@ -1,6 +1,6 @@
+ import { CheckCircle2, CircleAlert, Database, Palette, RefreshCw, Type } from "lucide-react";
+ import { useCallback, useEffect, useState } from "react";
+-import { Navigate } from "react-router-dom";
++import { useNavigate } from "react-router-dom";
+ 
+ import {
+   appHealth,
+@@ -73,19 +73,23 @@ function ProofRow({ label, value }: { label: string; value: string }) {
+ }
+ 
+ export function SystemPage() {
++  const navigate = useNavigate();
+   const [runtime] = useState<boolean>(() => isTauriRuntime());
+   const [attempt, setAttempt] = useState(0);
+   const [phase, setPhase] = useState<LoadPhase>(() => (isTauriRuntime() ? "loading" : "error"));
+   const [info, setInfo] = useState<AppInfo | null>(null);
+   const [health, setHealth] = useState<string | null>(null);
+   const [proof, setProof] = useState<SqliteProbe | null>(null);
++  const [proofError, setProofError] = useState<string | null>(() =>
++    isTauriRuntime() ? null : NOT_CONNECTED_MESSAGE,
++  );
+   const [view, setView] = useState<DashboardView | null>(null);
+   const [viewPhase, setViewPhase] = useState<LoadPhase>("loading");
+   const [needsWorld, setNeedsWorld] = useState(false);
+-  const [error, setError] = useState<string | null>(() =>
+-    isTauriRuntime() ? null : NOT_CONNECTED_MESSAGE,
+-  );
++  const [dashboardError, setDashboardError] = useState<string | null>(null);
+ 
++  // Dashboard data is separate from the proof: a dashboard failure never hides
++  // the storage proof and never replaces the dashboard error message.
+   useEffect(() => {
+     let cancelled = false;
+     dashboard()
+@@ -94,16 +98,22 @@ export function SystemPage() {
+           return;
+         }
+         if (state.kind !== "ready") {
++          setView(null);
+           setNeedsWorld(true);
++          setDashboardError(null);
+           setViewPhase("ready");
+           return;
+         }
+         setView(state.dashboard);
++        setNeedsWorld(false);
++        setDashboardError(null);
+         setViewPhase("ready");
+       })
+       .catch((cause: unknown) => {
+         if (!cancelled) {
+-          setError(cause instanceof Error ? cause.message : String(cause));
++          setView(null);
++          setNeedsWorld(false);
++          setDashboardError(cause instanceof Error ? cause.message : String(cause));
+           setViewPhase("error");
+         }
+       });
+@@ -127,7 +137,7 @@ export function SystemPage() {
+         setInfo(nextInfo);
+         setHealth(nextHealth);
+         setProof(nextProof);
+-        setError(null);
++        setProofError(null);
+         setPhase("ready");
+       })
+       .catch((cause: unknown) => {
+@@ -137,7 +147,7 @@ export function SystemPage() {
+         setInfo(null);
+         setHealth(null);
+         setProof(null);
+-        setError(cause instanceof Error ? cause.message : String(cause));
++        setProofError(cause instanceof Error ? cause.message : String(cause));
+         setPhase("error");
+       });
+     return () => {
+@@ -149,47 +159,19 @@ export function SystemPage() {
+     setInfo(null);
+     setHealth(null);
+     setProof(null);
+-    setError(isTauriRuntime() ? null : NOT_CONNECTED_MESSAGE);
++    setProofError(isTauriRuntime() ? null : NOT_CONNECTED_MESSAGE);
+     setPhase(isTauriRuntime() ? "loading" : "error");
+     setView(null);
+     setViewPhase("loading");
+     setNeedsWorld(false);
++    setDashboardError(null);
+     setAttempt((count) => count + 1);
+   }, []);
+ 
+   const verified = phase === "ready" && proof?.saveRoundtripOk === true && proof.integrityOk === true;
++  const framed = view !== null;
+ 
+-  if (needsWorld) {
+-    return <Navigate to="/" replace />;
+-  }
+-
+-  if (viewPhase === "loading") {
+-    return (
+-      <div className="flex min-h-screen items-center justify-center bg-void text-[13px] text-ink-2">
+-        <RefreshCw size={16} className="mr-2 animate-spin" aria-hidden />
+-        Reading system status…
+-      </div>
+-    );
+-  }
+-
+-  if (viewPhase === "error" || !view) {
+-    return (
+-      <div className="flex min-h-screen items-center justify-center bg-void p-6">
+-        <div className="panel max-w-[460px] p-4" role="alert">
+-          <h1 className="text-[16px] font-bold text-gold-bright">System page did not load</h1>
+-          <p className="mt-1.5 text-[12px] leading-[18px] text-ink-2">{error ?? "Unknown error."}</p>
+-          <button type="button" className="btn btn-gold mt-3 h-[32px] px-3 text-[12px] font-bold" onClick={rerun}>
+-            Try again
+-          </button>
+-        </div>
+-      </div>
+-    );
+-  }
+-
+-  return (
+-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-void text-ink">
+-      <DashboardTopNav view={view} activeTab="more" onNotice={() => undefined} />
+-      <ResourceStrip view={view} />
++  const diagnostics = (
+       <main className="mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-2.5 overflow-y-auto px-3 py-3 2xl:max-w-[1320px] 2xl:px-4">
+       <div className="flex flex-col gap-[10px] pb-2">
+         {/* Page header */}
+@@ -204,6 +186,72 @@ export function SystemPage() {
+           </p>
+         </header>
+ 
++        {viewPhase === "loading" ? (
++          <section
++            className="panel flex items-center gap-2.5 px-4 py-3 text-[12.5px] text-ink-2"
++            role="status"
++            aria-live="polite"
++          >
++            <RefreshCw size={15} className="animate-spin text-gold" aria-hidden />
++            Reading live world data…
++          </section>
++        ) : null}
++
++        {viewPhase === "error" ? (
++          <section className="panel border-crimson/50 px-4 py-3.5" role="alert" aria-label="World data error">
++            <div className="flex items-start gap-2.5">
++              <CircleAlert size={17} className="mt-0.5 shrink-0 text-crimson-bright" aria-hidden />
++              <div className="min-w-0">
++                <div className="text-[13px] font-semibold text-ink">Live world data did not load</div>
++                <p className="mt-1 text-[12px] leading-[18px] text-ink-2">
++                  {dashboardError ?? "Unknown error."}
++                </p>
++                <p className="mt-1.5 text-[11.5px] leading-[16px] text-ink-3">
++                  The SQLite proof, runtime details and diagnostics below still run without the live
++                  dashboard.
++                </p>
++                <div className="mt-2 flex flex-wrap gap-2">
++                  <button
++                    type="button"
++                    className="btn btn-secondary h-[30px] px-3 text-[12px]"
++                    onClick={rerun}
++                  >
++                    Try again
++                  </button>
++                  <button
++                    type="button"
++                    className="btn btn-secondary h-[30px] px-3 text-[12px]"
++                    onClick={() => navigate("/")}
++                  >
++                    Back to Empire
++                  </button>
++                </div>
++              </div>
++            </div>
++          </section>
++        ) : null}
++
++        {needsWorld && viewPhase === "ready" ? (
++          <section className="panel px-4 py-3.5" role="status" aria-label="No world yet">
++            <div className="flex flex-wrap items-center gap-3">
++              <div className="min-w-0 flex-1">
++                <div className="text-[13px] font-semibold text-ink">No world exists yet</div>
++                <p className="mt-1 text-[12px] leading-[18px] text-ink-2">
++                  Live dashboard data is not available until you found an empire. The proof and
++                  diagnostics below still work.
++                </p>
++              </div>
++              <button
++                type="button"
++                className="btn btn-gold h-[30px] px-3 text-[12px] font-bold"
++                onClick={() => navigate("/")}
++              >
++                Go to Empire
++              </button>
++            </div>
++          </section>
++        ) : null}
++
+         {/* SQLite proof */}
+         <section className="panel" aria-label="SQLite proof">
+           <div className="flex items-center justify-between gap-3 border-b border-line-subtle px-4 py-3">
+@@ -264,12 +312,12 @@ export function SystemPage() {
+               </div>
+             ) : null}
+ 
+-            {phase === "error" && error ? (
++            {phase === "error" && proofError ? (
+               <div className="flex items-start gap-2.5 py-3" role="alert">
+                 <CircleAlert size={17} className="mt-0.5 shrink-0 text-crimson-bright" aria-hidden />
+                 <div>
+                   <div className="text-[13px] font-semibold text-ink">Proof not run in this view</div>
+-                  <p className="mt-1 max-w-[720px] text-[12px] leading-[18px] text-ink-2">{error}</p>
++                  <p className="mt-1 max-w-[720px] text-[12px] leading-[18px] text-ink-2">{proofError}</p>
+                   <p className="mt-1.5 text-[11.5px] leading-[16px] text-ink-3">
+                     In the browser preview there is no Tauri bridge, so this is expected. The same
+                     proof runs headless with{" "}
+@@ -391,6 +439,19 @@ export function SystemPage() {
+         </div>
+       </div>
+       </main>
+-    </div>
++  );
++
++  if (framed) {
++    return (
++      <div className="flex h-full min-h-0 flex-col overflow-hidden bg-void text-ink">
++        <DashboardTopNav view={view} activeTab="more" onNotice={() => undefined} />
++        <ResourceStrip view={view} />
++        {diagnostics}
++      </div>
++    );
++  }
++
++  return (
++    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-void text-ink">{diagnostics}</div>
+   );
+ }
+diff --git a/src/app/dashboard/BusinessesPage.test.tsx b/src/app/dashboard/BusinessesPage.test.tsx
+index 051b0fd..22e1005 100644
+--- a/src/app/dashboard/BusinessesPage.test.tsx
++++ b/src/app/dashboard/BusinessesPage.test.tsx
+@@ -42,6 +42,11 @@ describe("BusinessesPage", () => {
+     const barCard = screen.getByRole("region", { name: "Business: Corner Bar" });
+     expect(within(barCard).getByRole("heading", { name: "Corner Bar" })).toBeInTheDocument();
+     expect(within(barCard).getByText("4 of 10 staff")).toBeInTheDocument();
++    expect(
++      within(barCard).getByText(
++        "Fully staffed for full output: 4 of 10 staff, with 4 needed. Daily income posts at the day boundary. You can hire up to 10 staff for role effects.",
++      ),
++    ).toBeInTheDocument();
+     expect(within(barCard).getByText("Front of House")).toBeInTheDocument();
+     expect(within(barCard).getByText("This role is full (4 of 4).")).toBeInTheDocument();
+     expect(within(barCard).getByRole("button", { name: "Hire Front of House" })).toBeDisabled();
+diff --git a/src/app/dashboard/Dashboard.tsx b/src/app/dashboard/Dashboard.tsx
+index d909c94..7ef7a22 100644
+--- a/src/app/dashboard/Dashboard.tsx
++++ b/src/app/dashboard/Dashboard.tsx
+@@ -23,6 +23,7 @@ import type { LucideIcon } from "lucide-react";
+ import { useState } from "react";
+ import { useNavigate } from "react-router-dom";
+ 
++import { formatLevelXp } from "../../lib/format";
+ import type { DashboardView, LoadInfo } from "../../lib/ipc";
+ import { accentClass, Glyph, WeatherGlyph } from "./icons";
+ 
+@@ -126,7 +127,9 @@ function LeftColumn({ view }: DashboardProps) {
+           <div className="mt-3.5">
+             <div className="mb-1.5 flex items-center justify-between">
+               <span className="text-[11px] font-semibold text-ink-2">Progression</span>
+-              <span className="tabular text-[11px] text-ink-3">{progression.xpDisplay}</span>
++              <span className="tabular text-[11px] text-ink-3">
++                {formatLevelXp(character.xp, character.xpForNextLevel)}
++              </span>
+             </div>
+             <div
+               className="progress"
+@@ -462,7 +465,7 @@ function CampaignPanel({ view }: { view: DashboardView }) {
+                       : "border-line-subtle bg-inset/40"
+                   }`}
+                 >
+-                  <span className="min-w-0 flex-1 truncate font-semibold text-ink">{rival.rivalName}</span>
++                  <span className="min-w-0 flex-1 break-words font-semibold text-ink">{rival.rivalName}</span>
+                   <span
+                     className={`tabular shrink-0 font-semibold ${
+                       rival.close ? "text-crimson-text" : "text-ink-2"
+diff --git a/src/app/dashboard/DashboardPage.test.tsx b/src/app/dashboard/DashboardPage.test.tsx
+index 7ad105d..9ab2016 100644
+--- a/src/app/dashboard/DashboardPage.test.tsx
++++ b/src/app/dashboard/DashboardPage.test.tsx
+@@ -212,6 +212,27 @@ describe("DashboardPage", () => {
+     expect(await screen.findByText("Events screen")).toBeInTheDocument();
+   });
+ 
++  it("closes the More menu on Escape and returns focus to the More button", async () => {
++    mocked.dashboard.mockResolvedValue(readyState());
++    renderPage();
++
++    const more = await screen.findByRole("button", { name: "More" });
++    fireEvent.click(more);
++    const menu = await screen.findByRole("menu", { name: "More screens" });
++    const firstItem = within(menu).getAllByRole("menuitem")[0]!;
++    firstItem.focus();
++    fireEvent.keyDown(firstItem, { key: "Escape" });
++
++    expect(screen.queryByRole("menu", { name: "More screens" })).not.toBeInTheDocument();
++    expect(more).toHaveFocus();
++
++    fireEvent.click(more);
++    expect(await screen.findByRole("menu", { name: "More screens" })).toBeInTheDocument();
++    fireEvent.keyDown(more, { key: "Escape" });
++    expect(screen.queryByRole("menu", { name: "More screens" })).not.toBeInTheDocument();
++    expect(more).toHaveFocus();
++  });
++
+   it("wires Start a Job, Manage Business, the Crimes tab and business rows to their screens", async () => {
+     mocked.dashboard.mockResolvedValue(readyState());
+     render(
+@@ -498,6 +519,7 @@ describe("DashboardPage", () => {
+     renderPage();
+ 
+     const dialog = await screen.findByRole("dialog", { name: card.eyebrow });
++    expect(dialog.querySelector('img[src="/assets/city-hero.jpg"]')).not.toBeNull();
+     expect(within(dialog).getByText("The city answers to you")).toBeInTheDocument();
+     expect(within(dialog).getByText("Milestone earned")).toBeInTheDocument();
+     expect(within(dialog).getByText(card.rewardLabel)).toBeInTheDocument();
+diff --git a/src/app/dashboard/DashboardTopNav.tsx b/src/app/dashboard/DashboardTopNav.tsx
+index d7829b2..fbf5350 100644
+--- a/src/app/dashboard/DashboardTopNav.tsx
++++ b/src/app/dashboard/DashboardTopNav.tsx
+@@ -17,7 +17,7 @@ import {
+   Zap,
+ } from "lucide-react";
+ import type { LucideIcon } from "lucide-react";
+-import { useState } from "react";
++import { useRef, useState } from "react";
+ import { useNavigate } from "react-router-dom";
+ 
+ import type { DashboardView } from "../../lib/ipc";
+@@ -90,6 +90,7 @@ export function DashboardTopNav({ view, activeTab }: DashboardTopNavProps) {
+   const navigate = useNavigate();
+   const [bellOpen, setBellOpen] = useState(false);
+   const [moreOpen, setMoreOpen] = useState(false);
++  const moreButtonRef = useRef<HTMLButtonElement | null>(null);
+   const unread = view.notifications.unread;
+   const portrait = `/assets/portrait-${view.character.portraitId}.jpg`;
+   const moreActive = activeTab === "more";
+@@ -113,8 +114,19 @@ export function DashboardTopNav({ view, activeTab }: DashboardTopNavProps) {
+           const active = id === activeTab || (id === "more" && moreActive);
+           const isMore = id === "more";
+           return (
+-            <div key={id} className="relative flex">
++            <div
++              key={id}
++              className="relative flex"
++              onKeyDown={(event) => {
++                if (isMore && moreOpen && event.key === "Escape") {
++                  event.stopPropagation();
++                  setMoreOpen(false);
++                  moreButtonRef.current?.focus();
++                }
++              }}
++            >
+               <button
++                ref={isMore ? moreButtonRef : undefined}
+                 type="button"
+                 aria-current={active && !isMore ? "page" : undefined}
+                 aria-expanded={isMore ? moreOpen : undefined}
+diff --git a/src/app/dashboard/EventsPage.tsx b/src/app/dashboard/EventsPage.tsx
+index 8d7f27e..7f4508d 100644
+--- a/src/app/dashboard/EventsPage.tsx
++++ b/src/app/dashboard/EventsPage.tsx
+@@ -8,6 +8,9 @@ import { ResourceStrip } from "./ResourceStrip";
+ 
+ type Phase = "loading" | "ready" | "error";
+ 
++/** How often the live event list refreshes against the engine. */
++const REFRESH_MS = 5000;
++
+ /** All active world events with their live timers and scope. */
+ export function EventsPage() {
+   const navigate = useNavigate();
+@@ -45,6 +48,48 @@ export function EventsPage() {
+     };
+   }, [attempt]);
+ 
++  // Event timers come from the engine at query time. Refresh every 5 seconds,
++  // and again the moment the next active event reaches zero, so the page never
++  // shows a stale timer or a locally guessed end state.
++  useEffect(() => {
++    if (phase !== "ready" || !view) {
++      return;
++    }
++    let cancelled = false;
++    const refresh = () => {
++      dashboard()
++        .then((next) => {
++          if (cancelled) {
++            return;
++          }
++          if (next.kind !== "ready") {
++            setView(null);
++            setNeedsWorld(true);
++            return;
++          }
++          setView(next.dashboard);
++          setError(null);
++        })
++        .catch(() => {
++          // Keep the last good view; the next refresh tries again.
++        });
++    };
++    const timer = window.setInterval(refresh, REFRESH_MS);
++    const remainingMs = view.events
++      .filter((event) => event.active)
++      .map((event) => Math.max(0, event.endsInSeconds) * 1000);
++    const nextExpiryMs = remainingMs.length > 0 ? Math.min(...remainingMs) : null;
++    const expiryTimer =
++      nextExpiryMs === null ? undefined : window.setTimeout(refresh, nextExpiryMs);
++    return () => {
++      cancelled = true;
++      window.clearInterval(timer);
++      if (expiryTimer !== undefined) {
++        window.clearTimeout(expiryTimer);
++      }
++    };
++  }, [phase, view]);
++
+   const retry = useCallback(() => {
+     setView(null);
+     setError(null);
+diff --git a/src/app/dashboard/HelpPage.tsx b/src/app/dashboard/HelpPage.tsx
+index 725fa49..8598f85 100644
+--- a/src/app/dashboard/HelpPage.tsx
++++ b/src/app/dashboard/HelpPage.tsx
+@@ -33,7 +33,7 @@ const CONTROLS: { icon: typeof MousePointer2; title: string; lines: string[] }[]
+     lines: [
+       "The game saves automatically in a local SQLite database after every action and tick. There is no separate save button.",
+       "On Windows, saves live in %APPDATA%\\com.mafiaempire.desktop\\worlds\\solo.db and backups in %APPDATA%\\com.mafiaempire.desktop\\backups\\solo\\.",
+-      "System shows the live database path, save format and integrity check. If the main save is damaged, the newest good backup loads automatically.",
++      "System shows the headless proof database (worlds\\proof.db), its save format and its integrity check. The proof database is separate from the live save. If the main save is damaged, the newest good backup loads automatically.",
+     ],
+   },
+   {
+@@ -187,7 +187,7 @@ export function HelpPage() {
+                 </li>
+               ))}
+             </ul>
+-            <p className="mt-2 text-[11.5px] leading-[16px] text-ink-3">
++            <p className="mt-2 text-[11.5px] leading-[16px] text-ink-2">
+               A lost run freezes the world and shows the end screen with score, rank, legacy and New game. Winning
+               Boss of the City or City Sovereign does not end the run.
+             </p>
+diff --git a/src/app/dashboard/MilestoneCard.tsx b/src/app/dashboard/MilestoneCard.tsx
+index e502268..5080ea8 100644
+--- a/src/app/dashboard/MilestoneCard.tsx
++++ b/src/app/dashboard/MilestoneCard.tsx
+@@ -25,9 +25,19 @@ export function MilestoneCard({ run, busy, error, onContinue }: MilestoneCardPro
+       aria-modal="true"
+       aria-label={card.eyebrow}
+     >
+-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(210,165,72,0.2),rgba(8,8,10,0)_48%),radial-gradient(circle_at_50%_100%,rgba(178,34,52,0.38),rgba(8,8,10,0)_56%)]" />
++      <img
++        src="/assets/city-hero.jpg"
++        alt=""
++        aria-hidden
++        className="pointer-events-none fixed inset-0 h-full w-full object-cover object-center"
++        style={{ filter: "sepia(1) saturate(3.4) hue-rotate(-42deg) brightness(0.95) contrast(1.12)" }}
++      />
++      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_78%_18%,rgba(224,36,58,0.42),rgba(8,8,10,0)_52%),radial-gradient(circle_at_50%_0%,rgba(210,165,72,0.22),rgba(8,8,10,0)_44%),linear-gradient(180deg,rgba(43,14,23,0.3)_0%,rgba(5,5,6,0.7)_50%,rgba(5,5,6,0.96)_100%)]" />
+       <div className="relative mx-auto flex min-h-full w-full max-w-[980px] flex-col justify-center px-5 py-8">
+-        <section className="panel border-gold-line p-5 sm:p-7" aria-label={card.title}>
++        <section
++          className="panel border-gold-line bg-[rgba(10,8,10,0.82)] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-[2px] sm:p-7"
++          aria-label={card.title}
++        >
+           <div className="flex flex-wrap items-center gap-3 border-b border-gold-line pb-4">
+             <span className="flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-full border border-gold-line bg-[rgba(210,165,72,0.16)] text-gold-bright">
+               <Icon size={30} strokeWidth={1.75} aria-hidden />
+diff --git a/src/app/dashboard/MoreScreens.test.tsx b/src/app/dashboard/MoreScreens.test.tsx
+index 4aa873c..c85b2b3 100644
+--- a/src/app/dashboard/MoreScreens.test.tsx
++++ b/src/app/dashboard/MoreScreens.test.tsx
+@@ -1,7 +1,7 @@
+-import { fireEvent, render, screen } from "@testing-library/react";
++import { act, fireEvent, render, screen } from "@testing-library/react";
+ import type { ReactNode } from "react";
+ import { MemoryRouter, Route, Routes } from "react-router-dom";
+-import { beforeEach, describe, expect, it, vi } from "vitest";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ 
+ import * as ipc from "../../lib/ipc";
+ import { EventsPage } from "./EventsPage";
+@@ -36,6 +36,10 @@ describe("EventsPage", () => {
+     vi.resetAllMocks();
+   });
+ 
++  afterEach(() => {
++    vi.useRealTimers();
++  });
++
+   it("lists every real active event with its timer, scope and description", async () => {
+     mocked.dashboard.mockResolvedValue(readyState());
+     renderRoute("/events", <EventsPage />);
+@@ -63,6 +67,29 @@ describe("EventsPage", () => {
+     fireEvent.click(await screen.findByRole("button", { name: "Back to Empire" }));
+     expect(await screen.findByText("Empire home")).toBeInTheDocument();
+   });
++
++  it("refreshes event timers when they reach zero and shows the engine end state", async () => {
++    vi.useFakeTimers();
++    const base = dashboardView();
++    const running = readyState({
++      events: [{ ...base.events[0]!, endsInSeconds: 5, endsInDisplay: "Ends in 0m 5s", active: true }],
++    });
++    const ended = readyState({ events: [] });
++    mocked.dashboard.mockResolvedValueOnce(running).mockResolvedValue(ended);
++    renderRoute("/events", <EventsPage />);
++
++    await act(async () => {
++      await vi.advanceTimersByTimeAsync(10);
++    });
++    expect(screen.getByText("Ends in 0m 5s")).toBeInTheDocument();
++
++    await act(async () => {
++      await vi.advanceTimersByTimeAsync(5_000);
++    });
++    expect(mocked.dashboard.mock.calls.length).toBeGreaterThanOrEqual(2);
++    expect(screen.queryByText("Ends in 0m 5s")).not.toBeInTheDocument();
++    expect(screen.getByText("No active events in this world.")).toBeInTheDocument();
++  });
+ });
+ 
+ describe("ProgressionPage", () => {
+@@ -88,6 +115,49 @@ describe("ProgressionPage", () => {
+       "10",
+     );
+   });
++
++  it("labels the XP bar with the same level goal that the bar measures", async () => {
++    mocked.dashboard.mockResolvedValue(readyState());
++    renderRoute("/progression", <ProgressionPage />);
++
++    expect(await screen.findByText("Level 2 progress")).toBeInTheDocument();
++    expect(screen.getByText("250 / 400 XP")).toBeInTheDocument();
++    expect(screen.queryByText("250 / 900 XP")).not.toBeInTheDocument();
++    expect(screen.getByRole("progressbar", { name: "Experience progress" })).toHaveAttribute(
++      "aria-valuenow",
++      "50",
++    );
++    expect(screen.getByText(/Rank Associate · Level 2 · next rank Runner\./)).toBeInTheDocument();
++  });
++
++  it("shows a real top-rank line when there is no next rank", async () => {
++    const base = dashboardView();
++    mocked.dashboard.mockResolvedValue(
++      readyState({
++        character: {
++          ...base.character,
++          rankName: "Don",
++          nextRankName: null,
++          level: 100,
++          xp: 1_000_000,
++          xpForNextLevel: 980_100,
++          xpProgressBps: 10_000,
++        },
++        progression: {
++          ...base.progression,
++          xp: 1_000_000,
++          xpNextRank: null,
++          xpDisplay: "1000000 XP · top rank",
++          xpProgressBps: 10_000,
++        },
++      }),
++    );
++    renderRoute("/progression", <ProgressionPage />);
++
++    expect(await screen.findByText("1,000,000 XP · top level")).toBeInTheDocument();
++    expect(screen.getByText(/Rank Don · Level 100 · top rank reached\./)).toBeInTheDocument();
++    expect(screen.queryByText(/next rank \./)).not.toBeInTheDocument();
++  });
+ });
+ 
+ describe("HelpPage", () => {
+@@ -102,8 +172,13 @@ describe("HelpPage", () => {
+     expect(await screen.findByRole("heading", { name: "Help & Controls" })).toBeInTheDocument();
+     expect(screen.getByText("Saves and backups")).toBeInTheDocument();
+     expect(screen.getByText(/The game saves automatically/)).toBeInTheDocument();
++    expect(screen.getByText(/headless proof database \(worlds\\proof\.db\)/)).toBeInTheDocument();
++    expect(screen.getByText(/The proof database is separate from the live save/)).toBeInTheDocument();
+     expect(screen.getByText(/Recruit Member opens the Crew screen/)).toBeInTheDocument();
+     expect(screen.getByText("How a Run Is Lost")).toBeInTheDocument();
++    const lossParagraph = screen.getByText(/A lost run freezes the world/);
++    expect(lossParagraph).toHaveClass("text-ink-2");
++    expect(lossParagraph).not.toHaveClass("text-ink-3");
+     expect(screen.queryByText(/later phase|not built|coming soon|Phase [0-9]/i)).not.toBeInTheDocument();
+   });
+ 
+diff --git a/src/app/dashboard/ProgressionPage.tsx b/src/app/dashboard/ProgressionPage.tsx
+index 8448805..53e96b0 100644
+--- a/src/app/dashboard/ProgressionPage.tsx
++++ b/src/app/dashboard/ProgressionPage.tsx
+@@ -2,6 +2,7 @@ import { ArrowLeft, CheckCircle2, Circle, Crown, ListChecks, RefreshCw, Star } f
+ import { useCallback, useEffect, useState } from "react";
+ import { Navigate, useNavigate } from "react-router-dom";
+ 
++import { formatLevelXp } from "../../lib/format";
+ import { dashboard, type DashboardView } from "../../lib/ipc";
+ import { DashboardTopNav } from "./DashboardTopNav";
+ import { ResourceStrip } from "./ResourceStrip";
+@@ -83,7 +84,7 @@ export function ProgressionPage() {
+   const { progression, character, run } = view;
+   const doneCount = run.milestones.filter((milestone) => milestone.completed).length;
+   const tokenPct = Math.min(100, Math.max(0, progression.tokensProgressBps / 100));
+-  const xpPct = Math.min(100, Math.max(0, progression.xpProgressBps / 100));
++  const xpPct = Math.min(100, Math.max(0, character.xpProgressBps / 100));
+ 
+   return (
+     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-void text-ink">
+@@ -148,8 +149,10 @@ export function ProgressionPage() {
+ 
+               <div>
+                 <div className="flex items-center justify-between">
+-                  <span className="label-caps text-gold">Rank · {character.rankName}</span>
+-                  <span className="tabular text-[11.5px] font-semibold text-ink">{progression.xpDisplay}</span>
++                  <span className="label-caps text-gold">Level {character.level} progress</span>
++                  <span className="tabular text-[11.5px] font-semibold text-ink">
++                    {formatLevelXp(character.xp, character.xpForNextLevel)}
++                  </span>
+                 </div>
+                 <div
+                   className="progress mt-1 h-[5px]"
+@@ -162,7 +165,10 @@ export function ProgressionPage() {
+                   <span style={{ width: `${xpPct}%` }} />
+                 </div>
+                 <p className="mt-1 text-[11px] leading-[15px] text-ink-3">
+-                  Level {character.level} · {character.xp} XP · next rank {character.nextRankName}.
++                  Rank {character.rankName} · Level {character.level} ·{" "}
++                  {character.nextRankName
++                    ? `next rank ${character.nextRankName}.`
++                    : "top rank reached."}
+                 </p>
+               </div>
+ 
+diff --git a/src/app/dashboard/RivalsPanel.tsx b/src/app/dashboard/RivalsPanel.tsx
+index d46beef..9640a53 100644
+--- a/src/app/dashboard/RivalsPanel.tsx
++++ b/src/app/dashboard/RivalsPanel.tsx
+@@ -86,9 +86,9 @@ export function RivalsPanel({
+                 }`}
+               >
+                 <div className="flex items-start justify-between gap-2">
+-                  <div className="flex min-w-0 items-center gap-1.5">
++                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                     <RivalCrest color={rival.crestColor} size={15} />
+-                    <span className="truncate text-[11.5px] font-semibold text-ink" title={rival.name}>
++                    <span className="min-w-0 break-words text-[11.5px] font-semibold text-ink">
+                       {rival.name}
+                     </span>
+                   </div>
+diff --git a/src/app/dashboard/TerritoryPage.test.tsx b/src/app/dashboard/TerritoryPage.test.tsx
+index faa5ff8..b28de6f 100644
+--- a/src/app/dashboard/TerritoryPage.test.tsx
++++ b/src/app/dashboard/TerritoryPage.test.tsx
+@@ -109,6 +109,10 @@ describe("TerritoryPage city map", () => {
+ 
+     expect(await screen.findByRole("heading", { name: "City Map" })).toBeInTheDocument();
+     expect(screen.getByRole("button", { name: "Territory" })).toHaveAttribute("aria-current", "page");
++    const overview = screen.getByRole("region", { name: "City map overview" });
++    expect(within(overview).getByText("Vesper Bay · 25.0% share")).toBeInTheDocument();
++    expect(within(overview).getByText("City share").parentElement).toHaveTextContent("25.0%");
++    expect(within(overview).queryByText("100.0%")).not.toBeInTheDocument();
+     expect(screen.getByRole("heading", { name: "How Territory Works" })).toBeInTheDocument();
+     expect(screen.getByRole("heading", { name: "Legend" })).toBeInTheDocument();
+     expect(screen.getByText("Your crew controls the district")).toBeInTheDocument();
+@@ -146,6 +150,9 @@ describe("TerritoryPage city map", () => {
+     expect(within(rivals).getByRole("listitem", { name: "Rival: Vesper Dockers" })).toBeInTheDocument();
+     expect(within(rivals).getByRole("listitem", { name: "Rival: Crimson Court" })).toBeInTheDocument();
+     expect(within(rivals).getByRole("listitem", { name: "Rival: Greenbelt Ring" })).toBeInTheDocument();
++    for (const name of ["Vesper Dockers", "Crimson Court", "Greenbelt Ring"]) {
++      expect(within(rivals).getByText(name)).not.toHaveClass("truncate");
++    }
+     expect(within(rivals).getAllByText("Cautious").length).toBeGreaterThan(0);
+     expect(within(rivals).getByText("Aggressive")).toBeInTheDocument();
+     expect(within(rivals).getByRole("button", { name: "Open Wars" })).toBeInTheDocument();
+diff --git a/src/app/dashboard/TerritoryPage.tsx b/src/app/dashboard/TerritoryPage.tsx
+index 145dca4..b77f10c 100644
+--- a/src/app/dashboard/TerritoryPage.tsx
++++ b/src/app/dashboard/TerritoryPage.tsx
+@@ -139,11 +139,11 @@ function DistrictTile({
+       <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[16px] text-ink-2">{district.description}</p>
+ 
+       <div className="mt-2.5 flex items-center justify-between gap-2 text-[11.5px]">
+-        <span className="flex min-w-0 items-center gap-1.5 font-semibold text-ink">
++        <span className="flex min-w-0 flex-1 items-start gap-1.5 font-semibold text-ink">
+           {rival ? (
+             <RivalCrest color={district.controllerCrestColor ?? controllingRival?.crestColor ?? "#b22234"} size={11} />
+           ) : null}
+-          <span className="truncate">{district.controllerName}</span>
++          <span className="min-w-0 break-words">{district.controllerName}</span>
+         </span>
+         <span className="tabular shrink-0 font-bold text-gold">{controlPct}%</span>
+       </div>
+@@ -431,7 +431,6 @@ export function TerritoryPage() {
+   const playerDistricts = districts.filter((district) => district.controlledByPlayer);
+   const unclaimed = districts.filter((district) => district.controllerName === "Unclaimed").length;
+   const rivalDistricts = districts.length - playerDistricts.length - unclaimed;
+-  const totalShare = districts.reduce((sum, district) => sum + district.cityShareBps, 0);
+   const territoryActivity = view.activity.filter((entry) => entry.kind === "territory");
+ 
+   return (
+@@ -477,9 +476,9 @@ export function TerritoryPage() {
+                 <StatTile label="Unclaimed" value={String(unclaimed)} />
+                 <StatTile
+                   label="City share"
+-                  value={`${(totalShare / 100).toFixed(1)}%`}
++                  value={territory.shareDisplay}
+                   valueClass="text-cash"
+-                  hint="District shares add up to 100%"
++                  hint="Share of city district control held by your crew"
+                 />
+               </div>
+             </section>
+diff --git a/src/app/dashboard/testFixtures.ts b/src/app/dashboard/testFixtures.ts
+index e3e8561..f4b1f96 100644
+--- a/src/app/dashboard/testFixtures.ts
++++ b/src/app/dashboard/testFixtures.ts
+@@ -853,7 +853,8 @@ export function businessesReadyScreen(): Extract<BusinessesScreen, { kind: "read
+     maxStaff: 10,
+     staffDisplay: "4 of 10 staff",
+     understaffed: false,
+-    statusDetail: "Fully staffed. Daily income posts at the day boundary.",
++    statusDetail:
++      "Fully staffed for full output: 4 of 10 staff, with 4 needed. Daily income posts at the day boundary. You can hire up to 10 staff for role effects.",
+     payrollDisplay: "$72.00/day wages",
+     roles: [
+       {
+@@ -924,7 +925,8 @@ export function businessesReadyScreen(): Extract<BusinessesScreen, { kind: "read
+     maxStaff: 6,
+     staffDisplay: "2 of 6 staff",
+     understaffed: false,
+-    statusDetail: "Fully staffed. Daily income posts at the day boundary.",
++    statusDetail:
++      "Fully staffed for full output: 2 of 6 staff, with 2 needed. Daily income posts at the day boundary. You can hire up to 6 staff for role effects.",
+     payrollDisplay: "$60.00/day wages",
+     roles: [
+       {
+diff --git a/src/lib/format.ts b/src/lib/format.ts
+index 44f8ab5..261b248 100644
+--- a/src/lib/format.ts
++++ b/src/lib/format.ts
+@@ -41,3 +41,11 @@ export function formatRelative(past: Date, now: Date = new Date()): string {
+   const days = Math.floor(hours / 24);
+   return `${days}d ago`;
+ }
++
++/** XP label that matches the level progress bar: current XP toward the next level. */
++export function formatLevelXp(xp: number, xpForNextLevel: number): string {
++  if (xp >= xpForNextLevel) {
++    return `${xp.toLocaleString("en-US")} XP · top level`;
++  }
++  return `${xp.toLocaleString("en-US")} / ${xpForNextLevel.toLocaleString("en-US")} XP`;
++}
+diff --git a/src/styles/index.css b/src/styles/index.css
+index 004613b..7c2bed6 100644
+--- a/src/styles/index.css
++++ b/src/styles/index.css
+@@ -293,3 +293,10 @@
+     background: var(--crimson-400);
+   }
+ }
++
++/* Reduced motion: stop every loading spinner, including Tailwind animate-spin. */
++@media (prefers-reduced-motion: reduce) {
++  .animate-spin {
++    animation: none;
++  }
++}
+-- 
+2.43.0
+

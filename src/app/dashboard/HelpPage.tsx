@@ -33,7 +33,7 @@ const CONTROLS: { icon: typeof MousePointer2; title: string; lines: string[] }[]
     lines: [
       "The game saves automatically in a local SQLite database after every action and tick. There is no separate save button.",
       "On Windows, saves live in %APPDATA%\\com.mafiaempire.desktop\\worlds\\solo.db and backups in %APPDATA%\\com.mafiaempire.desktop\\backups\\solo\\.",
-      "System shows the live database path, save format and integrity check. If the main save is damaged, the newest good backup loads automatically.",
+      "System shows the headless proof database (worlds\\proof.db), its save format and its integrity check. The proof database is separate from the live save. If the main save is damaged, the newest good backup loads automatically.",
     ],
   },
   {
@@ -187,7 +187,7 @@ export function HelpPage() {
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-[11.5px] leading-[16px] text-ink-3">
+            <p className="mt-2 text-[11.5px] leading-[16px] text-ink-2">
               A lost run freezes the world and shows the end screen with score, rank, legacy and New game. Winning
               Boss of the City or City Sovereign does not end the run.
             </p>

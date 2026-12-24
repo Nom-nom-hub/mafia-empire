@@ -23,6 +23,7 @@ import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { formatLevelXp } from "../../lib/format";
 import type { DashboardView, LoadInfo } from "../../lib/ipc";
 import { accentClass, Glyph, WeatherGlyph } from "./icons";
 
@@ -126,7 +127,9 @@ function LeftColumn({ view }: DashboardProps) {
           <div className="mt-3.5">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-semibold text-ink-2">Progression</span>
-              <span className="tabular text-[11px] text-ink-3">{progression.xpDisplay}</span>
+              <span className="tabular text-[11px] text-ink-3">
+                {formatLevelXp(character.xp, character.xpForNextLevel)}
+              </span>
             </div>
             <div
               className="progress"
@@ -462,7 +465,7 @@ function CampaignPanel({ view }: { view: DashboardView }) {
                       : "border-line-subtle bg-inset/40"
                   }`}
                 >
-                  <span className="min-w-0 flex-1 truncate font-semibold text-ink">{rival.rivalName}</span>
+                  <span className="min-w-0 flex-1 break-words font-semibold text-ink">{rival.rivalName}</span>
                   <span
                     className={`tabular shrink-0 font-semibold ${
                       rival.close ? "text-crimson-text" : "text-ink-2"

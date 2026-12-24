@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as ipc from "../lib/ipc";
 import { App } from "./App";
-import { readyState } from "./dashboard/testFixtures";
+import { creationOptions, readyState } from "./dashboard/testFixtures";
 
 vi.mock("../lib/ipc", () => ({
   dashboard: vi.fn(),
@@ -79,6 +79,34 @@ describe("SystemPage", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/Desktop shell not detected/);
     expect(screen.getAllByText("Not connected").length).toBeGreaterThan(0);
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(mocked.sqliteProof).not.toHaveBeenCalled();
+  });
+
+  it("keeps proof and diagnostics visible when the dashboard fails and shows the real dashboard error", async () => {
+    connected();
+    mocked.dashboard.mockRejectedValue(
+      new Error("We could not open your world. The main save is damaged, and no good backup was found."),
+    );
+    render(<App />);
+
+    expect(await screen.findByText("Live world data did not load")).toBeInTheDocument();
+    expect(screen.getAllByText(/The main save is damaged/).length).toBeGreaterThan(0);
+    expect(await screen.findByText("/data/worlds/proof.db")).toBeInTheDocument();
+    expect(screen.getByText("Verified")).toBeInTheDocument();
+    expect(screen.getByText("System & Storage")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
+  });
+
+  it("does not redirect away when no world exists and keeps diagnostics on the page", async () => {
+    connected();
+    mocked.dashboard.mockResolvedValue({ kind: "needsWorld", creation: creationOptions() });
+    render(<App />);
+
+    expect(await screen.findByText("No world exists yet")).toBeInTheDocument();
+    expect(await screen.findByText("/data/worlds/proof.db")).toBeInTheDocument();
+    expect(screen.getByText("System & Storage")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go to Empire" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/system");
   });
 });

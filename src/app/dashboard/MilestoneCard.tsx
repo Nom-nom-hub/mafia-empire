@@ -25,9 +25,19 @@ export function MilestoneCard({ run, busy, error, onContinue }: MilestoneCardPro
       aria-modal="true"
       aria-label={card.eyebrow}
     >
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(210,165,72,0.2),rgba(8,8,10,0)_48%),radial-gradient(circle_at_50%_100%,rgba(178,34,52,0.38),rgba(8,8,10,0)_56%)]" />
+      <img
+        src="/assets/city-hero.jpg"
+        alt=""
+        aria-hidden
+        className="pointer-events-none fixed inset-0 h-full w-full object-cover object-center"
+        style={{ filter: "sepia(1) saturate(3.4) hue-rotate(-42deg) brightness(0.95) contrast(1.12)" }}
+      />
+      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_78%_18%,rgba(224,36,58,0.42),rgba(8,8,10,0)_52%),radial-gradient(circle_at_50%_0%,rgba(210,165,72,0.22),rgba(8,8,10,0)_44%),linear-gradient(180deg,rgba(43,14,23,0.3)_0%,rgba(5,5,6,0.7)_50%,rgba(5,5,6,0.96)_100%)]" />
       <div className="relative mx-auto flex min-h-full w-full max-w-[980px] flex-col justify-center px-5 py-8">
-        <section className="panel border-gold-line p-5 sm:p-7" aria-label={card.title}>
+        <section
+          className="panel border-gold-line bg-[rgba(10,8,10,0.82)] p-5 shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-[2px] sm:p-7"
+          aria-label={card.title}
+        >
           <div className="flex flex-wrap items-center gap-3 border-b border-gold-line pb-4">
             <span className="flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-full border border-gold-line bg-[rgba(210,165,72,0.16)] text-gold-bright">
               <Icon size={30} strokeWidth={1.75} aria-hidden />

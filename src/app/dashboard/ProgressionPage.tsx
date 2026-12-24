@@ -2,6 +2,7 @@ import { ArrowLeft, CheckCircle2, Circle, Crown, ListChecks, RefreshCw, Star } f
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 
+import { formatLevelXp } from "../../lib/format";
 import { dashboard, type DashboardView } from "../../lib/ipc";
 import { DashboardTopNav } from "./DashboardTopNav";
 import { ResourceStrip } from "./ResourceStrip";
@@ -83,7 +84,7 @@ export function ProgressionPage() {
   const { progression, character, run } = view;
   const doneCount = run.milestones.filter((milestone) => milestone.completed).length;
   const tokenPct = Math.min(100, Math.max(0, progression.tokensProgressBps / 100));
-  const xpPct = Math.min(100, Math.max(0, progression.xpProgressBps / 100));
+  const xpPct = Math.min(100, Math.max(0, character.xpProgressBps / 100));
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-void text-ink">
@@ -148,8 +149,10 @@ export function ProgressionPage() {
 
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="label-caps text-gold">Rank · {character.rankName}</span>
-                  <span className="tabular text-[11.5px] font-semibold text-ink">{progression.xpDisplay}</span>
+                  <span className="label-caps text-gold">Level {character.level} progress</span>
+                  <span className="tabular text-[11.5px] font-semibold text-ink">
+                    {formatLevelXp(character.xp, character.xpForNextLevel)}
+                  </span>
                 </div>
                 <div
                   className="progress mt-1 h-[5px]"
@@ -162,7 +165,10 @@ export function ProgressionPage() {
                   <span style={{ width: `${xpPct}%` }} />
                 </div>
                 <p className="mt-1 text-[11px] leading-[15px] text-ink-3">
-                  Level {character.level} · {character.xp} XP · next rank {character.nextRankName}.
+                  Rank {character.rankName} · Level {character.level} ·{" "}
+                  {character.nextRankName
+                    ? `next rank ${character.nextRankName}.`
+                    : "top rank reached."}
                 </p>
               </div>
 

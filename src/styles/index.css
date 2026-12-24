@@ -293,3 +293,10 @@
     background: var(--crimson-400);
   }
 }
+
+/* Reduced motion: stop every loading spinner, including Tailwind animate-spin. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin {
+    animation: none;
+  }
+}

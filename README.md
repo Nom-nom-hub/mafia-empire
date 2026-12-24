@@ -7,6 +7,8 @@ warfare, politics, police and a player marketplace.
 
 Owner: Teck.
 
+License: free to play, free to edit, free to share, no commercial use. See [LICENSE](LICENSE).
+
 ## Download: Mafia Empire 1.0.0 (first Windows release)
 
 Windows 10/11 x64. The builds are unsigned; on first run, click SmartScreen **More info**, then **Run anyway**.
