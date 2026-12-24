@@ -1,0 +1,22 @@
+name: pr5-apply-fixes
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: finish-shipped-ui
+          fetch-depth: 0
+      - name: Apply PR 5 fixes
+        run: |
+          git config user.name "Teck"
+          git config user.email "ftwenty903@gmail.com"
+          curl -fsSL https://paste.rs/uNI6p -o pr5-fix.patch
+          test "$(sha256sum pr5-fix.patch | cut -d' ' -f1)" = "436e102cb1830e1d2bc4d30261912a3fc94923200e3b96d83b9612bab0a547bd"
+          git apply --whitespace=nowarn pr5-fix.patch
+          git add -A
+          git commit -m "Fix PR 5 review findings and shipped UI polish"
+          git push origin HEAD:finish-shipped-ui
