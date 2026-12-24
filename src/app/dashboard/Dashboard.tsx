@@ -4,7 +4,6 @@ import {
   Crown,
   MapPin,
   MessageCircle,
-  Send,
   Shield,
   Star,
   Trophy,
@@ -24,13 +23,13 @@ import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { formatLevelXp } from "../../lib/format";
 import type { DashboardView, LoadInfo } from "../../lib/ipc";
 import { accentClass, Glyph, WeatherGlyph } from "./icons";
 
 export interface DashboardProps {
   view: DashboardView;
   load: LoadInfo;
-  onNotice: (message: string) => void;
 }
 
 function SectionTitle({
@@ -68,19 +67,18 @@ function SectionTitle({
 
 /* ------------------------------------------------------------------ left */
 
-function LeftColumn({ view, onNotice }: DashboardProps) {
+function LeftColumn({ view }: DashboardProps) {
   const navigate = useNavigate();
   const { character, progression } = view;
   const portrait = `/assets/portrait-${character.portraitId}.jpg`;
   const progressPct = Math.min(100, Math.max(0, character.xpProgressBps / 100));
   const tokenPct = Math.min(100, Math.max(0, progression.tokensProgressBps / 100));
 
-  const quickActions: { label: string; icon: LucideIcon; primary?: boolean; route?: string }[] = [
+  const quickActions: { label: string; icon: LucideIcon; primary?: boolean; route: string }[] = [
     { label: "Start a Job", icon: Crosshair, primary: true, route: "/crimes" },
     { label: "Manage Business", icon: Building2, route: "/businesses" },
-    { label: "Recruit Member", icon: UserPlus },
+    { label: "Recruit Member", icon: UserPlus, route: "/crew" },
     { label: "View Territory", icon: MapPin, route: "/territory" },
-    { label: "Claim Rewards", icon: Trophy },
   ];
 
   return (
@@ -129,7 +127,9 @@ function LeftColumn({ view, onNotice }: DashboardProps) {
           <div className="mt-3.5">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-semibold text-ink-2">Progression</span>
-              <span className="tabular text-[11px] text-ink-3">{progression.xpDisplay}</span>
+              <span className="tabular text-[11px] text-ink-3">
+                {formatLevelXp(character.xp, character.xpForNextLevel)}
+              </span>
             </div>
             <div
               className="progress"
@@ -156,12 +156,8 @@ function LeftColumn({ view, onNotice }: DashboardProps) {
             <button
               key={label}
               type="button"
-              title={route ? `Open ${label}` : `${label}: this action arrives in a later phase`}
-              onClick={() =>
-                route
-                  ? navigate(route)
-                  : onNotice(`${label} opens in a later phase. The engine for that action is not built yet.`)
-              }
+              title={`Open ${label}`}
+              onClick={() => navigate(route)}
               className={
                 primary
                   ? "btn btn-primary h-[34px] w-full justify-start px-2.5 text-[12.5px]"
@@ -201,10 +197,8 @@ function LeftColumn({ view, onNotice }: DashboardProps) {
             <button
               type="button"
               className="btn btn-gold mt-2.5 h-[28px] px-3 text-[11px] font-bold"
-              title="Progression tracks arrive in a later phase"
-              onClick={() =>
-                onNotice("Progression tracks open in a later phase. Tokens are earned only by playing.")
-              }
+              title="Open Campaign Tracks"
+              onClick={() => navigate("/progression")}
             >
               View Tracks
             </button>
@@ -471,7 +465,7 @@ function CampaignPanel({ view }: { view: DashboardView }) {
                       : "border-line-subtle bg-inset/40"
                   }`}
                 >
-                  <span className="min-w-0 flex-1 truncate font-semibold text-ink">{rival.rivalName}</span>
+                  <span className="min-w-0 flex-1 break-words font-semibold text-ink">{rival.rivalName}</span>
                   <span
                     className={`tabular shrink-0 font-semibold ${
                       rival.close ? "text-crimson-text" : "text-ink-2"
@@ -564,7 +558,7 @@ function CampaignPanel({ view }: { view: DashboardView }) {
 
 /* ---------------------------------------------------------------- centre */
 
-function CenterColumn({ view, load, onNotice }: DashboardProps) {
+function CenterColumn({ view, load }: DashboardProps) {
   const navigate = useNavigate();
   const { world, territory, organization, businesses, counts } = view;
 
@@ -744,8 +738,8 @@ function CenterColumn({ view, load, onNotice }: DashboardProps) {
               <button
                 type="button"
                 className="btn btn-secondary mt-2.5 h-[28px] w-full text-[11.5px]"
-                title="The crew screen arrives in Phase 5"
-                onClick={() => onNotice("The crew screen opens in a later phase.")}
+                title="Open Crew"
+                onClick={() => navigate("/crew")}
               >
                 Go to Crew
               </button>
@@ -820,7 +814,8 @@ function CenterColumn({ view, load, onNotice }: DashboardProps) {
 
 /* ----------------------------------------------------------------- right */
 
-function RightColumn({ view, onNotice }: { view: DashboardView; onNotice: (message: string) => void }) {
+function RightColumn({ view }: { view: DashboardView }) {
+  const navigate = useNavigate();
   const { events, stats, activity, chat } = view;
   const shownActivity = activity.slice(0, 3);
 
@@ -833,7 +828,8 @@ function RightColumn({ view, onNotice }: { view: DashboardView; onNotice: (messa
           iconClass="text-crimson-bright"
           title="Active Events"
           action="View All"
-          onAction={() => onNotice("The events screen opens in a later phase.")}
+          actionTitle="Open Events"
+          onAction={() => navigate("/events")}
         />
         {events.length === 0 ? (
           <p className="text-[12px] text-ink-2">No active events in this world.</p>
@@ -944,38 +940,18 @@ function RightColumn({ view, onNotice }: { view: DashboardView; onNotice: (messa
             <p className="mt-0.5 text-[11px] leading-[15px] text-ink-3">{chat.hint}</p>
           </div>
         )}
-        <div className="mt-1.5 flex items-center gap-2">
-          <input
-            type="text"
-            disabled
-            value=""
-            readOnly
-            placeholder={chat.message}
-            aria-label="Chat message"
-            className="h-[28px] min-w-0 flex-1 rounded-[5px] border border-line bg-inset px-2.5 text-[12px] text-ink-2 placeholder:text-ink-3 disabled:cursor-not-allowed"
-          />
-          <button
-            type="button"
-            className="btn btn-secondary h-[28px] w-[34px] px-0"
-            disabled
-            aria-label="Send chat message"
-            title={chat.message}
-          >
-            <Send size={14} strokeWidth={1.75} aria-hidden />
-          </button>
-        </div>
       </section>
     </aside>
   );
 }
 
 /** The dashboard screen: top nav, resource bar, left / centre / right columns. */
-export function Dashboard({ view, load, onNotice }: DashboardProps) {
+export function Dashboard({ view, load }: DashboardProps) {
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[264px_minmax(0,1fr)_308px] gap-[10px] overflow-hidden p-[10px] 2xl:grid-cols-[280px_minmax(0,1fr)_320px]">
-      <LeftColumn view={view} load={load} onNotice={onNotice} />
-      <CenterColumn view={view} load={load} onNotice={onNotice} />
-      <RightColumn view={view} onNotice={onNotice} />
+      <LeftColumn view={view} load={load} />
+      <CenterColumn view={view} load={load} />
+      <RightColumn view={view} />
     </div>
   );
 }

@@ -853,7 +853,8 @@ export function businessesReadyScreen(): Extract<BusinessesScreen, { kind: "read
     maxStaff: 10,
     staffDisplay: "4 of 10 staff",
     understaffed: false,
-    statusDetail: "Fully staffed. Daily income posts at the day boundary.",
+    statusDetail:
+      "Fully staffed for full output: 4 of 10 staff, with 4 needed. Daily income posts at the day boundary. You can hire up to 10 staff for role effects.",
     payrollDisplay: "$72.00/day wages",
     roles: [
       {
@@ -924,7 +925,8 @@ export function businessesReadyScreen(): Extract<BusinessesScreen, { kind: "read
     maxStaff: 6,
     staffDisplay: "2 of 6 staff",
     understaffed: false,
-    statusDetail: "Fully staffed. Daily income posts at the day boundary.",
+    statusDetail:
+      "Fully staffed for full output: 2 of 6 staff, with 2 needed. Daily income posts at the day boundary. You can hire up to 6 staff for role effects.",
     payrollDisplay: "$60.00/day wages",
     roles: [
       {

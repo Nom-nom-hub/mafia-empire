@@ -465,7 +465,7 @@ export function PolicePage() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-void text-ink">
       <DashboardTopNav view={view} activeTab="police" onNotice={setNotice} />
-      <ResourceStrip view={view} onNotice={setNotice} />
+      <ResourceStrip view={view} />
       <main className="mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2.5 overflow-y-auto px-3 py-3 2xl:max-w-[1560px] 2xl:px-4">
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">

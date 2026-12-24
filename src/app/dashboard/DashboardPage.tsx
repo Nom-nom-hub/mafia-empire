@@ -192,8 +192,8 @@ export function DashboardPage() {
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-void">
       <DashboardTopNav view={state.dashboard} activeTab="home" onNotice={setNotice} />
-      <ResourceStrip view={state.dashboard} onNotice={setNotice} />
-      <Dashboard view={state.dashboard} load={state.load} onNotice={setNotice} />
+      <ResourceStrip view={state.dashboard} />
+      <Dashboard view={state.dashboard} load={state.load} />
       {state.dashboard.run.ended && state.dashboard.run.end ? (
         <EndScreen
           run={state.dashboard.run}

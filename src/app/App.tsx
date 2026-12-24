@@ -3,6 +3,9 @@ import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { BusinessesPage } from "./dashboard/BusinessesPage";
 import { CrewPage } from "./dashboard/CrewPage";
 import { DashboardPage } from "./dashboard/DashboardPage";
+import { EventsPage } from "./dashboard/EventsPage";
+import { HelpPage } from "./dashboard/HelpPage";
+import { ProgressionPage } from "./dashboard/ProgressionPage";
 import { JobsPage } from "./dashboard/JobsPage";
 import { PolicePage } from "./dashboard/PolicePage";
 import { PropertiesPage } from "./dashboard/PropertiesPage";
@@ -25,6 +28,9 @@ export function App() {
         <Route path="/territory/:districtId" element={<DistrictDetailPage />} />
         <Route path="/wars" element={<WarsPage />} />
         <Route path="/police" element={<PolicePage />} />
+        <Route path="/events" element={<EventsPage />} />
+        <Route path="/progression" element={<ProgressionPage />} />
+        <Route path="/help" element={<HelpPage />} />
         <Route path="/system" element={<SystemPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

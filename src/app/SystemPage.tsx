@@ -1,16 +1,21 @@
 import { CheckCircle2, CircleAlert, Database, Palette, RefreshCw, Type } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import {
   appHealth,
   appVersion,
+  dashboard,
   isTauriRuntime,
   sqliteProof,
   type AppInfo,
+  type DashboardView,
   type SqliteProbe,
 } from "../lib/ipc";
-import { Shell } from "./shell/Shell";
-import type { LoadPhase } from "./shell/RightSidebar";
+import { DashboardTopNav } from "./dashboard/DashboardTopNav";
+import { ResourceStrip } from "./dashboard/ResourceStrip";
+
+type LoadPhase = "loading" | "ready" | "error";
 
 const NOT_CONNECTED_MESSAGE =
   "Desktop shell not detected. Run `npm run tauri:dev` on Windows, or run `cargo run -p me-app --bin me-simctl -- prove` on any OS.";
@@ -68,15 +73,54 @@ function ProofRow({ label, value }: { label: string; value: string }) {
 }
 
 export function SystemPage() {
+  const navigate = useNavigate();
   const [runtime] = useState<boolean>(() => isTauriRuntime());
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<LoadPhase>(() => (isTauriRuntime() ? "loading" : "error"));
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [health, setHealth] = useState<string | null>(null);
   const [proof, setProof] = useState<SqliteProbe | null>(null);
-  const [error, setError] = useState<string | null>(() =>
+  const [proofError, setProofError] = useState<string | null>(() =>
     isTauriRuntime() ? null : NOT_CONNECTED_MESSAGE,
   );
+  const [view, setView] = useState<DashboardView | null>(null);
+  const [viewPhase, setViewPhase] = useState<LoadPhase>("loading");
+  const [needsWorld, setNeedsWorld] = useState(false);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
+
+  // Dashboard data is separate from the proof: a dashboard failure never hides
+  // the storage proof and never replaces the dashboard error message.
+  useEffect(() => {
+    let cancelled = false;
+    dashboard()
+      .then((state) => {
+        if (cancelled) {
+          return;
+        }
+        if (state.kind !== "ready") {
+          setView(null);
+          setNeedsWorld(true);
+          setDashboardError(null);
+          setViewPhase("ready");
+          return;
+        }
+        setView(state.dashboard);
+        setNeedsWorld(false);
+        setDashboardError(null);
+        setViewPhase("ready");
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setView(null);
+          setNeedsWorld(false);
+          setDashboardError(cause instanceof Error ? cause.message : String(cause));
+          setViewPhase("error");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
 
   // The effect talks to the external system (the Tauri bridge). State changes
   // happen only in the promise callbacks or in the click handler below.
@@ -93,7 +137,7 @@ export function SystemPage() {
         setInfo(nextInfo);
         setHealth(nextHealth);
         setProof(nextProof);
-        setError(null);
+        setProofError(null);
         setPhase("ready");
       })
       .catch((cause: unknown) => {
@@ -103,7 +147,7 @@ export function SystemPage() {
         setInfo(null);
         setHealth(null);
         setProof(null);
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setProofError(cause instanceof Error ? cause.message : String(cause));
         setPhase("error");
       });
     return () => {
@@ -115,27 +159,98 @@ export function SystemPage() {
     setInfo(null);
     setHealth(null);
     setProof(null);
-    setError(null);
-    setPhase("loading");
+    setProofError(isTauriRuntime() ? null : NOT_CONNECTED_MESSAGE);
+    setPhase(isTauriRuntime() ? "loading" : "error");
+    setView(null);
+    setViewPhase("loading");
+    setNeedsWorld(false);
+    setDashboardError(null);
     setAttempt((count) => count + 1);
   }, []);
 
   const verified = phase === "ready" && proof?.saveRoundtripOk === true && proof.integrityOk === true;
+  const framed = view !== null;
 
-  return (
-    <Shell right={{ runtime, phase, info, proof, health, error }}>
+  const diagnostics = (
+      <main className="mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-2.5 overflow-y-auto px-3 py-3 2xl:max-w-[1320px] 2xl:px-4">
       <div className="flex flex-col gap-[10px] pb-2">
         {/* Page header */}
         <header className="panel panel-gradient px-4 py-3.5">
-          <div className="label-caps text-gold">Phase 0 · System Check</div>
+          <div className="label-caps text-gold">System Check</div>
           <h1 className="mt-1 font-display text-[28px] font-bold leading-[32px] tracking-[0.005em] text-ink">
-            Command Center Foundation
+            System &amp; Storage
           </h1>
           <p className="mt-1 max-w-[760px] text-[12.5px] leading-[18px] text-ink-2">
-            The shell, the design tokens from the reference image, and the SQLite store are
-            connected. This page shows only real system data: no game state exists yet.
+            App version, live world data, SQLite proof, design tokens and type scale. Every value
+            on this page comes from the running app.
           </p>
         </header>
+
+        {viewPhase === "loading" ? (
+          <section
+            className="panel flex items-center gap-2.5 px-4 py-3 text-[12.5px] text-ink-2"
+            role="status"
+            aria-live="polite"
+          >
+            <RefreshCw size={15} className="animate-spin text-gold" aria-hidden />
+            Reading live world data…
+          </section>
+        ) : null}
+
+        {viewPhase === "error" ? (
+          <section className="panel border-crimson/50 px-4 py-3.5" role="alert" aria-label="World data error">
+            <div className="flex items-start gap-2.5">
+              <CircleAlert size={17} className="mt-0.5 shrink-0 text-crimson-bright" aria-hidden />
+              <div className="min-w-0">
+                <div className="text-[13px] font-semibold text-ink">Live world data did not load</div>
+                <p className="mt-1 text-[12px] leading-[18px] text-ink-2">
+                  {dashboardError ?? "Unknown error."}
+                </p>
+                <p className="mt-1.5 text-[11.5px] leading-[16px] text-ink-3">
+                  The SQLite proof, runtime details and diagnostics below still run without the live
+                  dashboard.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-secondary h-[30px] px-3 text-[12px]"
+                    onClick={rerun}
+                  >
+                    Try again
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary h-[30px] px-3 text-[12px]"
+                    onClick={() => navigate("/")}
+                  >
+                    Back to Empire
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {needsWorld && viewPhase === "ready" ? (
+          <section className="panel px-4 py-3.5" role="status" aria-label="No world yet">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-semibold text-ink">No world exists yet</div>
+                <p className="mt-1 text-[12px] leading-[18px] text-ink-2">
+                  Live dashboard data is not available until you found an empire. The proof and
+                  diagnostics below still work.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-gold h-[30px] px-3 text-[12px] font-bold"
+                onClick={() => navigate("/")}
+              >
+                Go to Empire
+              </button>
+            </div>
+          </section>
+        ) : null}
 
         {/* SQLite proof */}
         <section className="panel" aria-label="SQLite proof">
@@ -170,6 +285,9 @@ export function SystemPage() {
           <div className="px-4 py-2">
             {phase === "ready" && proof ? (
               <div className="divide-y divide-line-subtle">
+                {info ? <ProofRow label="App version" value={`${info.name} ${info.version}`} /> : null}
+                {health ? <ProofRow label="IPC health" value={health} /> : null}
+                <ProofRow label="Runtime" value={runtime ? "Tauri desktop" : "Browser preview"} />
                 <ProofRow label="Database file" value={proof.dbPath} />
                 <ProofRow label="Schema version" value={`v${proof.schemaVersion} (migration 0001_init applied)`} />
                 <ProofRow label="World id" value={proof.worldId} />
@@ -194,12 +312,12 @@ export function SystemPage() {
               </div>
             ) : null}
 
-            {phase === "error" && error ? (
+            {phase === "error" && proofError ? (
               <div className="flex items-start gap-2.5 py-3" role="alert">
                 <CircleAlert size={17} className="mt-0.5 shrink-0 text-crimson-bright" aria-hidden />
                 <div>
                   <div className="text-[13px] font-semibold text-ink">Proof not run in this view</div>
-                  <p className="mt-1 max-w-[720px] text-[12px] leading-[18px] text-ink-2">{error}</p>
+                  <p className="mt-1 max-w-[720px] text-[12px] leading-[18px] text-ink-2">{proofError}</p>
                   <p className="mt-1.5 text-[11.5px] leading-[16px] text-ink-3">
                     In the browser preview there is no Tauri bridge, so this is expected. The same
                     proof runs headless with{" "}
@@ -320,6 +438,20 @@ export function SystemPage() {
           </div>
         </div>
       </div>
-    </Shell>
+      </main>
+  );
+
+  if (framed) {
+    return (
+      <div className="flex h-full min-h-0 flex-col overflow-hidden bg-void text-ink">
+        <DashboardTopNav view={view} activeTab="more" onNotice={() => undefined} />
+        <ResourceStrip view={view} />
+        {diagnostics}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-void text-ink">{diagnostics}</div>
   );
 }

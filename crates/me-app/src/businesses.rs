@@ -721,7 +721,7 @@ pub(crate) fn owned_lists(
                 .to_owned()
         } else if staff < max_staff {
             format!(
-                "Fully staffed. Daily income posts at the day boundary. You can hire up to {max_staff} staff for role effects."
+                "Fully staffed for full output: {staff} of {max_staff} staff, with {required_staff} needed. Daily income posts at the day boundary. You can hire up to {max_staff} staff for role effects."
             )
         } else {
             "Fully staffed at max staff. Daily income posts at the day boundary.".to_owned()

@@ -41,3 +41,11 @@ export function formatRelative(past: Date, now: Date = new Date()): string {
   const days = Math.floor(hours / 24);
   return `${days}d ago`;
 }
+
+/** XP label that matches the level progress bar: current XP toward the next level. */
+export function formatLevelXp(xp: number, xpForNextLevel: number): string {
+  if (xp >= xpForNextLevel) {
+    return `${xp.toLocaleString("en-US")} XP · top level`;
+  }
+  return `${xp.toLocaleString("en-US")} / ${xpForNextLevel.toLocaleString("en-US")} XP`;
+}
