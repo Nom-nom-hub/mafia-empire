@@ -1,5 +1,8 @@
 name: pr5-apply-fixes
-on: workflow_dispatch
+on:
+  push:
+    branches: [finish-shipped-ui]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
