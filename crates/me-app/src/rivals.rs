@@ -1184,9 +1184,16 @@ fn truce_acceptance(
         0
     };
     score += cash_part;
+    let respect = save
+        .organization
+        .as_ref()
+        .map(|org| org.respect)
+        .unwrap_or(0);
+    let respect_part = i32::try_from(((respect - 10) / 5).clamp(0, 25)).unwrap_or(0);
+    score += respect_part;
     let accepted = score >= 50;
     let reason = format!(
-        "Truce score {score} (needs 50): base 45 + {} {temperament_part}; your strength {player_power} vs their {rival_power} ({strength_part}); rival cash {} vs gift {} ({cash_part}).",
+        "Truce score {score} (needs 50): base 45 + {} {temperament_part}; your strength {player_power} vs their {rival_power} ({strength_part}); rival cash {} vs gift {} ({cash_part}); your respect {respect} (+{respect_part}).",
         temperament.label(),
         format_cents(treasury),
         format_cents(gift),
@@ -2405,6 +2412,7 @@ fn run_rival_raid(
     }
     match plan.outcome {
         RaidOutcome::Repelled => {
+            crate::world::award_tokens(save, 2);
             push_activity(
                 save,
                 tick,
@@ -2922,9 +2930,10 @@ fn hire_inner(
         .into());
     }
     let current = u32::try_from(guard_roster(save, district_id).len()).unwrap_or(u32::MAX);
-    if current >= GUARD_MAX_PER_DISTRICT {
+    let max_guards = crate::campaign::guard_slots(save);
+    if current >= max_guards {
         return Err(WorldError::Plain(format!(
-            "{district_name} already has the maximum of {GUARD_MAX_PER_DISTRICT} guard posts."
+            "{district_name} already has the maximum of {max_guards} guard posts."
         ))
         .into());
     }
@@ -2989,12 +2998,12 @@ fn hire_inner(
         "gold",
         "Guard hired",
         &format!(
-            "Hired {guard_name} ({tier_label}) for {district_name} for {hire_display}. Guard posts: {guards} of {GUARD_MAX_PER_DISTRICT}. Raid defence is now {}.",
+            "Hired {guard_name} ({tier_label}) for {district_name} for {hire_display}. Guard posts: {guards} of {max_guards}. Raid defence is now {}.",
             defense.score
         ),
     );
     let message = format!(
-        "Hired {guard_name} ({tier_label}) for {district_name} for {hire_display}. Guard posts: {guards} of {GUARD_MAX_PER_DISTRICT}. The daily wage is {wage_display}, paid from your wallet at each day boundary. Raid defence is now {}.",
+        "Hired {guard_name} ({tier_label}) for {district_name} for {hire_display}. Guard posts: {guards} of {max_guards}. The daily wage is {wage_display}, paid from your wallet at each day boundary. Raid defence is now {}.",
         defense.score
     );
     Ok(GuardDistrictNotice {
@@ -3004,7 +3013,7 @@ fn hire_inner(
         title: "Guard hired".to_owned(),
         message,
         guards,
-        max_guards: GUARD_MAX_PER_DISTRICT,
+        max_guards,
         defense_score: defense.score,
         guard_wage_cents: wage,
         guard_wage_display: wage_display,
@@ -3046,6 +3055,7 @@ fn dismiss_inner(
     save: &mut WorldSave,
     guard_id: &str,
 ) -> Result<DismissGuardNotice, AppError> {
+    let max_guards = crate::campaign::guard_slots(save);
     let Some(index) = save
         .guard_officers
         .iter()
@@ -3065,7 +3075,7 @@ fn dismiss_inner(
     let defense = player_defense(save, &officer.district_id);
     let tick = save.tick;
     let message = format!(
-        "Dismissed {} ({}) from {district_name}. Guard posts: {guards} of {GUARD_MAX_PER_DISTRICT}. Raid defence is now {}.",
+        "Dismissed {} ({}) from {district_name}. Guard posts: {guards} of {max_guards}. Raid defence is now {}.",
         officer.name,
         guard_tier_label(officer.tier),
         defense.score
@@ -3096,7 +3106,7 @@ fn dismiss_inner(
         title: "Guard dismissed".to_owned(),
         message,
         guards,
-        max_guards: GUARD_MAX_PER_DISTRICT,
+        max_guards,
         defense_score: defense.score,
         state_hash: String::new(),
     })
@@ -3287,6 +3297,17 @@ fn declare_war_inner(
         ))
         .into());
     }
+    let respect = save
+        .organization
+        .as_ref()
+        .map(|org| org.respect)
+        .unwrap_or(0);
+    if respect < 10 {
+        return Err(WorldError::Plain(format!(
+            "Declaring war needs 10 respect (you have {respect}). Win jobs, take districts or win wars to earn respect."
+        ))
+        .into());
+    }
     let wallet = save.character.cash_account.clone();
     let balance = balance_or_zero(&save.ledger, &wallet);
     if balance < WAR_DECLARATION_COST_CENTS {
@@ -3360,6 +3381,7 @@ fn declare_war_inner(
         "territory",
         &format!("War declared: {}", ai.name),
     )?;
+    crate::world::adjust_respect(save, 1);
     Ok(DeclareWarNotice {
         action: "declare_war".to_owned(),
         rival_id: rival_id.to_owned(),
@@ -3729,6 +3751,7 @@ fn attack_inner(
                 "territory",
                 &format!("District taken: {}", district_before.name),
             )?;
+            crate::world::adjust_respect(save, 5);
         }
     }
     Ok(AttackDistrictNotice {
@@ -3895,6 +3918,9 @@ fn offer_truce_inner(
         )
     };
     let reason = format!("{result_text} {acceptance_reason}");
+    if accepted {
+        crate::world::adjust_respect(save, 3);
+    }
     let cost_label = if accepted {
         paid_label(gift_paid)
     } else {

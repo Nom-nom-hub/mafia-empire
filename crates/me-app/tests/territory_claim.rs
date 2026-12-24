@@ -549,6 +549,6 @@ fn scripted_claim_sequence_under_fixed_clock_has_stable_hash() {
     // unchanged.
     assert_eq!(
         hash_a,
-        "f0049d9bfd9f9c2f6f75264822815e908b554da5b006ddaed081456ae35a6871"
+        "52ca919b474df61a5a3d61df8e588540d1ecf35236d1fb49aeaa8b2264cb24a8"
     );
 }

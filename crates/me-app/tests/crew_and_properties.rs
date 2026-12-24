@@ -82,7 +82,7 @@ fn fresh_world_locked_jobs_say_what_is_missing_and_how_to_get_it() {
     let JobsScreen::Ready { jobs, .. } = get_jobs_screen(dir.path()).expect("jobs screen") else {
         panic!("expected ready jobs screen");
     };
-    assert_eq!(jobs.available_count, 1);
+    assert_eq!(jobs.available_count, 19);
 
     let shakedown = jobs
         .jobs
@@ -227,9 +227,13 @@ fn train_skill_hire_helper_and_assign_open_dock_shakedown() {
     assert_eq!(helper.training_ticks, 0);
     assert_eq!(helper.training_needed, 360);
     assert!(helper.assigned_crime.is_none());
-    assert_eq!(crew.assignments.len(), 1);
-    assert_eq!(crew.assignments[0].crime_id, "dock_shakedown");
-    assert_eq!(crew.assignments[0].assigned_count, 0);
+    assert!(!crew.assignments.is_empty());
+    let shakedown_slot = crew
+        .assignments
+        .iter()
+        .find(|slot| slot.crime_id == "dock_shakedown")
+        .expect("dock shakedown assignment slot");
+    assert_eq!(shakedown_slot.assigned_count, 0);
     assert_ledger_balanced(dir.path());
 
     // Assign the helper to Dock Shakedown: the job opens.
@@ -251,8 +255,13 @@ fn train_skill_hire_helper_and_assign_open_dock_shakedown() {
         crew.helpers[0].assigned_label.as_deref(),
         Some("Dock Shakedown")
     );
-    assert_eq!(crew.assignments[0].assigned_count, 1);
-    assert_eq!(crew.assignments[0].open_slots, 2);
+    let shakedown_slot = crew
+        .assignments
+        .iter()
+        .find(|slot| slot.crime_id == "dock_shakedown")
+        .expect("dock shakedown assignment slot");
+    assert_eq!(shakedown_slot.assigned_count, 1);
+    assert_eq!(shakedown_slot.open_slots, 2);
 
     let JobsScreen::Ready { jobs, .. } = get_jobs_screen(dir.path()).expect("jobs screen") else {
         panic!("expected jobs");
@@ -266,7 +275,7 @@ fn train_skill_hire_helper_and_assign_open_dock_shakedown() {
         shakedown.available,
         "rank, skill, crew and district are met"
     );
-    assert_eq!(jobs.available_count, 2);
+    assert_eq!(jobs.available_count, 20);
     let crew_req = shakedown
         .requirements
         .iter()
@@ -436,6 +445,7 @@ fn wire_transfer_scam_opens_after_rank_and_cash_are_reached() {
             save.character.heat = 0;
             save.notoriety = save.notoriety.max(8);
             save.crime_cooldowns.clear();
+            save.energy = 100;
         });
         start_job(
             dir.path(),

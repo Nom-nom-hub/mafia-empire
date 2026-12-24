@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub mod catalogue;
+pub mod crimes;
 pub mod fixture;
 pub mod kinds;
 pub mod targets;

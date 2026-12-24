@@ -1617,7 +1617,7 @@ pub fn bribe_official(
     finish_action(loaded, data_dir, &mut notice)
 }
 
-fn bribe_inner(
+pub(crate) fn bribe_inner(
     conn: &Connection,
     save: &mut WorldSave,
     district_id: &str,
@@ -1747,7 +1747,10 @@ pub fn lay_low(
     finish_action(loaded, data_dir, &mut notice)
 }
 
-fn lay_low_inner(conn: &Connection, save: &mut WorldSave) -> Result<PoliceNotice, AppError> {
+pub(crate) fn lay_low_inner(
+    conn: &Connection,
+    save: &mut WorldSave,
+) -> Result<PoliceNotice, AppError> {
     let tick = save.tick;
     if save.character.jail_until_tick > tick {
         return Err(WorldError::Plain(
@@ -1870,7 +1873,10 @@ pub fn hire_lawyer(
     finish_action(loaded, data_dir, &mut notice)
 }
 
-fn hire_lawyer_inner(conn: &Connection, save: &mut WorldSave) -> Result<PoliceNotice, AppError> {
+pub(crate) fn hire_lawyer_inner(
+    conn: &Connection,
+    save: &mut WorldSave,
+) -> Result<PoliceNotice, AppError> {
     let tick = save.tick;
     if save.character.jail_until_tick > tick {
         return Err(WorldError::Plain(
@@ -1986,7 +1992,10 @@ pub fn jail_lawyer(
     finish_action(loaded, data_dir, &mut notice)
 }
 
-fn jail_lawyer_inner(conn: &Connection, save: &mut WorldSave) -> Result<PoliceNotice, AppError> {
+pub(crate) fn jail_lawyer_inner(
+    conn: &Connection,
+    save: &mut WorldSave,
+) -> Result<PoliceNotice, AppError> {
     let tick = save.tick;
     if save.character.jail_until_tick <= tick {
         return Err(WorldError::Plain("You are not in jail.".to_owned()).into());
@@ -2102,7 +2111,10 @@ pub fn pay_fixer(
     finish_action(loaded, data_dir, &mut notice)
 }
 
-fn pay_fixer_inner(conn: &Connection, save: &mut WorldSave) -> Result<PoliceNotice, AppError> {
+pub(crate) fn pay_fixer_inner(
+    conn: &Connection,
+    save: &mut WorldSave,
+) -> Result<PoliceNotice, AppError> {
     let tick = save.tick;
     if save.character.jail_until_tick <= tick {
         return Err(WorldError::Plain("You are not in jail.".to_owned()).into());
@@ -2210,7 +2222,10 @@ pub fn order_crew(
     finish_action(loaded, data_dir, &mut notice)
 }
 
-fn order_crew_inner(conn: &Connection, save: &mut WorldSave) -> Result<PoliceNotice, AppError> {
+pub(crate) fn order_crew_inner(
+    conn: &Connection,
+    save: &mut WorldSave,
+) -> Result<PoliceNotice, AppError> {
     let tick = save.tick;
     if save.character.jail_until_tick <= tick {
         return Err(WorldError::Plain("You are not in jail.".to_owned()).into());

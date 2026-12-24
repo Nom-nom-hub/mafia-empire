@@ -4,14 +4,15 @@
 //!   me-simctl version
 //!   me-simctl prove [--data-dir <dir>]
 //!   me-simctl run-script [--seed N] [--days N] [--script <file>]
-//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute | bribe-official | lay-low | hire-lawyer | jail-lawyer | pay-fixer | order-crew | serve-jail-day | new-game | acknowledge-celebration> --data-dir <dir> [--request <json>]
+//!   me-simctl balance [--seed N]
+//!   me-simctl ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute | bribe-official | lay-low | hire-lawyer | jail-lawyer | pay-fixer | order-crew | serve-jail-day | buy-campaign-perk | new-game | acknowledge-celebration> --data-dir <dir> [--request <json>]
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn print_usage() {
     eprintln!(
-        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>] | ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute | bribe-official | lay-low | hire-lawyer | jail-lawyer | pay-fixer | order-crew | serve-jail-day> --data-dir <dir> [--request <json>]>"
+        "usage: me-simctl <version | prove [--data-dir <dir>] | run-script [--seed N] [--days N] [--script <file>] | balance [--seed N] | ipc <dashboard | create-world | jobs | start-job | businesses | collect-income | buy-business | staff-business | upgrade-business | sell-business | close-business | crew | hire-helper | train-skill | train-helper | assign-helper | dismiss-helper | properties | buy-property | sell-property | lease-property | end-property-lease | claim-district | district-detail | guard-district | hire-guard | dismiss-guard | press-rival | declare-war | attack-district | offer-truce | demand-tribute | bribe-official | lay-low | hire-lawyer | jail-lawyer | pay-fixer | order-crew | serve-jail-day | buy-campaign-perk> --data-dir <dir> [--request <json>]>"
     );
 }
 
@@ -156,6 +157,53 @@ fn run_script(args: &mut impl Iterator<Item = String>) -> ExitCode {
 /// Dev bridge used by the browser preview (Vite middleware) and by tools.
 /// Prints the engine JSON on success; prints a plain error sentence on stderr
 /// and exits non-zero on failure.
+fn run_balance(args: &mut impl Iterator<Item = String>) -> ExitCode {
+    let mut seed: u64 = 1;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--seed" => match args.next() {
+                Some(value) => match value.parse::<u64>() {
+                    Ok(parsed) => seed = parsed,
+                    Err(_) => {
+                        eprintln!("--seed needs a whole number, got '{value}'");
+                        return ExitCode::from(2);
+                    }
+                },
+                None => {
+                    eprintln!("--seed needs a value");
+                    return ExitCode::from(2);
+                }
+            },
+            other => {
+                eprintln!("unknown argument: {other}");
+                print_usage();
+                return ExitCode::from(2);
+            }
+        }
+    }
+    match me_app::run_balance_report(seed) {
+        Ok(report) => match serde_json::to_string_pretty(&report) {
+            Ok(text) => {
+                println!("{text}");
+                if report.first_ten_minutes.pass_first_session {
+                    ExitCode::SUCCESS
+                } else {
+                    eprintln!("first-session gap is over 60 seconds");
+                    ExitCode::FAILURE
+                }
+            }
+            Err(error) => {
+                eprintln!("cannot print balance report: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        Err(error) => {
+            eprintln!("balance failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn run_ipc(args: &mut impl Iterator<Item = String>) -> ExitCode {
     let Some(command) = args.next() else {
         print_usage();
@@ -196,6 +244,19 @@ fn run_ipc(args: &mut impl Iterator<Item = String>) -> ExitCode {
             let text = request.unwrap_or_else(|| "{}".to_owned());
             match serde_json::from_str::<me_app::CelebrationRequest>(&text) {
                 Ok(body) => json_of(me_app::acknowledge_celebration(&dir, &body)),
+                Err(error) => {
+                    eprintln!("The request could not be read: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        "buy-campaign-perk" => {
+            let Some(text) = request else {
+                eprintln!("buy-campaign-perk needs --request with a JSON body");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_str::<me_app::BuyCampaignPerkRequest>(&text) {
+                Ok(body) => json_of(me_app::buy_campaign_perk(&dir, &body)),
                 Err(error) => {
                     eprintln!("The request could not be read: {error}");
                     return ExitCode::FAILURE;
@@ -632,6 +693,7 @@ fn main() -> ExitCode {
         Some("version") => print_version(),
         Some("prove") => run_proof(&mut args),
         Some("run-script") => run_script(&mut args),
+        Some("balance") => run_balance(&mut args),
         Some("ipc") => run_ipc(&mut args),
         Some("--help" | "-h" | "help") => {
             print_usage();

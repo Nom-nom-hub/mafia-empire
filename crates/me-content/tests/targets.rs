@@ -120,15 +120,22 @@ fn zero_counts_fail_every_target() {
 #[test]
 fn category_gaps_name_every_missing_category() {
     let pack = seed_pack();
+    // The seed pack now covers all 10 crime categories, 8 industries and
+    // 9 property classes, so a full pack has no gaps.
     let gaps = category_gaps(&pack);
-    // Phase 8 covers all 8 industries and all 9 property classes.
-    // Only 7 crime categories still have no crimes.
-    assert_eq!(gaps.len(), 7, "gaps: {gaps:#?}");
+    assert!(gaps.is_empty(), "gaps: {gaps:#?}");
+
+    // Thin the pack to Street Crime only and check every missing category is named.
+    let mut thin = pack;
+    thin.crimes
+        .retain(|crime| crime.category == CrimeCategory::StreetCrime);
+    let gaps = category_gaps(&thin);
+    assert_eq!(gaps.len(), CrimeCategory::ALL.len() - 1, "gaps: {gaps:#?}");
     assert_eq!(
         gaps.iter()
             .filter(|gap| gap.starts_with("crime category"))
             .count(),
-        7
+        CrimeCategory::ALL.len() - 1
     );
     assert_eq!(
         gaps.iter()
@@ -143,7 +150,7 @@ fn category_gaps_name_every_missing_category() {
         0
     );
     assert!(gaps.contains(&"crime category Burglary has no crimes".to_owned()));
-    assert!(!gaps.contains(&"crime category Fraud has no crimes".to_owned()));
+    assert!(!gaps.contains(&"crime category Street Crime has no crimes".to_owned()));
 }
 
 #[test]
@@ -203,13 +210,19 @@ fn a_pack_with_full_category_coverage_has_no_gaps() {
 fn check_brief_combines_counts_and_coverage() {
     let pack = seed_pack();
     let problems = check_brief(&pack);
-    // 9 count misses + 7 crime category gaps.
-    assert_eq!(problems.len(), (BRIEF_TARGETS.len() - 1) + 7);
+    // 9 count misses (businesses is met); the seed pack now covers every category.
+    assert_eq!(problems.len(), BRIEF_TARGETS.len() - 1);
     assert!(problems[0].starts_with("cities: 1 of at least 5"));
+    let crimes = pack.counts().crimes;
     assert!(
         problems
             .iter()
-            .any(|line| line.contains("crime category Theft has no crimes"))
+            .any(|line| line.starts_with(&format!("crimes: {crimes} of at least 100")))
+    );
+    assert!(
+        !problems
+            .iter()
+            .any(|line| line.starts_with("crime category"))
     );
     assert!(!meets_brief_targets(&pack.counts()));
 }

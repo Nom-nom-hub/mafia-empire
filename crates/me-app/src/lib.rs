@@ -4,10 +4,13 @@
 //! save and load with backup fallback, the tick pipeline, the dashboard read
 //! model, the job catalogue and the business income actions.
 
+pub mod balance;
 pub mod businesses;
+pub mod campaign;
 pub mod crew;
 pub mod jobs;
 pub mod ledger_ops;
+pub mod next_moves;
 pub mod police;
 pub mod proof;
 pub mod properties;
@@ -18,12 +21,17 @@ pub mod tick;
 pub mod wording;
 pub mod world;
 
+pub use balance::{BalanceReport, DayReport, FirstSessionReport, run_balance_report};
 pub use businesses::{
     BusinessActionResult, BusinessIdRequest, BusinessListingView, BusinessManageView,
     BusinessNotice, BusinessRoleView, BusinessesScreen, BuyBusinessRequest, CollectIncomeRequest,
     CollectNotice, CollectResult, StaffBusinessRequest, UpgradeBusinessRequest, buy_business,
     close_business, collect_income, get_businesses_screen, sell_business, staff_business,
     upgrade_business,
+};
+pub use campaign::{
+    BuyCampaignPerkRequest, CampaignPerkNotice, CampaignPerkResult, CampaignTrackView,
+    buy_campaign_perk,
 };
 pub use crew::{
     AssignHelperRequest, CrewActionResult, CrewNotice, CrewScreen, DismissHelperRequest,

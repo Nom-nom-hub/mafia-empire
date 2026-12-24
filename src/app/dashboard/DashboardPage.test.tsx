@@ -104,6 +104,24 @@ describe("DashboardPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the Next moves panel and sends quick actions to real screens", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/crew" element={<div>Crew screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Next moves")).toBeInTheDocument();
+    expect(screen.getByText("Collect Corner Bar")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Do it now" })[0]).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Recruit Member" }));
+    expect(await screen.findByText("Crew screen")).toBeInTheDocument();
+  });
+
   it("opens Crew from Recruit Member and does not offer Claim Rewards", async () => {
     mocked.dashboard.mockResolvedValue(readyState());
     render(
@@ -171,9 +189,8 @@ describe("DashboardPage", () => {
 
   it.each([
     ["Cash actions", "/businesses", "Businesses screen"],
+    ["Energy actions", "/progression", "Progression screen"],
     ["Empire Tokens actions", "/progression", "Progression screen"],
-    ["Respect actions", "/crew", "Crew screen"],
-    ["Loyalty actions", "/crew", "Crew screen"],
   ])("routes the %s resource plus button to %s", async (buttonName, route, heading) => {
     mocked.dashboard.mockResolvedValue(readyState());
     render(
@@ -187,6 +204,41 @@ describe("DashboardPage", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: buttonName }));
     expect(await screen.findByText(heading)).toBeInTheDocument();
+  });
+
+  it("opens the respect dialog and sends its War screen action to /wars", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/wars" element={<div>Wars screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Respect actions" }));
+    const respect = await screen.findByRole("dialog", { name: "How to earn respect" });
+    expect(within(respect).getByText("Standing against the five rivals")).toBeInTheDocument();
+    fireEvent.click(within(respect).getByRole("button", { name: "Go to Wars" }));
+    expect(await screen.findByText("Wars screen")).toBeInTheDocument();
+  });
+
+  it("opens the loyalty dialog and sends its Crew screen action to /crew", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/crew" element={<div>Crew screen</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Loyalty actions" }));
+    const loyalty = await screen.findByRole("dialog", { name: "Crew loyalty" });
+    fireEvent.click(within(loyalty).getByRole("button", { name: "Go to Crew" }));
+    expect(await screen.findByText("Crew screen")).toBeInTheDocument();
   });
 
   it("opens Campaign Tracks, Events, Help and System from the More menu", async () => {

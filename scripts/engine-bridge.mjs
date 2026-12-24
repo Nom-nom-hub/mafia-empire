@@ -50,6 +50,7 @@ export function engineBridge() {
             start_job: { cli: "start-job", needsRequest: true },
             businesses: { cli: "businesses", needsRequest: false },
             collect_income: { cli: "collect-income", needsRequest: true },
+            buy_campaign_perk: { cli: "buy-campaign-perk", needsRequest: true },
             buy_business: { cli: "buy-business", needsRequest: true },
             staff_business: { cli: "staff-business", needsRequest: true },
             upgrade_business: { cli: "upgrade-business", needsRequest: true },

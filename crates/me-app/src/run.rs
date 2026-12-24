@@ -691,6 +691,18 @@ pub(crate) fn evaluate_milestones(
                 .reputation
                 .saturating_add(def.reward_reputation);
         }
+        let reward_tokens = if def.id == "first_district" {
+            0
+        } else if def.id == "boss_city" {
+            15
+        } else if def.id == "city_sovereign" {
+            20
+        } else {
+            2
+        };
+        if reward_tokens > 0 {
+            crate::world::award_tokens(save, reward_tokens);
+        }
         save.milestones.push(MilestoneSave {
             id: def.id.to_owned(),
             completed_tick: tick,
@@ -701,7 +713,15 @@ pub(crate) fn evaluate_milestones(
             save.pending_celebrations.push(def.id.to_owned());
         }
         let reward_label = milestone_reward_label(def.reward_cents, def.reward_reputation);
-        let message = format!("{} ticked off. Reward: {}.", def.title, reward_label);
+        let token_note = if reward_tokens > 0 {
+            format!(" +{reward_tokens} Empire Tokens")
+        } else {
+            String::new()
+        };
+        let message = format!(
+            "{} ticked off. Reward: {}{token_note}.",
+            def.title, reward_label
+        );
         push_activity(
             save,
             tick,
