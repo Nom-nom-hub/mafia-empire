@@ -25,11 +25,14 @@ import { useNavigate } from "react-router-dom";
 
 import { formatLevelXp } from "../../lib/format";
 import type { DashboardView, LoadInfo } from "../../lib/ipc";
+import { NextMovesPanel } from "./GamePanels";
 import { accentClass, Glyph, WeatherGlyph } from "./icons";
 
 export interface DashboardProps {
   view: DashboardView;
   load: LoadInfo;
+  onNotice?: (message: string) => void;
+  onRefresh?: () => void;
 }
 
 function SectionTitle({
@@ -558,7 +561,8 @@ function CampaignPanel({ view }: { view: DashboardView }) {
 
 /* ---------------------------------------------------------------- centre */
 
-function CenterColumn({ view, load }: DashboardProps) {
+function CenterColumn({ view, load, onNotice, onRefresh }: DashboardProps) {
+  const notify = onNotice ?? (() => undefined);
   const navigate = useNavigate();
   const { world, territory, organization, businesses, counts } = view;
 
@@ -627,6 +631,8 @@ function CenterColumn({ view, load }: DashboardProps) {
           </p>
         </div>
       </section>
+
+      <NextMovesPanel view={view} onNotice={notify} onRefresh={onRefresh} />
 
       <CampaignPanel view={view} />
 
@@ -946,11 +952,11 @@ function RightColumn({ view }: { view: DashboardView }) {
 }
 
 /** The dashboard screen: top nav, resource bar, left / centre / right columns. */
-export function Dashboard({ view, load }: DashboardProps) {
+export function Dashboard({ view, load, onNotice, onRefresh }: DashboardProps) {
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[264px_minmax(0,1fr)_308px] gap-[10px] overflow-hidden p-[10px] 2xl:grid-cols-[280px_minmax(0,1fr)_320px]">
       <LeftColumn view={view} load={load} />
-      <CenterColumn view={view} load={load} />
+      <CenterColumn view={view} load={load} onNotice={onNotice} onRefresh={onRefresh} />
       <RightColumn view={view} />
     </div>
   );

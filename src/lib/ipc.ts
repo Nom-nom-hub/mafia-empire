@@ -132,6 +132,7 @@ export interface CharacterView {
   rankName: string;
   rankIndex: number;
   nextRankName: string | null;
+  title: string | null;
   xp: number;
   xpForNextRank: number | null;
   level: number;
@@ -161,6 +162,10 @@ export interface ResourcesView {
   respectDisplay: string;
   loyaltyBps: number;
   loyaltyDisplay: string;
+  energy: number;
+  energyMax: number;
+  energyDisplay: string;
+  energyRegenDisplay: string;
 }
 
 export interface ProgressionView {
@@ -943,6 +948,100 @@ export interface CelebrationRequest {
   milestoneId?: string | null;
 }
 
+export interface NextMoveActionView {
+  command: string;
+  target: string;
+  targetKind?: string | null;
+}
+
+export interface NextMoveView {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  valueLabel: string;
+  timeLabel: string;
+  ready: boolean;
+  costsEnergy: boolean;
+  route: string;
+  action: NextMoveActionView | null;
+}
+
+export interface ReturnHookView {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  timeLabel: string;
+  ready: boolean;
+}
+
+export interface CampaignTrackView {
+  id: string;
+  branch: string;
+  branchLabel: string;
+  name: string;
+  description: string;
+  effectLabel: string;
+  costTokens: number;
+  costDisplay: string;
+  owned: boolean;
+  available: boolean;
+  requiresLabel: string | null;
+  lockReason: string | null;
+}
+
+export interface CrewLoyaltyView {
+  name: string;
+  role: string;
+  loyaltyBps: number;
+  loyaltyDisplay: string;
+  state: string;
+  note: string;
+}
+
+export interface LoyaltyPanelView {
+  overallBps: number;
+  overallDisplay: string;
+  state: string;
+  note: string;
+  members: CrewLoyaltyView[];
+}
+
+export interface RespectStandingView {
+  rivalId: string;
+  rivalName: string;
+  shareDisplay: string;
+  rivalRespect: number;
+  standing: string;
+}
+
+export interface RespectPanelView {
+  respect: number;
+  nextGoalLabel: string;
+  howTo: string[];
+  standing: RespectStandingView[];
+}
+
+export interface BuyCampaignPerkRequest {
+  perkId: string;
+}
+
+export interface CampaignPerkNotice {
+  action: string;
+  perkId: string;
+  title: string;
+  message: string;
+  costTokens: number;
+  tokensLeft: number;
+  stateHash: string;
+}
+
+export interface CampaignPerkResult {
+  notice: CampaignPerkNotice;
+  dashboard: DashboardView;
+}
+
 export interface DashboardView {
   world: WorldView;
   player: { id: string; displayName: string; role: string };
@@ -961,6 +1060,11 @@ export interface DashboardView {
   stats: StatView[];
   chat: ChatView;
   notifications: { unread: number; items: NotificationView[] };
+  nextMoves: NextMoveView[];
+  returnHooks: ReturnHookView[];
+  campaignTracks: CampaignTrackView[];
+  loyaltyPanel: LoyaltyPanelView;
+  respectPanel: RespectPanelView;
 }
 
 /** Mirrors `me_app::world::DashboardState`. */
@@ -1004,6 +1108,11 @@ export interface JobView {
   heatGain: number;
   xpReward: number;
   cooldownDisplay: string;
+  cooldownTicks: number;
+  energyCost: number;
+  payoutMinCents: number;
+  payoutMaxCents: number;
+  dailyContract: boolean;
   crewRequired: number;
   districts: DistrictOptionView[];
   requirements: RequirementView[];
@@ -1033,6 +1142,9 @@ export interface JobsView {
   cashDisplay: string;
   heat: number;
   wantedLevel: number;
+  energy: number;
+  energyMax: number;
+  energyDisplay: string;
 }
 
 /** Mirrors `me_app::jobs::JobsScreen`. */
@@ -1066,6 +1178,8 @@ export interface JobOutcomeView {
   chanceBps: number;
   heatAdded: number;
   heatAfter: number;
+  energyCost: number;
+  energyAfter: number;
   wantedLevelAfter: number;
   xpGained: number;
   xpAfter: number;
@@ -1510,6 +1624,7 @@ type EngineCommand =
   | "start_job"
   | "businesses"
   | "collect_income"
+  | "buy_campaign_perk"
   | "buy_business"
   | "staff_business"
   | "upgrade_business"
@@ -1552,6 +1667,7 @@ interface EngineBridgePayload {
     | CreateWorldRequest
     | StartJobRequest
     | CollectIncomeRequest
+    | BuyCampaignPerkRequest
     | BuyBusinessRequest
     | StaffBusinessRequest
     | UpgradeBusinessRequest
@@ -1663,6 +1779,14 @@ export function collectIncome(request: CollectIncomeRequest): Promise<CollectRes
     return invoke<CollectResult>("collect_income", { request });
   }
   return bridge<CollectResult>({ command: "collect_income", request });
+}
+
+/** Buy one Campaign Track perk with earned Empire Tokens. */
+export function buyCampaignPerk(request: BuyCampaignPerkRequest): Promise<CampaignPerkResult> {
+  if (isTauriRuntime()) {
+    return invoke<CampaignPerkResult>("buy_campaign_perk", { request });
+  }
+  return bridge<CampaignPerkResult>({ command: "buy_campaign_perk", request });
 }
 
 /** Buy one business through the ledger. */

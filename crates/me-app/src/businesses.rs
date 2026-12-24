@@ -938,7 +938,7 @@ pub fn buy_business(
     })
 }
 
-fn buy_inner(
+pub(crate) fn buy_inner(
     conn: &Connection,
     save: &mut WorldSave,
     def_id: &str,
@@ -1251,7 +1251,7 @@ pub fn upgrade_business(
     })
 }
 
-fn upgrade_inner(
+pub(crate) fn upgrade_inner(
     conn: &Connection,
     save: &mut WorldSave,
     business_id: &str,
@@ -1618,7 +1618,7 @@ pub fn collect_income(
     })
 }
 
-fn collect_inner(
+pub(crate) fn collect_inner(
     conn: &Connection,
     save: &mut WorldSave,
     request: &CollectIncomeRequest,

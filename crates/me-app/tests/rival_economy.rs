@@ -773,7 +773,7 @@ fn save_round_trip_keeps_guards_and_raids_at_payload_version_10() {
     .expect("press");
     advance_ticks(dir.path(), 10);
     let saved = save_of(dir.path());
-    assert_eq!(saved.payload_version, 12);
+    assert_eq!(saved.payload_version, 13);
     assert_eq!(saved.guard_posts.get("lantern_quarter"), Some(&1));
     assert_eq!(saved.raid_history.len(), 1);
     assert_eq!(saved.last_rival_raid_tick, Some(NEXT_DAY_TICK));
@@ -786,7 +786,7 @@ fn save_round_trip_keeps_guards_and_raids_at_payload_version_10() {
     let loaded = load_world(dir.path()).expect("reload").expect("world");
     let hash_before = loaded.load.state_hash.clone();
     assert_eq!(loaded.save, saved);
-    assert_eq!(loaded.save.payload_version, 12);
+    assert_eq!(loaded.save.payload_version, 13);
     let reloaded = load_world(dir.path())
         .expect("reload again")
         .expect("world");
@@ -832,7 +832,7 @@ fn sixty_day_passive_world_report_is_deterministic_and_player_keeps_districts() 
     let hash_b = me_core::hash_canonical(&b).expect("hash").to_hex();
     assert_eq!(a, b);
     assert_eq!(hash_a, hash_b);
-    assert_eq!(a.payload_version, 12);
+    assert_eq!(a.payload_version, 13);
 
     let player_after = player_districts(&a);
     let lost_claims = a

@@ -1,9 +1,9 @@
-import { ArrowLeft, CheckCircle2, Circle, Crown, ListChecks, RefreshCw, Star } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Circle, Crown, Gem, ListChecks, Lock, RefreshCw, Star } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 
 import { formatLevelXp } from "../../lib/format";
-import { dashboard, type DashboardView } from "../../lib/ipc";
+import { buyCampaignPerk, dashboard, type DashboardView } from "../../lib/ipc";
 import { DashboardTopNav } from "./DashboardTopNav";
 import { ResourceStrip } from "./ResourceStrip";
 
@@ -16,6 +16,8 @@ export function ProgressionPage() {
   const [view, setView] = useState<DashboardView | null>(null);
   const [needsWorld, setNeedsWorld] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -85,10 +87,32 @@ export function ProgressionPage() {
   const doneCount = run.milestones.filter((milestone) => milestone.completed).length;
   const tokenPct = Math.min(100, Math.max(0, progression.tokensProgressBps / 100));
   const xpPct = Math.min(100, Math.max(0, character.xpProgressBps / 100));
+  const branches: string[] = [];
+  for (const track of view.campaignTracks) {
+    if (!branches.includes(track.branch)) {
+      branches.push(track.branch);
+    }
+  }
+
+  async function buy(perkId: string) {
+    setBusyId(perkId);
+    try {
+      const result = await buyCampaignPerk({ perkId });
+      setNotice(result.notice.message);
+      const state = await dashboard();
+      if (state.kind === "ready") {
+        setView(state.dashboard);
+      }
+    } catch (cause: unknown) {
+      setNotice(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-void text-ink">
-      <DashboardTopNav view={view} activeTab="more" onNotice={() => undefined} />
+      <DashboardTopNav view={view} activeTab="more" onNotice={setNotice} />
       <ResourceStrip view={view} />
       <main className="mx-auto flex min-h-0 w-full max-w-[1200px] flex-1 flex-col gap-2.5 overflow-y-auto px-3 py-3 2xl:max-w-[1320px] 2xl:px-4">
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
@@ -182,6 +206,76 @@ export function ProgressionPage() {
             </div>
           </section>
 
+          <div className="flex min-w-0 flex-col gap-2.5">
+          <section className="panel p-3.5" aria-label="Permanent perks">
+            <div className="flex flex-wrap items-center gap-2">
+              <Gem size={16} strokeWidth={2} className="text-cyan" aria-hidden />
+              <h2 className="text-[15px] font-bold text-gold">Permanent Perks</h2>
+              <span className="pill pill-neutral ml-auto">
+                {view.campaignTracks.filter((track) => track.owned).length}/{view.campaignTracks.length} owned
+              </span>
+            </div>
+            <p className="mt-1 text-[12px] leading-[17px] text-ink-2">
+              Spend Empire Tokens on permanent perks. Tokens come only from play and are never bought. You have{" "}
+              <span className="font-semibold text-ink">{view.resources.tokensDisplay}</span>.
+            </p>
+            <div className="mt-2.5 space-y-3">
+              {branches.map((branch) => (
+                <section key={branch} aria-label={`${branch} track`}>
+                  <h4 className="label-caps text-gold">
+                    {view.campaignTracks.find((track) => track.branch === branch)?.branchLabel ?? branch}
+                  </h4>
+                  <div className="mt-1.5 grid gap-1.5 md:grid-cols-2">
+                    {view.campaignTracks
+                      .filter((track) => track.branch === branch)
+                      .map((track) => (
+                        <article
+                          key={track.id}
+                          className={`rounded-[6px] border p-2.5 ${
+                            track.owned
+                              ? "border-gold-line bg-[rgba(210,165,72,0.08)]"
+                              : "border-line bg-inset/50"
+                          }`}
+                        >
+                          <div className="flex items-start gap-2">
+                            <span className="min-w-0 flex-1 text-[12.5px] font-semibold text-ink">
+                              {track.name}
+                            </span>
+                            {track.owned ? (
+                              <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-gold-bright">
+                                <CheckCircle2 size={12} aria-hidden />
+                                Owned
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-0.5 text-[11px] leading-[15px] text-ink-2">{track.description}</p>
+                          <p className="mt-1 text-[11px] font-semibold text-gold-bright">{track.effectLabel}</p>
+                          {!track.owned ? (
+                            <div className="mt-2 flex items-center gap-2">
+                              <span className="tabular text-[11px] text-ink-2">{track.costDisplay}</span>
+                              <button
+                                type="button"
+                                className="btn btn-gold ml-auto h-[26px] px-2.5 text-[11px]"
+                                disabled={!track.available || busyId === track.id}
+                                title={track.available ? `Buy ${track.name}` : track.lockReason ?? "Locked"}
+                                onClick={() => void buy(track.id)}
+                              >
+                                {!track.available ? <Lock size={12} aria-hidden /> : null}
+                                {busyId === track.id ? "Buying…" : track.available ? "Buy" : "Locked"}
+                              </button>
+                            </div>
+                          ) : null}
+                          {!track.owned && !track.available && track.lockReason ? (
+                            <p className="mt-1 text-[10.5px] text-ink-3">{track.lockReason}</p>
+                          ) : null}
+                        </article>
+                      ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          </section>
+
           <section className="panel p-3.5" aria-label="Campaign milestone track">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-[15px] font-bold text-gold">Campaign Milestones</h2>
@@ -229,8 +323,17 @@ export function ProgressionPage() {
               ))}
             </ol>
           </section>
+          </div>
         </div>
       </main>
+      {notice ? (
+        <div
+          className="panel fixed bottom-4 right-4 z-40 max-w-[360px] px-3.5 py-2.5 text-[12px] leading-[17px] text-ink shadow-lg"
+          role="status"
+        >
+          {notice}
+        </div>
+      ) : null}
     </div>
   );
 }

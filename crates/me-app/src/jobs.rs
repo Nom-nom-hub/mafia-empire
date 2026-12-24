@@ -18,7 +18,7 @@ use me_core::crime::{CrimeCheck, CrimeTier, can_attempt_crime, resolve_crime, ro
 use me_core::police::{add_heat, jail_ticks_for, wanted_level};
 use me_core::ranks::CriminalRank;
 use me_core::rng::{RngDomain, RngStream};
-use me_core::time::Tick;
+use me_core::time::{TICKS_PER_DAY, Tick, day_of};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +36,53 @@ use crate::world::{
 
 const SINK_ACCOUNT: &str = "source:sink";
 const JOB_LOG_KEEP: usize = 12;
+/// Below this loyalty a crew member refuses orders and leaks to the police.
+pub(crate) const LOW_LOYALTY_BPS: i32 = 3_000;
+
+fn crew_for_job(save: &WorldSave, crime_id: &str) -> (u32, i32) {
+    if save.character.loyalty_bps < LOW_LOYALTY_BPS {
+        (0, 0)
+    } else {
+        crew_for(save, crime_id)
+    }
+}
+
+/// The daily contract: one crime pays +25% until the next day boundary.
+/// The choice is deterministic from the world seed and the current day, and it
+/// stays inside the tier the player's rank can attempt.
+pub(crate) fn daily_contract(save: &WorldSave) -> (String, u64) {
+    let pack = seed_pack();
+    let day = day_of(Tick::from_ticks(save.tick));
+    let expires = (day.saturating_add(1)).saturating_mul(TICKS_PER_DAY);
+    let rank = CriminalRank::from_xp(save.character.xp);
+    let cap = if rank >= CriminalRank::Lieutenant {
+        5
+    } else if rank >= CriminalRank::Collector {
+        4
+    } else if rank >= CriminalRank::Runner {
+        3
+    } else if rank >= CriminalRank::Associate {
+        2
+    } else {
+        1
+    };
+    let candidates: Vec<&CrimeDef> = pack
+        .crimes
+        .iter()
+        .filter(|crime| crime.tier <= cap)
+        .collect();
+    if candidates.is_empty() {
+        return (String::new(), expires);
+    }
+    let index = usize::try_from(
+        save.seed
+            .wrapping_add(day.wrapping_mul(7_919))
+            .wrapping_add(17),
+    )
+    .unwrap_or(0)
+        % candidates.len();
+    (candidates[index].id.clone(), expires)
+}
 
 // ---------------------------------------------------------------------------
 // DTOs
@@ -73,6 +120,9 @@ pub struct JobsView {
     pub cash_display: String,
     pub heat: u32,
     pub wanted_level: u8,
+    pub energy: u32,
+    pub energy_max: u32,
+    pub energy_display: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +151,11 @@ pub struct JobView {
     pub heat_gain: u32,
     pub xp_reward: u32,
     pub cooldown_display: String,
+    pub cooldown_ticks: u32,
+    pub energy_cost: u32,
+    pub payout_min_cents: i64,
+    pub payout_max_cents: i64,
+    pub daily_contract: bool,
     pub crew_required: u32,
     /// Districts in the city where this job can run.
     pub districts: Vec<DistrictOptionView>,
@@ -182,6 +237,8 @@ pub struct JobOutcomeView {
     pub chance_bps: u16,
     pub heat_added: u32,
     pub heat_after: u32,
+    pub energy_cost: u32,
+    pub energy_after: u32,
     pub wanted_level_after: u8,
     pub xp_gained: u64,
     pub xp_after: u64,
@@ -262,7 +319,8 @@ pub(crate) fn check_for(save: &WorldSave, def: &CrimeDef) -> Result<CrimeCheck, 
         .map(|skill_id| skill_rank_for(save, skill_id))
         .unwrap_or(0);
     // Helpers assigned to this job add a crew bonus from their skill ranks.
-    let (_, crew_bonus_bps) = crew_for(save, &def.id);
+    // Low loyalty makes them refuse orders, so the bonus is zero.
+    let (_, crew_bonus_bps) = crew_for_job(save, &def.id);
     Ok(CrimeCheck {
         base_bps: def.base_success_bps,
         attribute_value,
@@ -319,10 +377,12 @@ fn allowed_districts(
     (options, selected)
 }
 
-fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
+pub(crate) fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
     let pack = seed_pack();
     let tick = save.tick;
     let rank = CriminalRank::from_xp(save.character.xp);
+    let (contract_id, _) = daily_contract(save);
+    let energy_max = crate::campaign::energy_max(save);
     let jailed = save.character.jail_until_tick > tick;
     let jail_notice = if jailed {
         Some(format!(
@@ -442,7 +502,7 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
             });
         }
 
-        let (crew_helpers, _) = crew_for(save, &def.id);
+        let (crew_helpers, _) = crew_for_job(save, &def.id);
         let crew_ok = crew_helpers >= u32::from(def.min_crew);
         if def.min_crew > 0 {
             requirements.push(RequirementView {
@@ -485,6 +545,23 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
             met: cooldown_ok,
         });
 
+        let energy_ok = save.energy >= def.energy_cost;
+        requirements.push(RequirementView {
+            key: "energy".to_owned(),
+            label: format!(
+                "Energy: costs {} (you have {} of {})",
+                def.energy_cost, save.energy, energy_max
+            ),
+            met: energy_ok,
+        });
+        if save.character.loyalty_bps < LOW_LOYALTY_BPS && !save.helpers.is_empty() {
+            requirements.push(RequirementView {
+                key: "loyalty".to_owned(),
+                label: "Crew loyalty is low: helpers refuse orders and may leak to the police. Pay wages and win to rebuild.".to_owned(),
+                met: false,
+            });
+        }
+
         let check = check_for(save, def)?;
         let chance = check
             .success_chance_bps()
@@ -506,6 +583,7 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
             && crew_ok
             && cash_ok
             && cooldown_ok
+            && energy_ok
             && notoriety_ok
             && !jailed
             && !lay_low;
@@ -552,6 +630,11 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
             heat_gain: def.heat_gain,
             xp_reward: def.reward_xp,
             cooldown_display,
+            cooldown_ticks: def.cooldown_ticks,
+            energy_cost: def.energy_cost,
+            payout_min_cents: def.reward_cash_min_cents,
+            payout_max_cents: def.reward_cash_max_cents,
+            daily_contract: def.id == contract_id,
             crew_required: u32::from(def.min_crew),
             districts,
             requirements,
@@ -608,6 +691,9 @@ fn build_jobs_view(save: &WorldSave) -> Result<JobsView, AppError> {
         cash_display: format_cents(cash),
         heat: save.character.heat,
         wanted_level: wanted_level(save.character.heat),
+        energy: save.energy,
+        energy_max,
+        energy_display: format!("{} / {}", save.energy, energy_max),
     })
 }
 
@@ -757,10 +843,15 @@ pub(crate) fn run_job(
             ))));
         }
     }
-    let (crew_helpers, _) = crew_for(save, &def.id);
+    let (crew_helpers, _) = crew_for_job(save, &def.id);
     if crew_helpers < u32::from(def.min_crew) {
+        let reason = if save.character.loyalty_bps < LOW_LOYALTY_BPS && !save.helpers.is_empty() {
+            "Low crew loyalty: a helper refused the order. Pay wages and win to rebuild loyalty."
+        } else {
+            "Hire and assign a helper on the Crew screen"
+        };
         return Err(AppError::World(WorldError::Plain(format!(
-            "{} needs {} helper(s) assigned to it. Hire and assign a helper on the Crew screen (you have {} assigned).",
+            "{} needs {} helper(s) assigned to it. {reason} (you have {} assigned).",
             def.name, def.min_crew, crew_helpers
         ))));
     }
@@ -775,6 +866,19 @@ pub(crate) fn run_job(
             format_cents(cash_before)
         ))));
     }
+    if save.energy < def.energy_cost {
+        return Err(AppError::World(WorldError::Plain(format!(
+            "{} needs {} energy. You have {} of {}. Energy returns +1 every minute — collect income, give crew orders or plan a move while it refills.",
+            def.name,
+            def.energy_cost,
+            save.energy,
+            crate::campaign::energy_max(save)
+        ))));
+    }
+
+    // Energy is spent whether the job succeeds or fails.
+    save.energy = save.energy.saturating_sub(def.energy_cost);
+    let low_loyalty = save.character.loyalty_bps < LOW_LOYALTY_BPS && !save.helpers.is_empty();
 
     let check = check_for(save, def)?;
     let attempt = save.job_counter.saturating_add(1);
@@ -811,11 +915,14 @@ pub(crate) fn run_job(
         ledger_memo = Some(memo);
     }
 
-    let heat_gain = if success {
+    let mut heat_gain = if success {
         def.heat_gain
     } else {
         def.heat_gain / 2
     };
+    if low_loyalty {
+        heat_gain = heat_gain.saturating_add(2);
+    }
     let heat_before = save.character.heat;
     let heat_after = add_heat(heat_before, heat_gain, 0)
         .map_err(|error| WorldError::Content(format!("heat: {error}")))?;
@@ -850,6 +957,14 @@ pub(crate) fn run_job(
         )
         .map_err(|error| WorldError::Content(format!("reward: {error}")))?;
         reward_cents = reward.cents();
+        let (contract_id, _) = daily_contract(save);
+        let contract_bonus = if def.id == contract_id {
+            reward_cents = reward_cents.saturating_mul(12_500) / 10_000;
+            true
+        } else {
+            false
+        };
+        let _ = contract_bonus;
         ensure_income_source(&mut save.ledger, conn)?;
         let tx_id = format!("job-{attempt}-reward");
         let memo = format!("Job reward: {}", def.name);
@@ -911,6 +1026,31 @@ pub(crate) fn run_job(
             jailed_until_tick = Some(until);
             jail_display = Some(format_duration(jail_ticks * 60));
         }
+    }
+
+    if success {
+        crate::world::adjust_respect(save, i64::from(def.tier));
+        crate::world::adjust_loyalty(save, 100);
+    } else {
+        crate::world::adjust_loyalty(
+            save,
+            if jailed_until_tick.is_some() {
+                -500
+            } else {
+                -150
+            },
+        );
+    }
+    if low_loyalty {
+        push_activity(
+            save,
+            tick,
+            "crew",
+            "users",
+            "crimson",
+            "A crew member leaked to the police",
+            &format!("Low loyalty added +2 heat during {}.", def.name),
+        );
     }
 
     // Rank and level follow from XP.
@@ -1149,6 +1289,8 @@ pub(crate) fn run_job(
         chance_bps: resolution.chance_bps,
         heat_added: heat_gain,
         heat_after,
+        energy_cost: def.energy_cost,
+        energy_after: save.energy,
         wanted_level_after: wanted_level(heat_after),
         xp_gained,
         xp_after: save.character.xp,

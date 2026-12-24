@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import { dashboardView, readyState } from "./testFixtures";
 
 vi.mock("../../lib/ipc", () => ({
   dashboard: vi.fn(),
+  buyCampaignPerk: vi.fn(),
   isTauriRuntime: vi.fn(),
   appVersion: vi.fn(),
   appHealth: vi.fn(),
@@ -114,6 +115,22 @@ describe("ProgressionPage", () => {
       "aria-valuenow",
       "10",
     );
+  });
+
+  it("shows permanent perks on the same page and buys one with earned tokens", async () => {
+    mocked.dashboard.mockResolvedValue(readyState());
+    mocked.buyCampaignPerk.mockResolvedValue({
+      notice: { message: "Bought Energy Reserve I." },
+    } as unknown as Awaited<ReturnType<typeof ipc.buyCampaignPerk>>);
+    renderRoute("/progression", <ProgressionPage />);
+
+    expect(await screen.findByText("Permanent Perks")).toBeInTheDocument();
+    const buyButtons = screen.getAllByRole("button", { name: "Buy" });
+    fireEvent.click(buyButtons[0]!);
+    await waitFor(() =>
+      expect(mocked.buyCampaignPerk).toHaveBeenCalledWith({ perkId: "energy_reserve_1" }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent("Bought Energy Reserve I.");
   });
 
   it("labels the XP bar with the same level goal that the bar measures", async () => {

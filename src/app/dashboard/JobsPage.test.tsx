@@ -44,6 +44,8 @@ function outcome(overrides: Partial<JobOutcomeView> = {}): JobOutcomeView {
     chanceBps: 7_500,
     heatAdded: 5,
     heatAfter: 5,
+    energyCost: 2,
+    energyAfter: 18,
     wantedLevelAfter: 0,
     xpGained: 10,
     xpAfter: 260,

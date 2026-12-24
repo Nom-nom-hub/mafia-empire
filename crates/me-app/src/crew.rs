@@ -804,7 +804,7 @@ pub fn hire_helper(
     run_action(data_dir, move |conn, save| hire_inner(conn, save, &def_id))
 }
 
-fn hire_inner(
+pub(crate) fn hire_inner(
     conn: &Connection,
     save: &mut WorldSave,
     def_id: &str,
@@ -814,6 +814,14 @@ fn hire_inner(
         .iter()
         .find(|candidate| candidate.id == def_id)
         .ok_or_else(|| WorldError::Plain(format!("Unknown helper type: {def_id}.")))?;
+    let crew_slots = crate::campaign::crew_slots(save);
+    let crew_count = u32::try_from(save.helpers.len()).unwrap_or(u32::MAX);
+    if crew_count >= crew_slots {
+        return Err(WorldError::Plain(format!(
+            "Your crew is full ({crew_count} of {crew_slots} slots). Buy a Crew Bunk in Campaign Tracks for another slot, or dismiss a helper."
+        ))
+        .into());
+    }
     let wallet = save.character.cash_account.clone();
     let cash = balance_or_zero(&save.ledger, &wallet);
     if cash < def.hire_cost_cents {

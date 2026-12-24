@@ -216,6 +216,15 @@ pub fn advance_and_persist(
 fn apply_tick(conn: &Connection, save: &mut WorldSave, tick: u64) -> Result<TickDelta, AppError> {
     let mut delta = TickDelta::default();
 
+    // 0. Energy returns one point per tick up to the current maximum.
+    let energy_max = crate::campaign::energy_max(save);
+    if save.energy < energy_max {
+        save.energy = save
+            .energy
+            .saturating_add(crate::campaign::ENERGY_PER_TICK)
+            .min(energy_max);
+    }
+
     // 1. Crime cooldowns expire when their ready tick is reached.
     let before = save.crime_cooldowns.len();
     save.crime_cooldowns.retain(|_, ready_at| *ready_at > tick);
@@ -265,6 +274,25 @@ fn apply_tick(conn: &Connection, save: &mut WorldSave, tick: u64) -> Result<Tick
         let (wages_paid, helpers_departed) = crate::crew::pay_helper_wages(conn, save, tick)?;
         delta.wages_paid_cents = wages_paid;
         delta.helpers_departed = helpers_departed;
+        // Loyalty follows the payday: paying wages on time builds confidence,
+        // unpaid wages tear it down, and a day in jail shakes the crew.
+        if helpers_departed > 0 || roles_departed > 0 {
+            crate::world::adjust_loyalty(save, -1_500);
+        } else if wages_paid > 0 || payroll_paid > 0 {
+            crate::world::adjust_loyalty(save, 200);
+        }
+        if save.character.jail_until_tick > tick {
+            crate::world::adjust_loyalty(save, -300);
+        }
+        // Respect grows with every district the crew holds through the day.
+        let held_districts = i64::try_from(
+            save.districts
+                .iter()
+                .filter(|district| district.controller_type == "org")
+                .count(),
+        )
+        .unwrap_or(0);
+        crate::world::adjust_respect(save, held_districts);
         // Guard posts charge their daily wage before raids are planned.
         crate::rivals::pay_guard_wages(conn, save, tick)?;
         let before_heat = save.character.heat;
@@ -340,6 +368,7 @@ fn post_daily_income(conn: &Connection, save: &mut WorldSave, tick: u64) -> Resu
     } else {
         10_000
     };
+    let income_bonus_bps = i64::from(crate::campaign::income_bonus_bps(save));
     let mut jobs: Vec<DailyBusiness> = Vec::new();
     for business in &save.businesses {
         if business.status != "operating" {
@@ -369,7 +398,12 @@ fn post_daily_income(conn: &Connection, save: &mut WorldSave, tick: u64) -> Resu
         if income.income_posted_cents <= 0 {
             continue;
         }
-        let scaled = |cents: i64| cents.saturating_mul(crew_share_bps) / 10_000;
+        let scaled = |cents: i64| {
+            cents
+                .saturating_mul(crew_share_bps)
+                .saturating_mul(10_000 + income_bonus_bps)
+                / 100_000_000
+        };
         let posted_cents = scaled(income.income_posted_cents);
         if posted_cents <= 0 {
             continue;
@@ -490,6 +524,7 @@ fn post_daily_income(conn: &Connection, save: &mut WorldSave, tick: u64) -> Resu
         }
     }
     for (property_id, _name, income_cents, kind, memo) in property_jobs {
+        let income_cents = income_cents.saturating_mul(10_000 + income_bonus_bps) / 10_000;
         let pending = property_pending_account(&property_id);
         ensure_income_source(&mut save.ledger, conn)?;
         ensure_pending(&mut save.ledger, conn, &pending)?;

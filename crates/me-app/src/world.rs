@@ -10,9 +10,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use me_content::catalogue::{
-    ADJACENCY_OPPORTUNITY_BONUS_BPS, ADJACENCY_OPPORTUNITY_BONUS_CAP_BPS, GUARD_MAX_PER_DISTRICT,
-};
+use me_content::catalogue::{ADJACENCY_OPPORTUNITY_BONUS_BPS, ADJACENCY_OPPORTUNITY_BONUS_CAP_BPS};
 use me_content::kinds::{
     AiOrgTemplateDef, BusinessDef, BusinessRoleEffect, DistrictDef, DistrictType, EventDef,
     OrgRankTemplateDef, RivalTemperament,
@@ -59,7 +57,7 @@ use crate::tick::{AdvanceInfo, advance_with_conn};
 /// Save id of the live world state inside the world database.
 pub const WORLD_SAVE_ID: &str = "current";
 /// Payload shape version of `WorldSave`.
-pub const WORLD_PAYLOAD_VERSION: u32 = 12;
+pub const WORLD_PAYLOAD_VERSION: u32 = 13;
 /// Oldest payload shape this build can still open (upgraded on load).
 pub const MIN_WORLD_PAYLOAD_VERSION: u32 = 2;
 /// Starting wallet stake, in cents ($75,000.00). The starter front is bought
@@ -359,6 +357,15 @@ pub struct WorldSave {
     /// Milestone ids waiting to show a full-screen celebration card.
     #[serde(default)]
     pub pending_celebrations: Vec<String>,
+    /// Current energy pool. One point returns every tick up to the maximum.
+    #[serde(default = "crate::campaign::default_energy")]
+    pub energy: u32,
+    /// Owned Campaign Track perk ids, in purchase order.
+    #[serde(default)]
+    pub campaign_perks: Vec<String>,
+    /// Active earned title from Campaign Tracks, if any.
+    #[serde(default)]
+    pub selected_title: Option<String>,
 }
 
 /// One live district police investigation.
@@ -790,6 +797,11 @@ pub struct DashboardView {
     pub stats: Vec<StatView>,
     pub chat: ChatView,
     pub notifications: NotificationsView,
+    pub next_moves: Vec<crate::next_moves::NextMoveView>,
+    pub return_hooks: Vec<crate::next_moves::ReturnHookView>,
+    pub campaign_tracks: Vec<crate::campaign::CampaignTrackView>,
+    pub loyalty_panel: crate::next_moves::LoyaltyPanelView,
+    pub respect_panel: crate::next_moves::RespectPanelView,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -843,6 +855,7 @@ pub struct CharacterView {
     pub rank_name: String,
     pub rank_index: u8,
     pub next_rank_name: Option<String>,
+    pub title: Option<String>,
     pub xp: u64,
     pub xp_for_next_rank: Option<u64>,
     pub level: u32,
@@ -883,6 +896,10 @@ pub struct ResourcesView {
     pub respect_display: String,
     pub loyalty_bps: i32,
     pub loyalty_display: String,
+    pub energy: u32,
+    pub energy_max: u32,
+    pub energy_display: String,
+    pub energy_regen_display: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2751,6 +2768,9 @@ fn create_solo_world_inner(
             peak_city_control_bps: 0,
             stretch_hold_days: 0,
             pending_celebrations: Vec::new(),
+            energy: crate::campaign::STARTING_ENERGY,
+            campaign_perks: Vec::new(),
+            selected_title: None,
         };
 
         crate::rivals::upgrade_wars(&mut save);
@@ -3105,6 +3125,7 @@ pub(crate) fn legacy_strip_marker(payload_version: u32) -> Option<&'static str> 
         9 => Some(",\"guardOfficers\":"),
         10 => Some(",\"districtHeat\":"),
         11 => Some(",\"runEnd\":"),
+        12 => Some(",\"energy\":"),
         _ => None,
     }
 }
@@ -3360,9 +3381,15 @@ pub fn load_and_advance(data_dir: &Path) -> Result<Option<LoadedWorld>, AppError
 // Dashboard read model
 // ---------------------------------------------------------------------------
 
-fn profile_rows(save: &WorldSave, cash_display: &str, respect: i64, crew: u32) -> Vec<StatView> {
+fn profile_rows(
+    save: &WorldSave,
+    cash_display: &str,
+    respect: i64,
+    crew: u32,
+    title: Option<&str>,
+) -> Vec<StatView> {
     let rank = CriminalRank::from_xp(save.character.xp);
-    vec![
+    let mut rows = vec![
         StatView {
             key: "reputation".to_owned(),
             label: "Reputation".to_owned(),
@@ -3402,7 +3429,20 @@ fn profile_rows(save: &WorldSave, cash_display: &str, respect: i64, crew: u32) -
             icon: "users".to_owned(),
             accent: "neutral".to_owned(),
         },
-    ]
+    ];
+    if let Some(title) = title {
+        rows.insert(
+            0,
+            StatView {
+                key: "title".to_owned(),
+                label: "Title".to_owned(),
+                value: title.to_owned(),
+                icon: "crown".to_owned(),
+                accent: "gold".to_owned(),
+            },
+        );
+    }
+    rows
 }
 
 /// Stored status text mapped to the rules enum; an operating business with too
@@ -3419,6 +3459,27 @@ pub(crate) fn effective_business_status(
         _ => BusinessStatus::Operating,
     };
     me_core::business::effective_status(base, staff, required_staff)
+}
+
+/// Add (or subtract) respect on the player crew, never below zero.
+pub(crate) fn adjust_respect(save: &mut WorldSave, delta: i64) {
+    if let Some(org) = save.organization.as_mut() {
+        org.respect = org.respect.saturating_add(delta).max(0);
+    }
+}
+
+/// Add (or subtract) crew loyalty in basis points, clamped to 0..=100%.
+pub(crate) fn adjust_loyalty(save: &mut WorldSave, delta_bps: i32) {
+    save.character.loyalty_bps = save
+        .character
+        .loyalty_bps
+        .saturating_add(delta_bps)
+        .clamp(0, 10_000);
+}
+
+/// Award Empire Tokens earned by play. Tokens are never sold.
+pub(crate) fn award_tokens(save: &mut WorldSave, amount: u32) {
+    save.character.tokens = save.character.tokens.saturating_add(amount);
 }
 
 pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
@@ -3642,12 +3703,13 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 None => Some("This district is not in the content pack.".to_owned()),
             };
             let guards = save.guard_posts.get(&d.district_id).copied().unwrap_or(0);
+            let guard_slots = crate::campaign::guard_slots(save);
             let guard_block_reason = if d.controller_type != "org" {
                 Some("You can only station guards in a district your crew controls.".to_owned())
-            } else if guards >= GUARD_MAX_PER_DISTRICT {
+            } else if guards >= guard_slots {
                 Some(format!(
                     "{} already has the maximum of {} guard posts.",
-                    d.name, GUARD_MAX_PER_DISTRICT
+                    d.name, guard_slots
                 ))
             } else {
                 None
@@ -3693,7 +3755,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
                 can_claim: block_reason.is_none(),
                 claim_block_reason: block_reason,
                 guards,
-                max_guards: GUARD_MAX_PER_DISTRICT,
+                max_guards: guard_slots,
                 guard_wage_cents: roster_wage_cents,
                 guard_wage_display: format!("{}/day", format_cents(roster_wage_cents)),
                 can_guard: guard_block_reason.is_none(),
@@ -3826,6 +3888,14 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
         10_000
     };
 
+    let energy_max = crate::campaign::energy_max(save);
+    let active_title = crate::campaign::active_title(save);
+    let (next_moves, return_hooks) =
+        crate::next_moves::build_next_moves(save, &me_content::seed_pack());
+    let campaign_tracks = crate::campaign::track_views(save);
+    let loyalty_panel = crate::next_moves::build_loyalty_panel(save);
+    let respect_panel = crate::next_moves::build_respect_panel(save);
+
     let attribute_points = attribute_points_for_level(save.character.level).unwrap_or(0);
     let skill_points = skill_points_for_level(save.character.level).unwrap_or(0);
 
@@ -3945,6 +4015,7 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
             rank_name: rank_display(rank),
             rank_index: rank.index(),
             next_rank_name: next_rank.map(rank_display),
+            title: active_title.clone(),
             xp: save.character.xp,
             xp_for_next_rank: next_rank_xp,
             level: save.character.level,
@@ -3967,7 +4038,13 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
             },
             home_district: home_district_name,
             attributes,
-            profile_rows: profile_rows(save, &cash_display, respect, member_count),
+            profile_rows: profile_rows(
+                save,
+                &cash_display,
+                respect,
+                member_count,
+                active_title.as_deref(),
+            ),
         },
         resources: ResourcesView {
             cash_cents,
@@ -3980,6 +4057,10 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
             respect_display: respect.to_string(),
             loyalty_bps: save.character.loyalty_bps,
             loyalty_display: format!("{}% Loyalty", save.character.loyalty_bps / 100),
+            energy: save.energy,
+            energy_max,
+            energy_display: format!("{} / {}", save.energy, energy_max),
+            energy_regen_display: format!("+{} / min", crate::campaign::ENERGY_PER_TICK),
         },
         progression: ProgressionView {
             title: "Empire Progression".to_owned(),
@@ -4073,6 +4154,11 @@ pub(crate) fn build_dashboard(loaded: &LoadedWorld) -> DashboardView {
             hint: "Host or join a multiplayer world to chat.".to_owned(),
         },
         notifications,
+        next_moves,
+        return_hooks,
+        campaign_tracks,
+        loyalty_panel,
+        respect_panel,
     }
 }
 

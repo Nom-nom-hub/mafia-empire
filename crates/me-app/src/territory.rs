@@ -353,7 +353,7 @@ pub fn claim_district(
     })
 }
 
-fn claim_inner(
+pub(crate) fn claim_inner(
     conn: &Connection,
     save: &mut WorldSave,
     district_id: &str,
@@ -427,6 +427,7 @@ fn claim_inner(
             business_net_with_roles(business_def, business.tier, &counts, opportunity)?;
     }
 
+    let first_takeover = save.district_history.is_empty();
     save.district_history.push(DistrictHistorySave {
         district_id: district_id.to_owned(),
         at_tick: tick,
@@ -434,6 +435,10 @@ fn claim_inner(
         to_controller_name: org_name.clone(),
         cost_cents: def.claim_cost_cents,
     });
+    crate::world::adjust_respect(save, 10);
+    if first_takeover {
+        crate::world::award_tokens(save, 5);
+    }
     upsert_district(
         conn,
         &DistrictRow {

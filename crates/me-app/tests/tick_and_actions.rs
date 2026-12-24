@@ -416,9 +416,13 @@ fn jobs_screen_shows_real_catalogue_filtered_by_what_the_player_can_do() {
     };
     let pack = seed_pack();
     assert_eq!(jobs.jobs.len(), pack.crimes.len());
-    assert_eq!(jobs.available_count, 1, "only pickpocket is open at start");
-    assert_eq!(jobs.locked_count, 2);
-    assert!(jobs.summary.contains("1 job is open"));
+    assert_eq!(jobs.available_count, 19, "street jobs are open at start");
+    assert_eq!(jobs.locked_count, 22);
+    assert!(
+        jobs.summary.contains("19 jobs are open"),
+        "{}",
+        jobs.summary
+    );
     assert!(jobs.recent.is_empty());
     assert!(jobs.jail_notice.is_none());
 
@@ -523,6 +527,7 @@ fn start_job_resolves_through_rules_and_posts_real_money() {
         // the remaining rolls in this loop. The outcome assertions still run.
         pin_clock(dir.path(), tick, |save| {
             save.character.jail_until_tick = 0;
+            save.energy = 100;
         });
         let JobsScreen::Ready { dashboard, .. } = get_jobs_screen(dir.path()).expect("jobs screen")
         else {
@@ -670,6 +675,7 @@ fn failed_job_can_end_in_arrest_and_block_work_until_release() {
     pin_clock(dir.path(), tick, |save| {
         save.job_counter = 0;
         save.crime_cooldowns.clear();
+        save.energy = 100;
     });
 
     let run = start_job(

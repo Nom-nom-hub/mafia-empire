@@ -2,13 +2,13 @@
 //! the full authored catalogue (`catalogue.rs`); the other kind lists stay
 //! small until their own content phase.
 
-use me_core::{Attribute, CriminalRank};
+use me_core::CriminalRank;
 
 use crate::kinds::*;
 use crate::{CONTENT_FORMAT_VERSION, ContentCounts, ContentManifest, RULES_VERSION};
 
 /// Content version of the seed pack.
-pub const SEED_CONTENT_VERSION: &str = "0.2.0";
+pub const SEED_CONTENT_VERSION: &str = "0.3.0";
 
 /// Build the seed pack. It passes `validate_pack` with zero issues.
 pub fn seed_pack() -> ContentPack {
@@ -25,106 +25,7 @@ pub fn seed_pack() -> ContentPack {
             description: "Port city of docks, customs houses and trade routes.".to_owned(),
         }],
         districts: crate::catalogue::districts(),
-        crimes: vec![
-            CrimeDef {
-                id: "pickpocket".to_owned(),
-                name: "Pickpocket".to_owned(),
-                description: "Lift a wallet from a distracted mark in a crowd.".to_owned(),
-                category: CrimeCategory::StreetCrime,
-                tier: 1,
-                primary_attribute: Attribute::Streetwise,
-                secondary_attribute: Some(Attribute::Agility),
-                difficulty: 20,
-                base_success_bps: 7_500,
-                energy_cost: 2,
-                cash_cost_cents: 0,
-                duration_ticks: 1,
-                cooldown_ticks: 0,
-                min_crew: 0,
-                max_crew: 0,
-                reward_cash_min_cents: 500,
-                reward_cash_max_cents: 2_500,
-                reward_xp: 10,
-                heat_gain: 5,
-                evidence_points: 2,
-                arrest_chance_bps: 500,
-                district_types: vec![
-                    DistrictType::Downtown,
-                    DistrictType::Docks,
-                    DistrictType::Nightlife,
-                ],
-                required_skill: None,
-                flags: CrimeFlags {
-                    loud: false,
-                    quiet: true,
-                    violent: false,
-                    digital: false,
-                },
-            },
-            CrimeDef {
-                id: "dock_shakedown".to_owned(),
-                name: "Dock Shakedown".to_owned(),
-                description: "Convince dock crews to pay for protection.".to_owned(),
-                category: CrimeCategory::Extortion,
-                tier: 2,
-                primary_attribute: Attribute::Charisma,
-                secondary_attribute: Some(Attribute::Nerve),
-                difficulty: 35,
-                base_success_bps: 5_500,
-                energy_cost: 4,
-                cash_cost_cents: 0,
-                duration_ticks: 2,
-                cooldown_ticks: 60,
-                min_crew: 1,
-                max_crew: 3,
-                reward_cash_min_cents: 5_000,
-                reward_cash_max_cents: 20_000,
-                reward_xp: 40,
-                heat_gain: 15,
-                evidence_points: 5,
-                arrest_chance_bps: 900,
-                district_types: vec![DistrictType::Docks, DistrictType::Industrial],
-                required_skill: Some("intimidation".to_owned()),
-                flags: CrimeFlags {
-                    loud: false,
-                    quiet: false,
-                    violent: true,
-                    digital: false,
-                },
-            },
-            CrimeDef {
-                id: "wire_transfer_scam".to_owned(),
-                name: "Wire Transfer Scam".to_owned(),
-                description: "Spoof an invoice and walk the payment through three banks."
-                    .to_owned(),
-                category: CrimeCategory::Fraud,
-                tier: 3,
-                primary_attribute: Attribute::Intellect,
-                secondary_attribute: Some(Attribute::Cunning),
-                difficulty: 55,
-                base_success_bps: 4_200,
-                energy_cost: 6,
-                cash_cost_cents: 50_000,
-                duration_ticks: 3,
-                cooldown_ticks: 120,
-                min_crew: 0,
-                max_crew: 2,
-                reward_cash_min_cents: 100_000,
-                reward_cash_max_cents: 400_000,
-                reward_xp: 120,
-                heat_gain: 25,
-                evidence_points: 10,
-                arrest_chance_bps: 1_500,
-                district_types: Vec::new(),
-                required_skill: None,
-                flags: CrimeFlags {
-                    loud: false,
-                    quiet: true,
-                    violent: false,
-                    digital: true,
-                },
-            },
-        ],
+        crimes: crate::crimes::crimes(),
         businesses: crate::catalogue::businesses(),
         properties: crate::catalogue::properties(),
         items: vec![

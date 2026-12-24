@@ -92,6 +92,16 @@ export function DashboardPage() {
     setAttempt((count) => count + 1);
   }, []);
 
+  const refresh = useCallback(() => {
+    dashboard()
+      .then((next) => {
+        setState(next);
+      })
+      .catch((cause: unknown) => {
+        setNotice(cause instanceof Error ? cause.message : String(cause));
+      });
+  }, [setNotice]);
+
   const create = useCallback(
     (request: CreateWorldRequest) => {
       setBusy(true);
@@ -193,7 +203,12 @@ export function DashboardPage() {
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-void">
       <DashboardTopNav view={state.dashboard} activeTab="home" onNotice={setNotice} />
       <ResourceStrip view={state.dashboard} />
-      <Dashboard view={state.dashboard} load={state.load} />
+      <Dashboard
+        view={state.dashboard}
+        load={state.load}
+        onNotice={setNotice}
+        onRefresh={refresh}
+      />
       {state.dashboard.run.ended && state.dashboard.run.end ? (
         <EndScreen
           run={state.dashboard.run}
